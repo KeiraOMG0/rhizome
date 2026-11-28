@@ -1,0 +1,247 @@
+//! Operation registry (A1): the single table of every operation the daemon serves.
+//!
+//! Each entry names the operation, the capability it requires (`None` = any authenticated
+//! session), its tier, the request bodies it accepts, and the route (the
+//! [`crate::session::DeviceBackend`] method) that serves it. Session dispatch, capability
+//! checks and `capabilities.describe` are all driven by this table, so adding an operation
+//! means adding one row here (plus its proto messages and backend code).
+
+use rhizome_protocol::v1::request::Body;
+
+use crate::capability::{Capability, Tier};
+
+/// Which request-body variant a request carries. One arm per `Request.body` oneof arm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyKind {
+    DeviceInfo,
+    GrantsList,
+    GrantSet,
+    GrantRevoke,
+    GrantDecide,
+    AppsList,
+    AppInfo,
+    AppInstall,
+    AppUninstall,
+    AppSetEnabled,
+    AppPermissionSet,
+    AppStorage,
+    AppStop,
+    ProcessList,
+    ProcessInfo,
+    ProcessSignal,
+    CapabilitiesDescribe,
+}
+
+impl BodyKind {
+    pub fn of(body: &Body) -> Self {
+        match body {
+            Body::DeviceInfo(_) => BodyKind::DeviceInfo,
+            Body::GrantsList(_) => BodyKind::GrantsList,
+            Body::GrantSet(_) => BodyKind::GrantSet,
+            Body::GrantRevoke(_) => BodyKind::GrantRevoke,
+            Body::GrantDecide(_) => BodyKind::GrantDecide,
+            Body::AppsList(_) => BodyKind::AppsList,
+            Body::AppInfo(_) => BodyKind::AppInfo,
+            Body::AppInstall(_) => BodyKind::AppInstall,
+            Body::AppUninstall(_) => BodyKind::AppUninstall,
+            Body::AppSetEnabled(_) => BodyKind::AppSetEnabled,
+            Body::AppPermissionSet(_) => BodyKind::AppPermissionSet,
+            Body::AppStorage(_) => BodyKind::AppStorage,
+            Body::AppStop(_) => BodyKind::AppStop,
+            Body::ProcessList(_) => BodyKind::ProcessList,
+            Body::ProcessInfo(_) => BodyKind::ProcessInfo,
+            Body::ProcessSignal(_) => BodyKind::ProcessSignal,
+            Body::CapabilitiesDescribe(_) => BodyKind::CapabilitiesDescribe,
+        }
+    }
+}
+
+/// Which backend entry point serves an operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// `DeviceBackend::device_info`
+    DeviceInfo,
+    /// `DeviceBackend::grants`
+    Grants,
+    /// `DeviceBackend::packages` (framework helper)
+    Packages,
+    /// `DeviceBackend::processes` (procfs)
+    Processes,
+    /// Answered by the session itself from the registry and the backend's detection.
+    Describe,
+}
+
+/// One registry row.
+#[derive(Debug)]
+pub struct OperationSpec {
+    pub name: &'static str,
+    /// Capability the session must hold; `None` = allowed for any authenticated session.
+    pub capability: Option<Capability>,
+    pub tier: Tier,
+    /// Body variants accepted.
+    pub bodies: &'static [BodyKind],
+    /// Whether a request without a body is accepted (older clients send none for some reads).
+    pub allow_no_body: bool,
+    pub route: Route,
+}
+
+impl OperationSpec {
+    /// Whether `body` is acceptable for this operation.
+    pub fn accepts(&self, body: Option<&Body>) -> bool {
+        match body {
+            None => self.allow_no_body,
+            Some(b) => self.bodies.contains(&BodyKind::of(b)),
+        }
+    }
+}
+
+const fn op(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind], allow_no_body: bool, route: Route) -> OperationSpec {
+    OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body, route }
+}
+
+use BodyKind as B;
+use Capability as C;
+
+static OPERATIONS: &[OperationSpec] = &[
+    op("device.info", Some(C::DeviceRead), &[B::DeviceInfo], true, Route::DeviceInfo),
+    op("grants.list", Some(C::GrantsManage), &[B::GrantsList], true, Route::Grants),
+    op("grants.set", Some(C::GrantsManage), &[B::GrantSet], false, Route::Grants),
+    op("grants.revoke", Some(C::GrantsManage), &[B::GrantRevoke], false, Route::Grants),
+    op("grants.decide", Some(C::GrantsManage), &[B::GrantDecide], false, Route::Grants),
+    op("apps.list", Some(C::PackagesRead), &[B::AppsList], false, Route::Packages),
+    op("apps.info", Some(C::PackagesRead), &[B::AppInfo], false, Route::Packages),
+    op("apps.storage", Some(C::PackagesRead), &[B::AppStorage], false, Route::Packages),
+    op("apps.install", Some(C::PackagesManage), &[B::AppInstall], false, Route::Packages),
+    op("apps.uninstall", Some(C::PackagesManage), &[B::AppUninstall], false, Route::Packages),
+    op("apps.enable", Some(C::PackagesManage), &[B::AppSetEnabled], false, Route::Packages),
+    op("apps.disable", Some(C::PackagesManage), &[B::AppSetEnabled], false, Route::Packages),
+    op("apps.permission", Some(C::PackagesManage), &[B::AppPermissionSet], false, Route::Packages),
+    op("apps.stop", Some(C::ProcessControl), &[B::AppStop], false, Route::Packages),
+    op("process.list", Some(C::ProcessRead), &[B::ProcessList], true, Route::Processes),
+    op("process.info", Some(C::ProcessRead), &[B::ProcessInfo], false, Route::Processes),
+    op("process.signal", Some(C::ProcessControl), &[B::ProcessSignal], false, Route::Processes),
+    op("capabilities.describe", None, &[B::CapabilitiesDescribe], true, Route::Describe),
+];
+
+/// Every registered operation, in table order.
+pub fn operations() -> &'static [OperationSpec] {
+    OPERATIONS
+}
+
+/// Looks an operation up by name. `None` = this daemon does not implement it.
+pub fn lookup(name: &str) -> Option<&'static OperationSpec> {
+    OPERATIONS.iter().find(|o| o.name == name)
+}
+
+/// Names of the operations that require `cap`, in table order.
+pub fn operations_for(cap: &Capability) -> Vec<&'static str> {
+    OPERATIONS.iter().filter(|o| o.capability.as_ref() == Some(cap)).map(|o| o.name).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rhizome_protocol::v1;
+
+    /// The pre-A1 hard-coded match in session.rs, kept verbatim as the reference.
+    const LEGACY: &[(&str, &str)] = &[
+        ("device.info", "device.read"),
+        ("grants.list", "grants.manage"),
+        ("grants.set", "grants.manage"),
+        ("grants.revoke", "grants.manage"),
+        ("grants.decide", "grants.manage"),
+        ("apps.list", "packages.read"),
+        ("apps.info", "packages.read"),
+        ("apps.storage", "packages.read"),
+        ("apps.install", "packages.manage"),
+        ("apps.uninstall", "packages.manage"),
+        ("apps.enable", "packages.manage"),
+        ("apps.disable", "packages.manage"),
+        ("apps.permission", "packages.manage"),
+        ("apps.stop", "process.control"),
+        ("process.list", "process.read"),
+        ("process.info", "process.read"),
+        ("process.signal", "process.control"),
+    ];
+
+    #[test]
+    fn every_legacy_operation_keeps_its_capability() {
+        for (name, cap) in LEGACY {
+            let spec = lookup(name).unwrap_or_else(|| panic!("{name} missing from the registry"));
+            assert_eq!(spec.capability.as_ref().map(|c| c.as_str()), Some(*cap), "{name}");
+            assert_eq!(spec.tier, Tier::Standard, "{name}");
+        }
+        // Only capabilities.describe was added.
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 1);
+    }
+
+    #[test]
+    fn unknown_operation_is_not_registered() {
+        assert!(lookup("shell.exec").is_none());
+        assert!(lookup("").is_none());
+        assert!(lookup("device.info ").is_none());
+    }
+
+    #[test]
+    fn names_are_unique() {
+        for (i, a) in OPERATIONS.iter().enumerate() {
+            assert!(OPERATIONS[i + 1..].iter().all(|b| b.name != a.name), "duplicate {}", a.name);
+        }
+    }
+
+    #[test]
+    fn describe_needs_no_capability() {
+        let d = lookup("capabilities.describe").unwrap();
+        assert_eq!(d.capability, None);
+        assert_eq!(d.route, Route::Describe);
+    }
+
+    #[test]
+    fn body_rules_match_the_legacy_dispatch() {
+        // No body: allowed only for these reads (as before), plus describe.
+        let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
+        assert_eq!(no_body, vec!["device.info", "grants.list", "process.list", "capabilities.describe"]);
+
+        let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
+        assert!(lookup("apps.enable").unwrap().accepts(Some(&enable)));
+        assert!(lookup("apps.disable").unwrap().accepts(Some(&enable)));
+        assert!(!lookup("apps.install").unwrap().accepts(Some(&enable)));
+
+        let dev = Body::DeviceInfo(v1::DeviceInfoRequest {});
+        assert!(lookup("device.info").unwrap().accepts(Some(&dev)));
+        assert!(!lookup("process.list").unwrap().accepts(Some(&dev)));
+        assert!(!lookup("grants.set").unwrap().accepts(None));
+
+        // Each operation accepts exactly its own body kinds and nothing else.
+        let all = [
+            Body::DeviceInfo(Default::default()),
+            Body::GrantsList(Default::default()),
+            Body::GrantSet(Default::default()),
+            Body::GrantRevoke(Default::default()),
+            Body::GrantDecide(Default::default()),
+            Body::AppsList(Default::default()),
+            Body::AppInfo(Default::default()),
+            Body::AppInstall(Default::default()),
+            Body::AppUninstall(Default::default()),
+            Body::AppSetEnabled(Default::default()),
+            Body::AppPermissionSet(Default::default()),
+            Body::AppStorage(Default::default()),
+            Body::AppStop(Default::default()),
+            Body::ProcessList(Default::default()),
+            Body::ProcessInfo(Default::default()),
+            Body::ProcessSignal(Default::default()),
+            Body::CapabilitiesDescribe(Default::default()),
+        ];
+        for o in OPERATIONS {
+            let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
+            assert_eq!(accepted, o.bodies.len(), "{}", o.name);
+        }
+    }
+
+    #[test]
+    fn operations_for_lists_registry_rows() {
+        assert_eq!(operations_for(&Capability::ProcessControl), vec!["apps.stop", "process.signal"]);
+        assert_eq!(operations_for(&Capability::DeviceRead), vec!["device.info"]);
+        assert!(operations_for(&Capability::FilesRead).is_empty());
+    }
+}

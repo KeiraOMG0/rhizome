@@ -96,6 +96,7 @@ message Request {
     ProcessListRequest process_list = 30;    // op "process.list"   (process.read)
     ProcessInfoRequest process_info = 31;    // op "process.info"   (process.read)
     ProcessSignalRequest process_signal = 32; // op "process.signal" (process.control)
+    CapabilitiesDescribeRequest capabilities_describe = 40; // op "capabilities.describe" (no capability)
   }
 }
 
@@ -112,6 +113,7 @@ message Response {
     ProcessList process_list = 30;
     ProcessDetail process_detail = 31;
     ProcessSignalResult process_signal = 32;
+    CapabilityList capability_list = 40;
   }
 }
 
@@ -341,4 +343,23 @@ message ProcessSignalResult {
   int32 pid = 1;
   string signal = 2;
   string name = 3;
+}
+
+// ---- Capability introspection (A1). Requires no capability: any authenticated session may ask.
+
+message CapabilitiesDescribeRequest {}
+
+message CapabilityInfo {
+  string name = 1;                  // e.g. "packages.read"
+  bool detected = 2;                // available on this device right now
+  string reason = 3;                // why not detected; empty when detected
+  string backend = 4;               // what serves it, e.g. "procfs", "packagemanager", "kernelsu"
+  string tier = 5;                  // "standard" | "advanced"
+  bool dangerous = 6;               // must be requested by name; operations need --confirm
+  bool granted = 7;                 // granted to *this* session
+  repeated string operations = 8;   // operations that require it (from the daemon's registry)
+}
+
+message CapabilityList {
+  repeated CapabilityInfo capabilities = 1;
 }

@@ -18,6 +18,7 @@
 
 mod apksig;
 mod apps;
+mod capinfo;
 mod config;
 mod crash;
 #[cfg(unix)]
@@ -181,6 +182,12 @@ mod unix_main {
                 info!("{operation} done");
             }
             r
+        }
+        fn capability_reason(&self, cap: &Capability) -> String {
+            crate::capinfo::reason(cap, self.snap.evidence.euid == 0)
+        }
+        fn capability_backend(&self, cap: &Capability) -> String {
+            crate::capinfo::backend(cap, self.name)
         }
     }
 

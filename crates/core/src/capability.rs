@@ -43,6 +43,23 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::GrantsManage, "grants.manage"),
 ];
 
+/// Tier of a capability or operation (proposal §10). Everything today is `Standard`;
+/// `Advanced` capabilities will only be detected when the advanced tier is switched on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Tier {
+    Standard,
+    Advanced,
+}
+
+impl Tier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Tier::Standard => "standard",
+            Tier::Advanced => "advanced",
+        }
+    }
+}
+
 const PROVIDER_NAMESPACES: &[&str] = &["kernelsu", "magisk", "shizuku"];
 
 impl Capability {
@@ -64,6 +81,16 @@ impl Capability {
                 | Capability::KernelInterface
                 | Capability::GrantsManage
         )
+    }
+
+    /// Every core (non-provider) capability, in canonical order.
+    pub fn core() -> impl Iterator<Item = &'static Capability> {
+        CORE.iter().map(|(c, _)| c)
+    }
+
+    /// Tier of this capability. All core capabilities are standard.
+    pub fn tier(&self) -> Tier {
+        Tier::Standard
     }
 
     /// Whether the user may grant this capability to an ordinary app.

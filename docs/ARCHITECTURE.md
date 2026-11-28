@@ -300,7 +300,7 @@ module/
 Cargo.toml (workspace)
 proto/rhizome/v1/protocol.proto   wire protocol (prost)
 crates/protocol   generated types + length-prefixed framing (u32 BE, 16 MiB cap)
-crates/core       capabilities, structured errors, peer policy, session (daemon side),
+crates/core       capabilities, operation registry, structured errors, peer policy, session (daemon side),
                   client (host side), adb host-protocol client, device selection, op log
 crates/cli        rhizome binary (thin)
 android/daemon    rhizome-daemon (Android; pure modules also build on host for tests)
@@ -313,6 +313,16 @@ inside `core` for now (each well under 300 lines). They split out when they grow
 second consumer appears. That avoids empty crates before there is anything to put in them.
 The daemon's session logic lives in `core::session` so host tests exercise the exact code
 the daemon runs.
+
+**Operation registry (A1).** `core::registry` is the single table of operations: name,
+required capability (`None` = any authenticated session), tier (`Standard`; `Advanced`
+reserved for the advanced tier), accepted request-body variants (`BodyKind`, plus whether a
+bodiless request is allowed), and the route (`Route`: which `DeviceBackend` method serves it).
+`session::handle` and `session::required_capability` are driven by it instead of hand-written
+matches, with unchanged errors. `capabilities.describe` is answered from the same table plus the
+backend's detection: `DeviceBackend::capability_reason` / `capability_backend` (daemon
+implementation in `android/daemon/src/capinfo.rs`) explain why a capability is missing and what
+serves it. Adding an operation = one registry row + proto messages + the backend code.
 
 ## 8. Status: tested vs. untested
 
