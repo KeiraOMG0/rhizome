@@ -132,6 +132,9 @@ message Request {
     FsRenameRequest fs_rename = 76;          // op "fs.rename"      (files.write)
     FsChmodRequest fs_chmod = 77;            // op "fs.chmod"       (files.write)
     // 78-79 reserved for files (M4)
+    DiagRequest diag = 80;                   // ops "diag.<topic>" (see Diagnostics below)
+    DiagSourcesSetRequest diag_sources_set = 81; // op "diag.sources.set" (grants.manage)
+    // 82-89 reserved for diagnostics (M5)
   }
 }
 
@@ -158,6 +161,16 @@ message Response {
     FileList file_list = 71;      // answer to fs.list
     FilePullInfo file_pull = 72;  // metadata sent before the file's StreamChunks
     FsWriteResult fs_write = 73;  // answer to fs.push / fs.mkdir / fs.remove / fs.rename / fs.chmod
+    SecurityInfo diag_security = 80;
+    PropertyList diag_properties = 81;
+    MountList diag_mounts = 82;
+    ServiceList diag_services = 83;
+    BatteryInfo diag_battery = 84;
+    ThermalInfo diag_thermal = 85;
+    DisplayInfo diag_display = 86;
+    StorageInfo diag_storage = 87;
+    NetworkInfo diag_network = 88;
+    SourceList diag_sources = 89;  // answer to diag.sources / diag.sources.set
     // 74-79 reserved for files (M4)
   }
 }
@@ -607,4 +620,207 @@ message ModuleCandidate {
 
 message ModuleCandidates {
   repeated ModuleCandidate candidates = 1;
+}
+
+// ---- Diagnostics (M5) and the source layer.
+//
+// Commands never talk to Android directly: each "diag.<topic>" operation is answered by the
+// daemon's source layer. Every topic has an ordered chain of SOURCES; the daemon tries them in
+// order and the first that answers wins (later ones are fallbacks). The default chain prefers
+// what Android itself reports. The chain can be changed without touching any command:
+//   - daemon config:     source.<topic> = android,sysfs,dumpsys
+//   - at runtime:        diag.sources.set (persisted in <state>/sources.json; overrides config)
+// Source names:
+//   "android"        the framework helper (Java, Android APIs via the system context)
+//   "sysfs"          the daemon reading /sys, /proc, statvfs, ... directly
+//   "props"          the daemon reading system properties (bionic __system_property_*)
+//   "dumpsys"        last-resort fallback: `dumpsys <service>` with a timeout, minimal parsing
+//   "module:<pkg>"   an enabled root module that declares the topic in its manifest
+//                    (meta-data rhizome.module.sources = "battery,thermal") and serves the worker
+//                    op "source.<topic>", returning the topic's result message (serialized) in
+//                    ModuleResult.payload. Only used when the user puts it in the chain.
+// Every answer carries DiagMeta saying which source answered and what was tried.
+//
+// Topics, operations and capabilities:
+//   security   diag.security   device.read     properties diag.properties device.read
+//   mounts     diag.mounts     device.read     services   diag.services   device.read
+//   battery    diag.battery    device.read     thermal    diag.thermal    device.read
+//   display    diag.display    device.read     storage    diag.storage    device.read
+//   network    diag.network    network
+//   (diag.sources: device.read; diag.sources.set: grants.manage)
+
+message DiagRequest {
+  string source = 1;   // force one source for this call (must be valid for the topic); empty = chain
+  string filter = 2;   // topic-specific: properties = name prefix; services = name substring
+}
+
+message DiagAttempt {
+  string source = 1;
+  string error = 2;    // empty = this source answered
+}
+
+message DiagMeta {
+  string source = 1;                 // the source that answered
+  repeated DiagAttempt attempts = 2; // in order, including the one that answered
+  uint64 elapsed_ms = 3;
+}
+
+message SecurityInfo {
+  DiagMeta meta = 1;
+  SelinuxMode selinux = 2;
+  string verified_boot_state = 3;    // ro.boot.verifiedbootstate: green / yellow / orange / red
+  string bootloader_locked = 4;      // "locked" | "unlocked" | "" (ro.boot.flash.locked / vbmeta)
+  string encryption_state = 5;       // ro.crypto.state
+  string encryption_type = 6;        // ro.crypto.type (file / block)
+  bool debuggable = 7;               // ro.debuggable
+  bool secure = 8;                   // ro.secure
+  bool adb_enabled = 9;
+  string security_patch = 10;        // ro.build.version.security_patch
+  string vendor_security_patch = 11; // ro.vendor.build.security_patch
+  string kernel_release = 12;
+  string root_provider = 13;         // as detected by the daemon (kernelsu / magisk / apatch)
+  string build_type = 14;            // ro.build.type (user / userdebug / eng)
+  string build_tags = 15;            // ro.build.tags
+}
+
+message Property {
+  string name = 1;
+  string value = 2;
+}
+
+message PropertyList {
+  DiagMeta meta = 1;
+  repeated Property properties = 2;  // sorted by name
+  repeated string redacted = 3;      // names whose values were withheld from this peer (identifiers)
+}
+
+message Mount {
+  string mount_point = 1;
+  string source = 2;                 // e.g. /dev/block/dm-4
+  string fs_type = 3;
+  string options = 4;                // per-mount + super options, comma-separated
+  bool read_only = 5;
+  uint32 mount_id = 6;
+  uint32 parent_id = 7;
+}
+
+message MountList {
+  DiagMeta meta = 1;
+  repeated Mount mounts = 2;         // in mountinfo order
+}
+
+message Service {
+  string name = 1;
+  string interface = 2;              // binder interface descriptor when known
+  bool alive = 3;                    // pingBinder / "found"
+}
+
+message ServiceList {
+  DiagMeta meta = 1;
+  repeated Service services = 2;     // sorted by name
+}
+
+message BatteryInfo {
+  DiagMeta meta = 1;
+  bool present = 2;
+  uint32 level_percent = 3;
+  string status = 4;                 // charging | discharging | full | not_charging | unknown
+  string health = 5;                 // good | overheat | dead | over_voltage | cold | unknown ...
+  string plugged = 6;                // ac | usb | wireless | dock | none
+  int32 temperature_decicelsius = 7;
+  int32 voltage_mv = 8;
+  int32 current_now_ua = 9;          // positive = charging (sign normalised and documented)
+  int64 charge_counter_uah = 10;
+  uint32 cycle_count = 11;           // 0 = unknown
+  string technology = 12;
+  int64 full_capacity_uah = 13;      // charge_full when available
+  int64 design_capacity_uah = 14;    // charge_full_design when available
+}
+
+message ThermalZone {
+  string name = 1;                   // zone type / sensor name
+  int32 temperature_millicelsius = 2;
+  string kind = 3;                   // cpu | gpu | battery | skin | npu | modem | other
+}
+
+message ThermalInfo {
+  DiagMeta meta = 1;
+  string status = 2;                 // PowerManager thermal status: none | light | moderate | severe | critical | emergency | shutdown | unknown
+  float headroom = 3;                // PowerManager.getThermalHeadroom(10s); <0 = unknown
+  repeated ThermalZone zones = 4;
+}
+
+message Display {
+  uint32 id = 1;
+  string name = 2;
+  uint32 width_px = 3;
+  uint32 height_px = 4;
+  uint32 density_dpi = 5;
+  float refresh_hz = 6;
+  repeated float supported_refresh_hz = 7;
+  string state = 8;                  // on | off | doze | unknown
+  bool hdr = 9;
+  uint32 rotation_degrees = 10;
+}
+
+message DisplayInfo {
+  DiagMeta meta = 1;
+  repeated Display displays = 2;
+  uint32 brightness = 3;             // 0..255 as Android reports it; 0 = unknown
+}
+
+message Volume {
+  string path = 1;                   // mount point or volume path
+  string label = 2;                  // e.g. "data", "Internal storage", SD card name
+  string fs_type = 3;
+  uint64 total_bytes = 4;
+  uint64 free_bytes = 5;             // available to unprivileged users (f_bavail)
+  bool removable = 6;
+  bool primary = 7;
+  string state = 8;                  // mounted | unmounted | ... (StorageVolume) or "mounted" for statvfs
+}
+
+message StorageInfo {
+  DiagMeta meta = 1;
+  repeated Volume volumes = 2;
+}
+
+message NetInterface {
+  string name = 1;
+  bool up = 2;
+  string mac = 3;                    // withheld for app peers
+  repeated string addresses = 4;     // CIDR notation
+  uint64 rx_bytes = 5;
+  uint64 tx_bytes = 6;
+  uint32 mtu = 7;
+}
+
+message NetworkInfo {
+  DiagMeta meta = 1;
+  string active_transport = 2;       // wifi | cellular | ethernet | vpn | bluetooth | none
+  bool validated = 3;                // NET_CAPABILITY_VALIDATED
+  bool metered = 4;
+  repeated string dns_servers = 5;
+  repeated NetInterface interfaces = 6;
+  string wifi_ssid = 7;              // withheld for app peers; "" when unavailable
+  int32 wifi_rssi_dbm = 8;
+  uint32 wifi_link_mbps = 9;
+  string cellular_operator = 10;
+  string cellular_network_type = 11; // lte | nr | ...
+}
+
+message TopicSources {
+  string topic = 1;
+  repeated string chain = 2;         // the order in effect
+  repeated string available = 3;     // every source that can serve this topic on this device
+  string configured_by = 4;          // "default" | "config" | "runtime"
+}
+
+message SourceList {
+  repeated TopicSources topics = 1;
+}
+
+message DiagSourcesSetRequest {
+  string topic = 1;
+  repeated string chain = 2;         // empty = back to config/default
 }

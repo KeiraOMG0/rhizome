@@ -42,6 +42,8 @@ pub enum BodyKind {
     FsRemove,
     FsRename,
     FsChmod,
+    Diag,
+    DiagSourcesSet,
 }
 
 impl BodyKind {
@@ -76,6 +78,8 @@ impl BodyKind {
             Body::FsRemove(_) => BodyKind::FsRemove,
             Body::FsRename(_) => BodyKind::FsRename,
             Body::FsChmod(_) => BodyKind::FsChmod,
+            Body::Diag(_) => BodyKind::Diag,
+            Body::DiagSourcesSet(_) => BodyKind::DiagSourcesSet,
         }
     }
 }
@@ -361,6 +365,8 @@ mod tests {
             Body::FsRemove(Default::default()),
             Body::FsRename(Default::default()),
             Body::FsChmod(Default::default()),
+            Body::Diag(Default::default()),
+            Body::DiagSourcesSet(Default::default()),
             Body::ModulesList(Default::default()),
             Body::ModuleSetEnabled(Default::default()),
             Body::ModuleCall(Default::default()),
