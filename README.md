@@ -30,6 +30,10 @@ Commands:
   `apps stop <pkg>` (force-stop)
 - `process list [--filter X] [--sort cpu|mem|pid]`, `process info <pid>`, `process tree`,
   `process monitor`, `process kill <pid> [--signal KILL]`. Kill works on app processes only.
+- `fs ls <path> [-a]`, `fs stat <path>`, `fs pull <device-path> [<local>] [--force] [-L]`:
+  read-only device filesystem (mode, owner, SELinux context, times, mount point and fs type).
+  Pull copies regular files only, keeps the modification time, and does not overwrite a local
+  file without `--force`. No write commands yet.
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.

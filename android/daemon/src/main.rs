@@ -21,6 +21,7 @@ mod apps;
 mod capinfo;
 mod config;
 mod crash;
+mod fsops;
 #[cfg(unix)]
 mod detect;
 mod grants;
@@ -122,6 +123,8 @@ mod unix_main {
         procs: ProcFs,
         /// `<state>/logs` for `logs.read`; `None` without --state-dir.
         logs: Option<crate::logread::LogDir>,
+        /// fs.stat / fs.list / fs.pull (M4, read-only).
+        fs: crate::fsops::Fs,
     }
 
     impl DeviceBackend for Backend {
@@ -176,6 +179,15 @@ mod unix_main {
                 _ => self.procs.list(&pkgs).map(R::ProcessList),
             }
         }
+        fn files(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
+            use v1::request::Body;
+            use v1::response::Result as R;
+            match &req.body {
+                Some(Body::FsStat(r)) => self.fs.stat(r).map(R::FileStat),
+                Some(Body::FsList(r)) => self.fs.list(r).map(R::FileList),
+                _ => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "request body does not match the operation")),
+            }
+        }
         fn grants(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::GrantList, ApiError> {
             let r = self.grants.handle(operation, body);
             if r.is_ok() && operation != "grants.list" {
@@ -186,6 +198,14 @@ mod unix_main {
         fn download(&self, req: &v1::Request) -> Result<rhizome_core::stream::Download<'_>, ApiError> {
             match (&req.body, &self.logs) {
                 (Some(v1::request::Body::LogsRead(r)), Some(logs)) => logs.open(r),
+                (Some(v1::request::Body::FsPull(r)), _) => {
+                    let res = self.fs.pull(r);
+                    match &res {
+                        Ok(_) => info!("fs.pull {}", r.path),
+                        Err(e) => info!("fs.pull refused: {} {}", e.code.as_str(), e.reason),
+                    }
+                    res
+                }
                 _ => Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "no download backend for the operation").backend(self.name)),
             }
         }
@@ -275,6 +295,8 @@ mod unix_main {
         let helper_jar = helper::locate();
         if snap.evidence.euid == 0 {
             snap.detected.insert(Capability::GrantsManage);
+            // Read-only filesystem access (M4): root can lstat/readdir/open anything SELinux allows.
+            snap.detected.insert(Capability::FilesRead);
             if helper_jar.is_some() {
                 snap.detected.insert(Capability::PackagesRead);
                 snap.detected.insert(Capability::PackagesManage);
@@ -349,7 +371,7 @@ mod unix_main {
             }
         }
         let logs = log_dir.clone().map(crate::logread::LogDir::new);
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default() });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

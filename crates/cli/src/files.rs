@@ -1,0 +1,339 @@
+//! `rhizome fs ...` (M4, read-only): ls / stat / pull through the daemon's `fs.*` operations.
+
+use std::fs::{self, OpenOptions};
+use std::io::{BufWriter, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use rhizome_core::adb::AdbServer;
+use rhizome_core::connect::select_device;
+use rhizome_core::oplog::OperationLog;
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1;
+use serde_json::{json, Value};
+
+use crate::{connect, Cli, FsCmd};
+
+/// Machine-readable form of one `FileStat` (stable field names for `--json`).
+pub fn stat_json(s: &v1::FileStat) -> Value {
+    let mut v = json!({
+        "path": s.path,
+        "name": s.name,
+        "type": s.r#type,
+        "size": s.size,
+        "mode": s.mode_octal,
+        "permissions": s.permissions,
+        "uid": s.uid,
+        "gid": s.gid,
+        "owner": s.owner,
+        "group": s.group,
+        "atime_ms": s.atime_ms,
+        "mtime_ms": s.mtime_ms,
+        "ctime_ms": s.ctime_ms,
+        "inode": s.inode,
+        "links": s.links,
+        "selinux_context": s.selinux_context,
+        "mount_point": s.mount_point,
+        "fs_type": s.fs_type,
+        "mount_source": s.mount_source,
+    });
+    let m = v.as_object_mut().expect("object");
+    if !s.symlink_target.is_empty() || s.r#type == "symlink" {
+        m.insert("symlink_target".into(), json!(s.symlink_target));
+    }
+    if matches!(s.r#type.as_str(), "char" | "block") {
+        m.insert("rdev".into(), json!({"major": s.rdev_major, "minor": s.rdev_minor}));
+    }
+    if !s.error.is_empty() {
+        m.insert("error".into(), json!(s.error));
+    }
+    v
+}
+
+/// Owner/group name, or the number when the device could not resolve it.
+fn id_name(name: &str, id: u32) -> String {
+    if name.is_empty() {
+        id.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// `YYYY-MM-DD HH:MM` (UTC) for a millisecond timestamp; negative = before 1970, shown as is.
+fn short_time(ms: i64) -> String {
+    if ms < 0 {
+        return ms.to_string();
+    }
+    let full = crate::output::ms_to_datetime(ms as u64); // "YYYY-MM-DD HH:MM:SS UTC"
+    full.get(..16).unwrap_or(&full).to_string()
+}
+
+/// Size column: bytes for most entries, "major, minor" for devices.
+fn size_col(s: &v1::FileStat) -> String {
+    if matches!(s.r#type.as_str(), "char" | "block") {
+        format!("{}, {}", s.rdev_major, s.rdev_minor)
+    } else {
+        s.size.to_string()
+    }
+}
+
+/// One `ls -l`-style line (times in UTC).
+pub fn ls_line(s: &v1::FileStat) -> String {
+    if !s.error.is_empty() {
+        return format!("?????????? {:>3} {:<8} {:<8} {:>10} {:<16} {} ({})", "?", "?", "?", "?", "?", s.name, s.error);
+    }
+    let mut name = s.name.clone();
+    if s.r#type == "symlink" {
+        name.push_str(" -> ");
+        name.push_str(&s.symlink_target);
+    }
+    format!(
+        "{} {:>3} {:<8} {:<8} {:>10} {} {}",
+        s.permissions,
+        s.links,
+        id_name(&s.owner, s.uid),
+        id_name(&s.group, s.gid),
+        size_col(s),
+        short_time(s.mtime_ms),
+        name
+    )
+}
+
+fn print_stat(s: &v1::FileStat) {
+    let full = |ms: i64| if ms < 0 { ms.to_string() } else { crate::output::ms_to_datetime(ms as u64) };
+    println!("Path:      {}", s.path);
+    if s.r#type == "symlink" {
+        println!("Target:    {}", s.symlink_target);
+    }
+    println!("Type:      {}", s.r#type);
+    if matches!(s.r#type.as_str(), "char" | "block") {
+        println!("Device:    {}, {}", s.rdev_major, s.rdev_minor);
+    } else {
+        println!("Size:      {} bytes", s.size);
+    }
+    println!("Mode:      {} ({})", s.mode_octal, s.permissions);
+    println!("Owner:     {} ({}) / group {} ({})", id_name(&s.owner, s.uid), s.uid, id_name(&s.group, s.gid), s.gid);
+    println!("SELinux:   {}", if s.selinux_context.is_empty() { "-" } else { &s.selinux_context });
+    println!("Inode:     {} | {} links", s.inode, s.links);
+    println!("Modified:  {}", full(s.mtime_ms));
+    println!("Accessed:  {}", full(s.atime_ms));
+    println!("Changed:   {}", full(s.ctime_ms));
+    if s.mount_point.is_empty() {
+        println!("Mount:     (unknown)");
+    } else {
+        println!("Mount:     {} ({} from {})", s.mount_point, s.fs_type, s.mount_source);
+    }
+}
+
+/// Where `rhizome fs pull <remote> [<local>]` writes: `local` itself, or the remote file name
+/// inside `local` when it is an existing directory (or in the current directory when omitted).
+pub fn local_target(remote: &str, local: Option<&Path>) -> Result<PathBuf, ApiError> {
+    let name = remote.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    let need_name = || {
+        if name.is_empty() || name == "." || name == ".." {
+            Err(ApiError::new(ErrorCode::InvalidRequest, "fs.pull", "cannot derive a local file name from the device path; give a local path").target(remote))
+        } else {
+            Ok(name)
+        }
+    };
+    match local {
+        None => Ok(PathBuf::from(need_name()?)),
+        Some(p) if p.is_dir() => Ok(p.join(need_name()?)),
+        Some(p) => Ok(p.to_path_buf()),
+    }
+}
+
+/// `<file>.rhizome-part` next to the destination; renamed into place once complete.
+fn part_path(dest: &Path) -> PathBuf {
+    let mut s = dest.as_os_str().to_owned();
+    s.push(".rhizome-part");
+    PathBuf::from(s)
+}
+
+fn host_err(dest: &Path, what: &str, e: impl std::fmt::Display) -> ApiError {
+    ApiError::new(ErrorCode::Internal, "fs.pull", format!("{what}: {e}")).target(dest.display().to_string()).backend("host")
+}
+
+pub fn run(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
+    // Check the local side before touching the device.
+    let dest = match cmd {
+        FsCmd::Pull { remote, local, force, .. } => {
+            let dest = local_target(remote, local.as_deref())?;
+            if dest.exists() && !force {
+                return Err(ApiError::new(ErrorCode::InvalidRequest, "fs.pull", "local file already exists; add --force to overwrite").target(dest.display().to_string()));
+            }
+            Some(dest)
+        }
+        _ => None,
+    };
+    let devices = adb.devices()?;
+    let dev = select_device(&devices, cli.device.as_deref())?;
+    let mut c = connect(cli, adb, &dev.serial, &["files.read"], timeout.max(Duration::from_secs(30)))?;
+
+    match cmd {
+        FsCmd::Ls { path, all } => {
+            let l = c.fs_list(path, *all, log)?;
+            if cli.json {
+                let v = json!({
+                    "path": l.path,
+                    "resolved_path": l.resolved_path,
+                    "total": l.total,
+                    "truncated": l.truncated,
+                    "entries": l.entries.iter().map(stat_json).collect::<Vec<_>>(),
+                });
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            } else {
+                if !l.resolved_path.is_empty() {
+                    println!("{} -> {}", l.path, l.resolved_path);
+                }
+                for e in &l.entries {
+                    println!("{}", ls_line(e));
+                }
+                if l.truncated {
+                    println!("(showing the first {} of {} entries by name)", l.entries.len(), l.total);
+                } else {
+                    println!("{} entries", l.entries.len());
+                }
+            }
+        }
+        FsCmd::Stat { path } => {
+            let s = c.fs_stat(path, log)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&stat_json(&s)).unwrap());
+            } else {
+                print_stat(&s);
+            }
+        }
+        FsCmd::Pull { remote, follow, .. } => {
+            let dest = dest.expect("pull has a destination");
+            let part = part_path(&dest);
+            let file = OpenOptions::new().write(true).create(true).truncate(true).open(&part).map_err(|e| host_err(&part, "cannot create local file", e))?;
+            let mut w = BufWriter::with_capacity(1 << 20, file);
+            let started = Instant::now();
+            let progress = !cli.json && std::io::stderr().is_terminal();
+            let mut got = 0u64;
+            let mut last = Instant::now();
+            let r = c.pull_file(
+                remote,
+                *follow,
+                |chunk| {
+                    w.write_all(chunk).map_err(|e| host_err(&part, "write failed", e))?;
+                    got += chunk.len() as u64;
+                    if progress && last.elapsed() >= Duration::from_millis(500) {
+                        last = Instant::now();
+                        eprint!("\r{got} bytes ...");
+                    }
+                    Ok(())
+                },
+                log,
+            );
+            if progress && got > 0 {
+                eprint!("\r\x1b[K");
+            }
+            let finish = |info: &v1::FilePullInfo| -> Result<(), ApiError> {
+                let file = w.into_inner().map_err(|e| host_err(&part, "write failed", e.error()))?;
+                if info.mtime_ms >= 0 {
+                    // Best effort: keep the device modification time.
+                    let _ = file.set_modified(UNIX_EPOCH + Duration::from_millis(info.mtime_ms as u64));
+                }
+                file.sync_all().map_err(|e| host_err(&part, "flush failed", e))?;
+                drop(file);
+                if dest.exists() {
+                    fs::remove_file(&dest).map_err(|e| host_err(&dest, "cannot replace existing file", e))?;
+                }
+                fs::rename(&part, &dest).map_err(|e| host_err(&dest, "cannot move the pulled file into place", e))
+            };
+            let done = r.and_then(|info| finish(&info).map(|()| info));
+            let info = match done {
+                Ok(i) => i,
+                Err(e) => {
+                    let _ = fs::remove_file(&part);
+                    return Err(e);
+                }
+            };
+            let secs = started.elapsed().as_secs_f64().max(0.001);
+            if cli.json {
+                println!(
+                    "{}",
+                    json!({"device_path": info.path, "requested_path": info.requested_path, "local_path": dest.display().to_string(), "size": info.size, "mode": format!("{:04o}", info.mode), "mtime_ms": info.mtime_ms, "seconds": secs})
+                );
+            } else {
+                let via = if info.path != info.requested_path && !info.requested_path.is_empty() { format!(" (via symlink {})", info.requested_path) } else { String::new() };
+                println!("{}{} -> {}: {} bytes in {:.1} s ({:.1} MB/s)", info.path, via, dest.display(), info.size, secs, info.size as f64 / 1e6 / secs);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn st(t: &str, perms: &str) -> v1::FileStat {
+        v1::FileStat {
+            path: "/data/x".into(),
+            name: "x".into(),
+            r#type: t.into(),
+            permissions: perms.into(),
+            mode_octal: "0644".into(),
+            size: 1234,
+            links: 1,
+            uid: 1000,
+            gid: 1000,
+            owner: "system".into(),
+            group: "system".into(),
+            mtime_ms: 1_700_000_000_000,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ls_lines() {
+        assert_eq!(ls_line(&st("file", "-rw-r--r--")), "-rw-r--r--   1 system   system         1234 2023-11-14 22:13 x");
+        let mut l = st("symlink", "lrwxrwxrwx");
+        l.symlink_target = "/storage/emulated/0".into();
+        assert!(ls_line(&l).ends_with(" x -> /storage/emulated/0"));
+        let mut d = st("block", "brw-------");
+        d.rdev_major = 253;
+        d.rdev_minor = 5;
+        assert!(ls_line(&d).contains("    253, 5 "));
+        let mut n = st("file", "-rw-------");
+        n.owner.clear();
+        n.uid = 10123;
+        assert!(ls_line(&n).contains(" 10123    system "));
+        let e = v1::FileStat { name: "gone".into(), error: "Permission denied".into(), ..Default::default() };
+        assert!(ls_line(&e).starts_with("?????????? ") && ls_line(&e).ends_with("gone (Permission denied)"));
+    }
+
+    #[test]
+    fn json_shape() {
+        let v = stat_json(&st("file", "-rw-r--r--"));
+        assert_eq!(v["type"], "file");
+        assert_eq!(v["mode"], "0644");
+        assert!(v.get("symlink_target").is_none() && v.get("rdev").is_none() && v.get("error").is_none());
+        let mut d = st("char", "crw-rw-rw-");
+        d.rdev_major = 1;
+        d.rdev_minor = 3;
+        assert_eq!(stat_json(&d)["rdev"], json!({"major": 1, "minor": 3}));
+        assert_eq!(stat_json(&st("symlink", "lrwxrwxrwx"))["symlink_target"], "");
+    }
+
+    #[test]
+    fn local_targets() {
+        assert_eq!(local_target("/data/local/tmp/a.bin", None).unwrap(), PathBuf::from("a.bin"));
+        assert_eq!(local_target("/sdcard/x.txt", Some(Path::new("out.txt"))).unwrap(), PathBuf::from("out.txt"));
+        let dir = std::env::temp_dir();
+        assert_eq!(local_target("/sdcard/x.txt", Some(&dir)).unwrap(), dir.join("x.txt"));
+        for bad in ["/", "/data/..", "/data/."] {
+            assert_eq!(local_target(bad, None).unwrap_err().code, ErrorCode::InvalidRequest, "{bad}");
+        }
+        assert_eq!(part_path(Path::new("a.bin")), PathBuf::from("a.bin.rhizome-part"));
+    }
+
+    #[test]
+    fn times() {
+        assert_eq!(short_time(0), "1970-01-01 00:00");
+        assert_eq!(short_time(-5), "-5");
+    }
+}

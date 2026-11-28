@@ -242,9 +242,9 @@ fn non_streaming_calls_are_unaffected_and_misuse_is_refused_locally() {
         assert!(c.device_info(&NullLog).is_ok());
         assert_eq!(c.describe(&NullLog).unwrap().capabilities.len(), 13);
     }
-    // Every shipped operation except logs.read is non-streaming.
+    // Every shipped operation except logs.read and fs.pull (M4) is non-streaming.
     let streaming: Vec<_> = registry::operations().iter().filter(|o| o.stream != StreamKind::None).map(|o| o.name).collect();
-    assert_eq!(streaming, vec!["logs.read"]);
+    assert_eq!(streaming, vec!["logs.read", "fs.pull"]);
     assert!(registry::lookup("test.upload").is_none(), "the test upload op is not shipped");
 }
 

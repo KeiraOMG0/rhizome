@@ -55,6 +55,9 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `process.signal` | `process.control` | `ProcessSignalRequest{pid, signal}` → `ProcessSignalResult` |
 | `capabilities.describe` | *(none)* | `CapabilitiesDescribeRequest` → `CapabilityList` |
 | `logs.read` | `logs.read` | `LogsReadRequest{log, include_backup}` → `LogsReadInfo{log, total_bytes, files}` + **download stream** |
+| `fs.stat` | `files.read` | `FsStatRequest{path}` → `FileStat` (lstat semantics) |
+| `fs.list` | `files.read` | `FsListRequest{path, include_hidden}` → `FileList{path, resolved_path, entries, truncated, total}` |
+| `fs.pull` | `files.read` | `FsPullRequest{path, follow_symlinks}` → `FilePullInfo{path, size, mode, mtime_ms, requested_path}` + **download stream** |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
 (`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
@@ -88,7 +91,7 @@ Some operations move a byte sequence too large for one frame (file transfer, log
 monitors). Each registry row has a fixed **stream kind** (`core::registry::StreamKind`):
 `None` (request → one response, every operation before A4), `Download` or `Upload`. The kind
 belongs to the operation name, so both sides know from the name alone whether chunks follow.
-Today only `logs.read` streams (Download).
+Today `logs.read` and `fs.pull` stream (Download).
 
 Frames (add-only, `PROTOCOL_VERSION` stays 1):
 
@@ -168,6 +171,46 @@ following symlinks and must be regular files. The stream is a snapshot of exactl
 was started with `--state-dir`. CLI: `rhizome logs daemon|crash|supervisor|device-operations|helper`
 uses it and falls back to reading over adb (`exec:` + root) when the daemon is unreachable, lacks
 the operation or capability, or did not grant it.
+
+### `fs.stat` / `fs.list` / `fs.pull` (M4, read-only)
+Served by the daemon itself with syscalls (`lstat`, `readdir`, `readlink`, `lgetxattr`,
+`open`/`fstat`); nothing shells out and no `ls` output is parsed. There are **no write
+operations** yet (`files.write` stays undetected).
+
+- **Paths** must be absolute, contain no NUL byte and be at most 4096 bytes, else
+  `INVALID_REQUEST`. `.`/`..` are removed lexically (`/a/b/../c` → `/a/c`, `/..` → `/`)
+  without resolving symlinks; the normalised path is what the daemon uses and reports. Errors
+  carry the path as `target`: `NOT_FOUND` (missing, or a component is not a directory),
+  `PERMISSION_DENIED` (refused even for root, typically SELinux), `INVALID_REQUEST` (bad path,
+  wrong file type).
+- **`FileStat`**: path, name, type (`file|dir|symlink|char|block|fifo|socket|unknown`), size,
+  mode (`st_mode & 07777`), `mode_octal` (`"0644"`), `permissions` (`"-rw-r--r--"`, with
+  `s/S/t/T`), uid/gid and owner/group names (bionic `getpwuid_r`/`getgrgid_r`, which know the
+  Android AIDs; empty when unknown), atime/mtime/ctime in ms, inode, links, `symlink_target`
+  (as stored), `selinux_context` (`security.selinux` of the entry itself), `mount_point`,
+  `fs_type`, `mount_source` (longest matching mount point in the daemon's
+  `/proc/self/mountinfo`, preferring a mount whose device matches `st_dev`; escapes like ` `
+  are decoded), `rdev_major`/`rdev_minor` for devices.
+- **`fs.stat`** never follows a final symlink. **`fs.list`** follows a symlink given as the
+  directory (like `ls /sdcard`; `resolved_path` reports where it went), lstats every entry,
+  drops names starting with `.` unless `include_hidden`, sorts by name (bytes) and returns at
+  most 10 000 entries (`truncated`, `total`). An entry that cannot be stat'ed is listed with
+  type `unknown` and `error` set. Non-UTF-8 names are shown with U+FFFD.
+- **`fs.pull`** streams **regular files only**: directories, char/block devices, FIFOs and
+  sockets are refused from the lstat result before anything is opened (opening a FIFO blocks,
+  opening a device can have side effects), and so are files on kernel pseudo filesystems
+  (proc, sysfs, debugfs, tracefs, configfs, securityfs, selinuxfs, bpf, cgroup, ...), whose
+  contents are generated on read. A **symlink** as the final component is refused (the error
+  names its target) unless `follow_symlinks` is set; then the target is canonicalised, checked
+  by the same rules, streamed, and reported in `FilePullInfo.path` (`requested_path` keeps the
+  request). Symlinks in parent components are followed as usual. The file is opened with
+  `O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC` and `fstat` must show the same regular file (device +
+  inode) that was checked. The stream is exactly `size` bytes as of open time; a file that
+  shrinks mid-read ends it with `INTERNAL`. `Client::pull_file` also checks that `size` bytes
+  arrived.
+- Capability `files.read` (standard, not dangerous) is detected when the daemon runs as root.
+  CLI: `rhizome fs ls <path> [-a]`, `rhizome fs stat <path>`, `rhizome fs pull <device-path>
+  [<local>] [--force] [-L]` (all with `--json`).
 
 ## Transports
 - **Socket (proposed default):** `/dev/rhizome/daemon.sock`, reached via the adb

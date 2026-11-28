@@ -63,6 +63,10 @@ pub trait DeviceBackend {
     fn processes(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no process backend"))
     }
+    /// fs.stat / fs.list (read-only filesystem, M4). Called after capability checks.
+    fn files(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no filesystem backend"))
+    }
     /// grants.* operations. `body` is the request body (one of the Grant* requests).
     fn grants(&self, operation: &str, _body: Option<&request::Body>) -> Result<v1::GrantList, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, operation, "this daemon has no grant store"))
@@ -265,6 +269,7 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Grants => backend.grants(op, req.body.as_ref()).map(response::Result::GrantList),
         Route::Packages => backend.packages(req),
         Route::Processes => backend.processes(req),
+        Route::Files => backend.files(req),
         Route::Describe => Ok(response::Result::CapabilityList(describe(backend, granted))),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.

@@ -151,7 +151,13 @@ impl DeviceBackend for Fake {
     fn device_info(&self) -> Result<v1::DeviceInfo, ApiError> {
         Ok(v1::DeviceInfo { model: "Pixel 8 Pro".into(), android_release: "16".into(), android_api: 36, ..Default::default() })
     }
+    fn files(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        fake_files(req)
+    }
     fn download(&self, req: &v1::Request) -> Result<Download<'_>, ApiError> {
+        if let Some(v1::request::Body::FsPull(r)) = &req.body {
+            return fake_pull(r, self.log_bytes);
+        }
         let Some(v1::request::Body::LogsRead(r)) = &req.body else {
             return Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "fake: no body"));
         };
@@ -191,4 +197,49 @@ pub fn spawn_server_with(backend: Fake, peer: PeerClass, extra: &'static [Operat
         (end, String::from_utf8(log.into_inner()).unwrap())
     });
     (client_end, h)
+}
+
+// ---- fs.* on the fake backend (M4). Paths: "/f" = regular file of `log_bytes` bytes,
+// "/d" = directory with entries "a" (file) and "b" (symlink to a), "/link" = symlink to /f,
+// "/broken" = file that fails mid-stream, anything else NOT_FOUND.
+
+fn fake_stat(path: &str) -> Option<v1::FileStat> {
+    let (t, perms) = match path {
+        "/f" | "/d/a" => ("file", "-rw-r--r--"),
+        "/d" => ("dir", "drwxr-xr-x"),
+        "/link" | "/d/b" => ("symlink", "lrwxrwxrwx"),
+        _ => return None,
+    };
+    Some(v1::FileStat { path: path.into(), name: path.rsplit('/').next().unwrap().into(), r#type: t.into(), permissions: perms.into(), owner: "root".into(), group: "root".into(), fs_type: "f2fs".into(), mount_point: "/".into(), ..Default::default() })
+}
+
+fn fake_files(req: &v1::Request) -> Result<response::Result, ApiError> {
+    let nf = |p: &str| ApiError::new(ErrorCode::NotFound, &req.operation, "no such file or directory").target(p).backend("fs");
+    match &req.body {
+        Some(v1::request::Body::FsStat(r)) => fake_stat(&r.path).map(response::Result::FileStat).ok_or_else(|| nf(&r.path)),
+        Some(v1::request::Body::FsList(r)) if r.path == "/d" => Ok(response::Result::FileList(v1::FileList {
+            path: "/d".into(),
+            entries: vec![fake_stat("/d/a").unwrap(), fake_stat("/d/b").unwrap()],
+            total: 2,
+            ..Default::default()
+        })),
+        Some(v1::request::Body::FsList(r)) if fake_stat(&r.path).is_some() => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "not a directory").target(&r.path).backend("fs")),
+        Some(v1::request::Body::FsList(r)) => Err(nf(&r.path)),
+        _ => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "fake: wrong body")),
+    }
+}
+
+fn fake_pull(r: &v1::FsPullRequest, n: usize) -> Result<Download<'static>, ApiError> {
+    let info = |path: &str, size: usize| response::Result::FilePull(v1::FilePullInfo { path: path.into(), size: size as u64, mode: 0o644, mtime_ms: 1_700_000_000_123, requested_path: r.path.clone() });
+    let refuse = |why: &str| Err(ApiError::new(ErrorCode::InvalidRequest, "fs.pull", why).target(&r.path).backend("fs"));
+    match r.path.as_str() {
+        "/f" => Ok(Download { result: info("/f", n), data: Box::new(Cursor::new(payload(n))) }),
+        "/link" if r.follow_symlinks => Ok(Download { result: info("/f", n), data: Box::new(Cursor::new(payload(n))) }),
+        "/link" => refuse("path is a symbolic link (-> /f); pull the target, or set follow_symlinks"),
+        "/d" => refuse("is a directory; only regular files can be pulled (use fs.list)"),
+        "/broken" => Ok(Download { result: info("/broken", 3 << 20), data: Box::new(FailingAfter { left: 3 << 19 }) }),
+        // Announces more bytes than it sends (a daemon bug): the client must notice.
+        "/short" => Ok(Download { result: info("/short", n + 1), data: Box::new(Cursor::new(payload(n))) }),
+        _ => Err(ApiError::new(ErrorCode::NotFound, "fs.pull", "no such file or directory").target(&r.path).backend("fs")),
+    }
 }

@@ -178,8 +178,8 @@ fn describe_needs_no_requested_capability_and_lists_every_core_capability() {
     // Undetected: reason comes from the backend.
     let f = find(&l, "files.read");
     assert!(!f.detected && !f.granted);
+    assert_eq!(f.operations, vec!["fs.stat", "fs.list", "fs.pull"]);
     assert_eq!(f.reason, "fake: no files.read here");
-    assert!(f.operations.is_empty());
     assert_eq!(find(&l, "process.control").operations, vec!["apps.stop", "process.signal"]);
 
     drop(c);
