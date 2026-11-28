@@ -21,6 +21,8 @@ GUARD="$STATE/boot_guard"
 DISABLE="$STATE/disable"
 
 mkdir -p "$LOGS" 2>/dev/null
+# logs are owner-only (the daemon also opens its own logs 0600)
+touch "$LOG" 2>/dev/null; chmod 600 "$LOGS"/* 2>/dev/null
 if [ -f "$LOG" ] && [ "$(wc -c <"$LOG" 2>/dev/null || echo 0)" -gt 262144 ]; then
   mv -f "$LOG" "$LOG.1"
 fi

@@ -20,17 +20,35 @@ impl RotatingFile {
         if size >= max {
             let _ = fs::rename(path, backup(path));
         }
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let file = open_append(path)?;
         let size = file.metadata().map(|m| m.len()).unwrap_or(0);
         Ok(Self { path: path.to_path_buf(), max, file, size })
     }
 
     fn rotate(&mut self) -> io::Result<()> {
         let _ = fs::rename(&self.path, backup(&self.path));
-        self.file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        self.file = open_append(&self.path)?;
         self.size = 0;
         Ok(())
     }
+}
+
+/// Opens a log for appending, owner-only (0600) on unix. Logs can hold package names, paths and
+/// error details, so they are never group/world readable, and an older file with looser bits
+/// is tightened.
+pub fn open_append(path: &Path) -> io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        o.mode(0o600);
+        let f = o.open(path)?;
+        let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
+        Ok(f)
+    }
+    #[cfg(not(unix))]
+    o.open(path)
 }
 
 pub fn backup(path: &Path) -> PathBuf {

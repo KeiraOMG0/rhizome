@@ -24,7 +24,6 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::fs::OpenOptions;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -112,7 +111,7 @@ impl Spawner for ProcessSpawner {
             Some(p) => {
                 // rotate if large, then hand the plain file to the child
                 drop(RotatingFile::open(p, spec.log_max));
-                OpenOptions::new().create(true).append(true).open(p).map(Stdio::from).unwrap_or_else(|_| Stdio::null())
+                crate::rotate::open_append(p).map(Stdio::from).unwrap_or_else(|_| Stdio::null())
             }
             None => Stdio::null(),
         };
