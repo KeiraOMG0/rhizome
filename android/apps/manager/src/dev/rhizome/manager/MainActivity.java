@@ -13,13 +13,14 @@ import android.widget.TextView;
 import java.util.function.Consumer;
 
 /**
- * The all-in-one manager: Home (daemon status, capabilities), Modules, Apps (grants) and
+ * The all-in-one manager: Home (daemon status, capabilities), Device (diagnostics), Modules,
+ * Apps (grants) and
  * Logs & processes, switched with a bottom bar. Every daemon call runs on Daemon's I/O thread;
  * results for a tab that is no longer shown (or a destroyed activity) are dropped.
  */
 public final class MainActivity extends Activity {
-    static final int HOME = 0, MODULES = 1, APPS = 2, LOGS = 3;
-    private static final String[] NAMES = {"Home", "Modules", "Apps", "Logs"};
+    static final int HOME = 0, DEVICE = 1, MODULES = 2, APPS = 3, LOGS = 4;
+    private static final String[] NAMES = {"Home", "Device", "Modules", "Apps", "Logs"};
 
     private FrameLayout body;
     private final Button[] bar = new Button[NAMES.length];
@@ -48,7 +49,7 @@ public final class MainActivity extends Activity {
         root.addView(nav, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         setContentView(root);
 
-        tabs = new Tab[]{new HomeTab(this), new ModulesTab(this), new AppsTab(this), new LogsTab(this)};
+        tabs = new Tab[]{new HomeTab(this), new DeviceTab(this), new ModulesTab(this), new AppsTab(this), new LogsTab(this)};
         int tab = state != null ? state.getInt("tab", HOME) : HOME;
         select(tab >= 0 && tab < tabs.length ? tab : HOME, false); // onResume loads it
     }
