@@ -1,10 +1,30 @@
 #!/system/bin/sh
-# Install-time script, sourced by the root provider's installer (KernelSU / Magisk).
-# Provided by the installer: $MODPATH, $ARCH, ui_print, abort, set_perm, set_perm_recursive.
+# Install-time script, sourced by the root provider's installer (KernelSU / Magisk / APatch).
+# Provided by all three installers: $MODPATH, $ARCH, $API, $BOOTMODE, ui_print, abort, set_perm,
+# set_perm_recursive. KernelSU also sets KSU=true, APatch sets APATCH=true; Magisk sets neither
+# (KernelSU and APatch also export MAGISK_VER_CODE for compatibility, so it identifies nothing).
 
 [ "$ARCH" = "arm64" ] || abort "! Rhizome supports arm64 only (this device: $ARCH)"
 
 STATE=/data/adb/rhizome
+
+if [ "$KSU" = true ]; then
+  PROVIDER=KernelSU
+elif [ "$APATCH" = true ]; then
+  PROVIDER=APatch
+else
+  PROVIDER=Magisk
+fi
+ui_print "- Root provider: $PROVIDER"
+
+# sepolicy.rule lets adbd/apps reach the daemon socket on Magisk and APatch (docs/PROVIDERS.md).
+# KernelSU's policy already allows it and does not have the types the rules name, so the file is
+# removed there and KernelSU keeps its verified behaviour (KernelSU loads any sepolicy.rule).
+if [ "$PROVIDER" = KernelSU ]; then
+  rm -f "$MODPATH/sepolicy.rule"
+else
+  ui_print "- $PROVIDER support is untested; please report results (docs/PROVIDERS.md)"
+fi
 
 set_perm "$MODPATH/bin/rhizome-daemon" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
@@ -18,9 +38,9 @@ if [ ! -f "$STATE/config" ]; then
 fi
 
 # Migration from the project's old name (ADB Ultimate, module id adb_ultimate): keep the user's
-# config and ask the root provider to remove the old module at next boot (KernelSU and Magisk
-# both delete a module whose directory contains a `remove` file). Grants are not migrated: they
-# are tied to package names, and the apps were renamed too.
+# config and ask the root provider to remove the old module at next boot (KernelSU, Magisk and
+# APatch all delete a module whose directory contains a `remove` file). Grants are not migrated:
+# they are tied to package names, and the apps were renamed too.
 OLD=/data/adb/modules/adb_ultimate
 if [ -d "$OLD" ]; then
   [ -f /data/adb/adb-ultimate/config ] && [ ! -f "$STATE/config.migrated" ] && cp /data/adb/adb-ultimate/config "$STATE/config" && chmod 0600 "$STATE/config" && touch "$STATE/config.migrated"
