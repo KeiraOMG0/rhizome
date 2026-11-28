@@ -33,11 +33,70 @@ authorization is done per peer, not by file mode.
 - Config is parsed strictly; invalid values fall back to safe defaults and optional features
   stay off. No secrets in config.
 
+## Filesystem writes (M4)
+`fs.push`, `fs.mkdir`, `fs.remove`, `fs.rename` and `fs.chmod` run as root on the owner's real
+phone, so the rules refuse when in doubt (code: `android/daemon/src/fswrite.rs`).
+
+1. **Capability `files.write`** (dangerous). Detected when the daemon runs as root. Never given
+   by an empty request: the host/root client must name it in `Hello` (the CLI does so only for
+   the write commands); an app gets it only through an explicit user grant. Shell peers never
+   get it. `files.read` alone reaches no write operation.
+2. **Protected paths** are refused with `PERMISSION_DENIED`, the reason naming the rule:
+   - `/` itself, and anything under `/proc`, `/sys`, `/dev`, `/system`, `/system_ext`,
+     `/vendor`, `/product`, `/odm`, `/apex`, `/metadata`, `/data/adb` (root provider and
+     Rhizome state: corrupting it can break boot), `/data/system`, `/data/misc` (boot-critical).
+     A prefix ends at `/`: `/systemx` and `/data/adbx` are allowed.
+   - any path on a kernel pseudo filesystem (proc, sysfs, debugfs, tracefs, configfs,
+     securityfs, selinuxfs, bpf, cgroup, devpts, binderfs, ...), and **any mount point itself**
+     (from `/proc/self/mountinfo`, and a directory whose `st_dev` differs from its parent's):
+     a mount point is never removed, renamed or replaced.
+   - The rules are checked on the lexically normalised **requested** path (so `..` tricks do
+     not help) **and** on the **real** location: the parent directory is opened once, its real
+     path read back from `/proc/self/fd`, and the rules applied to that path plus the final
+     name. `/sdcard/link -> /data/adb` therefore cannot be used to write into `/data/adb`. The
+     operation then works relative to that open directory (`*at` syscalls), so swapping a
+     parent symlink after the check does not redirect it. Both ends of a rename are checked.
+   - Escape hatch: config `files.allow_protected = true` (default false, commented out in
+     `daemon.conf` with a warning; the daemon logs a warning at start when it is on). It lifts
+     **only** the `/data/adb`, `/data/system` and `/data/misc` rules; `/`, the partitions,
+     proc/sys/dev, pseudo filesystems and mount points stay refused always.
+   - Known gaps: another path to the same data (a bind mount elsewhere, `/proc/<pid>/root/...`
+     is refused as /proc) is only caught where it shows up in the rules; the protected list is
+     a prefix list, not a label check.
+3. **The final component is never followed**: push onto a symlink, chmod of a symlink →
+   `INVALID_REQUEST` naming the target; remove/rename act on the link itself. Temporary files
+   are created with `O_CREAT|O_EXCL|O_NOFOLLOW`, new directories are opened with
+   `O_NOFOLLOW|O_DIRECTORY`, chmod pins the object with `O_PATH|O_NOFOLLOW` and re-checks
+   device + inode, `fstatat(AT_SYMLINK_NOFOLLOW)` everywhere.
+4. **No special files**: char/block devices, FIFOs and sockets are never written to, created,
+   chmod'ed, renamed or removed (a recursive remove that meets one is refused up front).
+5. **Modes**: permission bits only (`07777`); setuid/setgid bits are refused in every request,
+   and a replaced file's setuid/setgid bits are not carried over to the new file.
+6. **Atomic push**: temporary file in the destination directory, exact byte count, `fsync`,
+   then `rename` over the target; on any failure or disconnect the temporary file is deleted.
+   Free space is checked first (size + 1 MiB).
+7. **Ownership and SELinux labels**: a replaced file's uid/gid/mode/`security.selinux` are
+   copied to the new file; new files and directories get the parent directory's uid/gid and
+   SELinux context. Limitation: this is not `restorecon`; where Android's file_contexts gives a
+   child a different type than its directory, run `restorecon` afterwards. On FUSE/sdcardfs/
+   vfat/exfat ownership is left to the filesystem.
+8. **Recursive remove**: walks and checks the whole tree first (no symlink following, no
+   filesystem crossing, no mount point, no special file, at most 100 000 entries) and refuses
+   before deleting anything; reports the count removed.
+9. **No shell**: every change is a syscall made by the daemon; no `rm -rf`, no `cp`.
+10. **Audit**: each write request (including refusals) is logged at info level in `daemon.log`
+    with operation, path(s), size/mode/flags, peer class (and app uid) and result, and in
+    `operations.jsonl` with the path(s) as `target`.
+
+CLI: `rhizome fs rm` needs `--confirm`; replacing an existing file (`push`) or destination
+(`mv`) needs `--force`. `mkdir`, `chmod` and pushing a new file need no extra flag beyond the
+explicit `files.write` request.
+
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop
 guard (5 crashes / 60 s → stop until next boot). The module never modifies `/system`. Disable
 via the root manager, `daemon.enabled = false`, or the provider's safe mode.
 
 ## Planned
-`rhizome trust / trusted-hosts / revoke`, app grants with signing-cert pinning, and
-per-operation audit records.
+`rhizome trust / trusted-hosts / revoke`, and per-operation audit records for every
+dangerous operation (filesystem writes already have them, see above).

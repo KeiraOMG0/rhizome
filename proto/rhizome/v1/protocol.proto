@@ -126,7 +126,12 @@ message Request {
     FsStatRequest fs_stat = 70;              // op "fs.stat"        (files.read)
     FsListRequest fs_list = 71;              // op "fs.list"        (files.read)
     FsPullRequest fs_pull = 72;              // op "fs.pull"        (files.read; download stream)
-    // 73-79 reserved for files (M4)
+    FsPushRequest fs_push = 73;              // op "fs.push"        (files.write; upload stream)
+    FsMkdirRequest fs_mkdir = 74;            // op "fs.mkdir"       (files.write)
+    FsRemoveRequest fs_remove = 75;          // op "fs.remove"      (files.write)
+    FsRenameRequest fs_rename = 76;          // op "fs.rename"      (files.write)
+    FsChmodRequest fs_chmod = 77;            // op "fs.chmod"       (files.write)
+    // 78-79 reserved for files (M4)
   }
 }
 
@@ -152,7 +157,8 @@ message Response {
     FileStat file_stat = 70;      // answer to fs.stat
     FileList file_list = 71;      // answer to fs.list
     FilePullInfo file_pull = 72;  // metadata sent before the file's StreamChunks
-    // 73-79 reserved for files (M4)
+    FsWriteResult fs_write = 73;  // answer to fs.push / fs.mkdir / fs.remove / fs.rename / fs.chmod
+    // 74-79 reserved for files (M4)
   }
 }
 
@@ -538,6 +544,51 @@ message FilePullInfo {
   uint32 mode = 3;              // permission bits (st_mode & 07777)
   int64 mtime_ms = 4;
   string requested_path = 5;    // normalised request path; differs from `path` when a symlink was followed
+}
+
+// ---- Filesystem writes (M4 part 2; capability files.write, dangerous). Every path is checked
+// against the protected-path rules (docs/SECURITY.md "Filesystem writes"); a final-component
+// symlink is never followed; char/block devices, FIFOs and sockets are never written,
+// created, chmod'ed or removed. Refusals are PERMISSION_DENIED (protected path, mount point,
+// pseudo filesystem) or INVALID_REQUEST (everything else, including "already exists").
+
+// Upload stream: Request -> StreamReady -> exactly `size` bytes of StreamChunks -> Response.
+// Written to a temporary file in the destination directory, fsync'ed, then renamed over the
+// target atomically: readers see the old file or the complete new one, never a partial one.
+message FsPushRequest {
+  string path = 1;              // absolute destination path (a file name, not a directory)
+  uint64 size = 2;              // exact number of bytes that will be streamed
+  uint32 mode = 3;              // permission bits; 0 = keep the replaced file's / 0644 for a new file
+  bool overwrite = 4;           // replace an existing regular file
+  bool make_parents = 5;        // create missing parent directories (like mkdir -p)
+}
+
+message FsMkdirRequest {
+  string path = 1;
+  uint32 mode = 2;              // 0 = 0755
+  bool parents = 3;             // create missing parents; an existing directory is then success
+}
+
+message FsRemoveRequest {
+  string path = 1;              // a symlink is removed itself, never followed
+  bool recursive = 2;           // required for non-empty directories (capped at 100 000 entries)
+}
+
+message FsRenameRequest {
+  string from = 1;
+  string to = 2;                // same filesystem only (no copy fallback)
+  bool overwrite = 3;           // replace an existing `to`
+}
+
+message FsChmodRequest {
+  string path = 1;              // regular file or directory
+  uint32 mode = 2;              // permission bits (mask 07777); setuid/setgid (06000) are refused
+}
+
+message FsWriteResult {
+  FileStat stat = 1;            // the resulting path (fs.rename: `to`); unset for fs.remove
+  uint64 removed = 2;           // fs.remove: entries removed (the path itself included)
+  string detail = 3;            // human-readable notes, e.g. ownership/SELinux handling
 }
 
 // ---- Internal discovery (daemon <-> framework helper only; "modules.scan" is not a client

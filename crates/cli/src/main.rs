@@ -60,7 +60,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ProcessCmd,
     },
-    /// Device filesystem, read-only (ls / stat / pull).
+    /// Device filesystem: ls / stat / pull, and push / mkdir / rm / mv / chmod (files.write).
     Fs {
         #[command(subcommand)]
         cmd: FsCmd,
@@ -280,6 +280,72 @@ enum FsCmd {
         #[arg(long, short = 'L')]
         follow: bool,
     },
+    /// Copy a local file to the device (atomic: written to a temporary file, then renamed).
+    /// Needs files.write. Protected paths (/system, /data/adb, ...) are refused.
+    Push {
+        /// Local file.
+        local: std::path::PathBuf,
+        /// Absolute device path of the file to write; ending in "/" = keep the local file name.
+        remote: String,
+        /// Replace an existing device file (keeps its owner, mode and SELinux label).
+        #[arg(long)]
+        force: bool,
+        /// Permission bits in octal, e.g. 0644 (default: the replaced file's, or 0644).
+        #[arg(long, value_parser = parse_mode)]
+        mode: Option<u32>,
+        /// Create missing parent directories.
+        #[arg(short = 'p', long = "parents")]
+        parents: bool,
+    },
+    /// Create a directory (owner and SELinux label copied from the parent). Needs files.write.
+    Mkdir {
+        path: String,
+        /// Create missing parents; an existing directory is not an error.
+        #[arg(short = 'p', long = "parents")]
+        parents: bool,
+        /// Permission bits in octal (default 0755).
+        #[arg(long, value_parser = parse_mode)]
+        mode: Option<u32>,
+    },
+    /// Remove a file, symlink (never followed) or empty directory; -r for a whole tree
+    /// (never crosses a mount, at most 100 000 entries). Needs files.write and --confirm.
+    Rm {
+        path: String,
+        /// Remove a directory and everything in it.
+        #[arg(short = 'r', long = "recursive")]
+        recursive: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Rename or move within one filesystem. Needs files.write.
+    Mv {
+        from: String,
+        to: String,
+        /// Replace an existing destination.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Change permission bits of a regular file or directory (setuid/setgid refused). Needs files.write.
+    Chmod {
+        /// Octal mode, e.g. 0644 or 755.
+        #[arg(value_parser = parse_mode)]
+        mode: u32,
+        path: String,
+    },
+}
+
+/// Octal permission bits for `--mode` / `chmod`: 1-4 octal digits, setuid/setgid refused
+/// (the daemon refuses them too).
+fn parse_mode(s: &str) -> Result<u32, String> {
+    let digits = s.strip_prefix("0o").unwrap_or(s);
+    if digits.is_empty() || digits.len() > 4 || !digits.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+        return Err(format!("`{s}` is not an octal mode like 0644"));
+    }
+    let m = u32::from_str_radix(digits, 8).map_err(|e| e.to_string())?;
+    if m & 0o6000 != 0 {
+        return Err(format!("{m:04o} sets setuid/setgid; refused"));
+    }
+    Ok(m)
 }
 
 #[derive(Subcommand)]
@@ -389,5 +455,29 @@ mod tests {
     fn cli_definition_is_valid() {
         use clap::CommandFactory;
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn modes_are_octal_without_setuid_setgid() {
+        use super::parse_mode;
+        assert_eq!(parse_mode("0644"), Ok(0o644));
+        assert_eq!(parse_mode("755"), Ok(0o755));
+        assert_eq!(parse_mode("0o600"), Ok(0o600));
+        assert_eq!(parse_mode("1777"), Ok(0o1777));
+        for bad in ["4755", "2755", "6755", "0888", "", "12345", "rw", "-1", "0x1ff"] {
+            assert!(parse_mode(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn write_commands_parse() {
+        use clap::Parser;
+        let c = super::Cli::try_parse_from(["rhizome", "fs", "rm", "/data/local/tmp/x", "-r", "--confirm"]).unwrap();
+        assert!(matches!(c.cmd, super::Cmd::Fs { cmd: super::FsCmd::Rm { recursive: true, confirm: true, .. } }));
+        let c = super::Cli::try_parse_from(["rhizome", "fs", "push", "a.bin", "/data/local/tmp/", "--force", "--mode", "0600", "-p"]).unwrap();
+        assert!(matches!(c.cmd, super::Cmd::Fs { cmd: super::FsCmd::Push { force: true, mode: Some(0o600), parents: true, .. } }));
+        assert!(super::Cli::try_parse_from(["rhizome", "fs", "chmod", "4755", "/x"]).is_err());
+        let c = super::Cli::try_parse_from(["rhizome", "fs", "chmod", "0640", "/x", "--json"]).unwrap();
+        assert!(c.json && matches!(c.cmd, super::Cmd::Fs { cmd: super::FsCmd::Chmod { mode: 0o640, .. } }));
     }
 }

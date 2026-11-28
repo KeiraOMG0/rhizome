@@ -58,6 +58,11 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `fs.stat` | `files.read` | `FsStatRequest{path}` → `FileStat` (lstat semantics) |
 | `fs.list` | `files.read` | `FsListRequest{path, include_hidden}` → `FileList{path, resolved_path, entries, truncated, total}` |
 | `fs.pull` | `files.read` | `FsPullRequest{path, follow_symlinks}` → `FilePullInfo{path, size, mode, mtime_ms, requested_path}` + **download stream** |
+| `fs.push` | `files.write` | `FsPushRequest{path, size, mode, overwrite, make_parents}` + **upload stream** → `FsWriteResult` |
+| `fs.mkdir` | `files.write` | `FsMkdirRequest{path, mode, parents}` → `FsWriteResult` |
+| `fs.remove` | `files.write` | `FsRemoveRequest{path, recursive}` → `FsWriteResult{removed}` |
+| `fs.rename` | `files.write` | `FsRenameRequest{from, to, overwrite}` → `FsWriteResult` |
+| `fs.chmod` | `files.write` | `FsChmodRequest{path, mode}` → `FsWriteResult` |
 | `modules.list` | `grants.manage` | `ModulesListRequest` (or no body) → `ModuleList` |
 | `modules.enable` / `modules.disable` | `grants.manage` | `ModuleSetEnabledRequest{package, capabilities, allow_root}` → `ModuleList` |
 | `mod.<package>.<op>` | `mod.<package>` | `ModuleCall{payload}` (or no body) → `ModuleResult{payload}` |
@@ -101,7 +106,7 @@ Some operations move a byte sequence too large for one frame (file transfer, log
 monitors). Each registry row has a fixed **stream kind** (`core::registry::StreamKind`):
 `None` (request → one response, every operation before A4), `Download` or `Upload`. The kind
 belongs to the operation name, so both sides know from the name alone whether chunks follow.
-Today `logs.read` and `fs.pull` stream (Download).
+Today `logs.read` and `fs.pull` stream (Download) and `fs.push` streams (Upload).
 
 Frames (add-only, `PROTOCOL_VERSION` stays 1):
 
@@ -186,8 +191,8 @@ the operation or capability, or did not grant it.
 
 ### `fs.stat` / `fs.list` / `fs.pull` (M4, read-only)
 Served by the daemon itself with syscalls (`lstat`, `readdir`, `readlink`, `lgetxattr`,
-`open`/`fstat`); nothing shells out and no `ls` output is parsed. There are **no write
-operations** yet (`files.write` stays undetected).
+`open`/`fstat`); nothing shells out and no `ls` output is parsed. Write operations are
+separate (next section, capability `files.write`).
 
 - **Paths** must be absolute, contain no NUL byte and be at most 4096 bytes, else
   `INVALID_REQUEST`. `.`/`..` are removed lexically (`/a/b/../c` → `/a/c`, `/..` → `/`)
@@ -223,6 +228,86 @@ operations** yet (`files.write` stays undetected).
 - Capability `files.read` (standard, not dangerous) is detected when the daemon runs as root.
   CLI: `rhizome fs ls <path> [-a]`, `rhizome fs stat <path>`, `rhizome fs pull <device-path>
   [<local>] [--force] [-L]` (all with `--json`).
+
+### `fs.push` / `fs.mkdir` / `fs.remove` / `fs.rename` / `fs.chmod` (M4 writes)
+Capability **`files.write`** (dangerous): detected when the daemon runs as root, never part of
+an empty request (the host/root client must name it; an app gets it only by an explicit user
+grant). Everything is done with syscalls by the daemon (`openat`, `mkdirat`, `unlinkat`,
+`renameat`/`renameat2`, `fchown`, `fchmod`, `fsetxattr`, `fsync`, `fstatvfs`); nothing shells
+out, no `rm`/`cp`. The full rule set is in SECURITY.md ("Filesystem writes"); in short:
+
+- **Protected paths → `PERMISSION_DENIED`** naming the rule: `/` itself and anything under
+  `/proc`, `/sys`, `/dev`, `/system`, `/system_ext`, `/vendor`, `/product`, `/odm`, `/apex`,
+  `/metadata`, `/data/adb`, `/data/system`, `/data/misc`; anything on a kernel pseudo
+  filesystem; any **mount point** itself. Checked for every op and both ends of a rename, on the
+  normalised requested path **and** on the real location (realpath of the parent + final name),
+  so a symlinked parent cannot escape. Config `files.allow_protected = true` lifts only the
+  three `/data/...` rules. Prefixes end at a `/`: `/systemx` and `/data/adbx` are not protected.
+- **The final component is never followed**: `fs.push` onto a symlink and `fs.chmod` of a
+  symlink are `INVALID_REQUEST` (naming the link); `fs.remove`/`fs.rename` act on the link
+  itself. Symlinks in parent components are followed (then checked as above).
+- **No special files**: char/block devices, FIFOs and sockets are never written, created,
+  chmod'ed, renamed or removed (`INVALID_REQUEST`).
+- **Modes**: only permission bits (`07777`); setuid/setgid (`04000`/`02000`) are refused with
+  `INVALID_REQUEST`. `mode = 0` means the default (push: the replaced file's mode, or `0644`;
+  mkdir: `0755`).
+- **"Already exists"** has no error code of its own: it is `INVALID_REQUEST` with a reason
+  saying so (and how to overwrite). Other refusals: `NOT_FOUND` (missing source / parent),
+  `INVALID_REQUEST` (wrong type, not empty, cross-filesystem rename, no space, size mismatch).
+
+**`fs.push`** (upload stream, A4): `Request{FsPushRequest}` → every check (path rules, target
+type, `overwrite`, free space via `statvfs` with `size` + 1 MiB margin) → `StreamReady` (or the
+refusal, before any data) → chunks → `Response{FsWriteResult}`. The daemon writes
+`.<name>.rhizome-tmp-<random>` in the destination directory (`O_CREAT|O_EXCL|O_NOFOLLOW`, 0600),
+then copies ownership (below), `fsync`s and renames it over the target (`renameat`; with
+`overwrite = false`, `renameat2(RENAME_NOREPLACE)`), so readers see the old file or the complete
+new one. Exactly `size` bytes must arrive: more fails at the chunk that overflows, fewer fails at
+`last`; the temporary file is removed on every failure and when the connection drops. A
+directory, symlink or special file as the target is refused; so is an existing file without
+`overwrite`. `make_parents` creates missing parent directories first (each checked like
+`fs.mkdir`; they stay if the push then fails).
+**Ownership/labels**: replacing a file copies its uid, gid, mode (without setuid/setgid) and
+`security.selinux` context to the new file before the rename; an explicit `mode` wins over the
+old mode. A new file gets the parent directory's uid/gid, `mode` (default 0644) and the parent
+directory's SELinux context. This is not `restorecon`: where file_contexts gives children a
+different type than their directory the label is wrong and must be fixed with `restorecon`.
+On filesystems without Unix owners (FUSE `/sdcard`, sdcardfs, vfat, exfat) owner and label are
+left to the filesystem. `detail` reports what was applied.
+
+**`fs.mkdir`**: creates the directory (private first, then the parent's uid/gid/context and
+`mode`, default 0755). Existing directory: success with `parents` (`detail` = `already exists`),
+`INVALID_REQUEST` without. `parents` creates missing ancestors with the same mode; an existing
+ancestor may be a symlink to a directory (like `/sdcard`), the final component may not.
+
+**`fs.remove`**: files, symlinks (the link itself) and empty directories. A non-empty directory
+needs `recursive`; then the whole tree is first walked and checked (never following symlinks,
+never crossing into another filesystem (`st_dev`), no mount point inside, no special file, at
+most **100 000** entries, depth ≤ 200) and refused up front if any rule fails, so nothing is
+half-deleted for a rule violation. Then it is removed depth-first with `unlinkat` relative to
+directory descriptors. `removed` counts what was deleted (the path itself included); an I/O
+error midway reports how many entries were already removed. `stat` is unset.
+
+**`fs.rename`**: `renameat` within one filesystem; `EXDEV` → `INVALID_REQUEST` (no copy
+fallback). `from` = `to`, or `to` inside `from`, are refused. With `overwrite = false` the
+daemon uses `renameat2(RENAME_NOREPLACE)` (raw syscall; bionic exports it only from API 30);
+if the kernel or filesystem does not support it (`ENOSYS`/`EINVAL`), it checks that `to` does
+not exist and then renames. That fallback has a race (a `to` created in between is replaced)
+and says so in `detail`. `stat` describes `to`.
+
+**`fs.chmod`**: regular files and directories only; the object is pinned with
+`O_PATH|O_NOFOLLOW`, re-checked (device + inode) and changed through `/proc/self/fd/N`.
+
+**Audit**: every request for a write operation (served, refused or failed) is logged by the
+daemon at info level in `daemon.log`: `audit <op> path=... size=... mode=... peer=<class>
+[uid=N] result=<ok|CODE>`. The operation log (`operations.jsonl`) records it too, with the path
+(`from -> to` for a rename) in `target`.
+
+CLI (all with `--json`; request `files.write` explicitly): `rhizome fs push <local>
+<device-path> [--force] [--mode 0644] [-p]` (a device path ending in `/` keeps the local file
+name; progress on a TTY), `rhizome fs mkdir <path> [-p] [--mode 0755]`, `rhizome fs rm <path>
+[-r] --confirm` (refused without `--confirm`; prints the removed count), `rhizome fs mv <from>
+<to> [--force]`, `rhizome fs chmod <mode> <path>`. The CLI also refuses setuid/setgid modes
+locally.
 
 ## Transports
 - **Socket (proposed default):** `/dev/rhizome/daemon.sock`, reached via the adb

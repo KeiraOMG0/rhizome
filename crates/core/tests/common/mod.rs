@@ -56,6 +56,8 @@ pub struct Fake {
     pub upload_limit: usize,
     /// What the last finished upload received.
     pub uploaded: Arc<Mutex<Option<Vec<u8>>>>,
+    /// `audit` calls: "operation peer outcome".
+    pub audits: Arc<Mutex<Vec<String>>>,
 }
 
 impl Fake {
@@ -78,6 +80,7 @@ impl Fake {
             refuse_upload: false,
             upload_limit: usize::MAX,
             uploaded: Arc::new(Mutex::new(None)),
+            audits: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -145,6 +148,9 @@ impl DeviceBackend for Fake {
             _ => Err(ApiError::new(ErrorCode::InvalidRequest, operation, "fake")),
         }
     }
+    fn audit(&self, peer: &PeerClass, req: &v1::Request, outcome: &str) {
+        self.audits.lock().unwrap().push(format!("{} {} {outcome}", req.operation, peer.as_str()));
+    }
     fn capability_reason(&self, cap: &rhizome_core::Capability) -> String {
         format!("fake: no {cap} here")
     }
@@ -152,6 +158,9 @@ impl DeviceBackend for Fake {
         Ok(v1::DeviceInfo { model: "Pixel 8 Pro".into(), android_release: "16".into(), android_api: 36, ..Default::default() })
     }
     fn files(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        if let Some(r) = fake_fs_write(req) {
+            return r;
+        }
         fake_files(req)
     }
     fn download(&self, req: &v1::Request) -> Result<Download<'_>, ApiError> {
@@ -175,6 +184,9 @@ impl DeviceBackend for Fake {
         }
     }
     fn upload(&self, req: &v1::Request) -> Result<Box<dyn UploadSink + '_>, ApiError> {
+        if let Some(v1::request::Body::FsPush(r)) = &req.body {
+            return fake_push(self, r);
+        }
         if self.refuse_upload {
             return Err(ApiError::new(ErrorCode::PermissionDenied, &req.operation, "fake: uploads refused"));
         }
@@ -242,4 +254,78 @@ fn fake_pull(r: &v1::FsPullRequest, n: usize) -> Result<Download<'static>, ApiEr
         "/short" => Ok(Download { result: info("/short", n + 1), data: Box::new(Cursor::new(payload(n))) }),
         _ => Err(ApiError::new(ErrorCode::NotFound, "fs.pull", "no such file or directory").target(&r.path).backend("fs")),
     }
+}
+
+// ---- fs writes on the fake backend (M4 writes). "/data/adb/..." = protected, "/f" exists,
+// "/d" = non-empty directory (3 entries with itself), "/link" = symlink, "/mnt/..." = other fs.
+
+fn fake_denied(op: &str, path: &str) -> ApiError {
+    ApiError::new(ErrorCode::PermissionDenied, op, "refused: /data/adb is protected (root provider and Rhizome state; corrupting it can break boot)").target(path).backend("fs")
+}
+
+fn fake_write_stat(path: &str, t: &str, size: u64, mode: u32) -> v1::FileStat {
+    v1::FileStat { path: path.into(), name: path.rsplit('/').next().unwrap().into(), r#type: t.into(), size, mode, mode_octal: format!("{mode:04o}"), ..Default::default() }
+}
+
+struct FakePush<'a> {
+    fake: &'a Fake,
+    path: String,
+    size: u64,
+    buf: Vec<u8>,
+}
+impl UploadSink for FakePush<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<(), ApiError> {
+        if self.buf.len() as u64 + data.len() as u64 > self.size {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, "fs.push", "received more than the announced bytes").target(&self.path));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<response::Result, ApiError> {
+        if self.buf.len() as u64 != self.size {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, "fs.push", format!("received {} bytes, expected exactly {}; nothing was written", self.buf.len(), self.size)).target(&self.path));
+        }
+        let n = self.buf.len() as u64;
+        *self.fake.uploaded.lock().unwrap() = Some(self.buf);
+        Ok(response::Result::FsWrite(v1::FsWriteResult { stat: Some(fake_write_stat(&self.path, "file", n, 0o644)), removed: 0, detail: String::new() }))
+    }
+}
+
+fn fake_push<'a>(fake: &'a Fake, r: &v1::FsPushRequest) -> Result<Box<dyn UploadSink + 'a>, ApiError> {
+    if r.path.starts_with("/data/adb") {
+        return Err(fake_denied("fs.push", &r.path));
+    }
+    if r.mode & 0o6000 != 0 {
+        return Err(ApiError::new(ErrorCode::InvalidRequest, "fs.push", "setuid/setgid refused").target(&r.path));
+    }
+    match r.path.as_str() {
+        "/f" if !r.overwrite => Err(ApiError::new(ErrorCode::InvalidRequest, "fs.push", "already exists; set overwrite (rhizome fs push --force) to replace it").target(&r.path)),
+        "/link" => Err(ApiError::new(ErrorCode::InvalidRequest, "fs.push", "is a symbolic link (-> /f); fs.push never writes through a symlink").target(&r.path)),
+        _ => Ok(Box::new(FakePush { fake, path: r.path.clone(), size: r.size, buf: Vec::new() })),
+    }
+}
+
+pub fn fake_fs_write(req: &v1::Request) -> Option<Result<response::Result, ApiError>> {
+    use v1::request::Body as B;
+    let op = req.operation.as_str();
+    let ok = |stat: Option<v1::FileStat>, removed: u64| Ok(response::Result::FsWrite(v1::FsWriteResult { stat, removed, detail: String::new() }));
+    let inv = |path: &str, why: &str| Err(ApiError::new(ErrorCode::InvalidRequest, op, why).target(path).backend("fs"));
+    let r = match &req.body {
+        Some(B::FsMkdir(r)) if r.path.starts_with("/data/adb") => Err(fake_denied(op, &r.path)),
+        Some(B::FsMkdir(r)) if r.path == "/d" && !r.parents => inv(&r.path, "already exists"),
+        Some(B::FsMkdir(r)) => ok(Some(fake_write_stat(&r.path, "dir", 0, if r.mode == 0 { 0o755 } else { r.mode })), 0),
+        Some(B::FsRemove(r)) if r.path.starts_with("/data/adb") => Err(fake_denied(op, &r.path)),
+        Some(B::FsRemove(r)) if r.path == "/d" && !r.recursive => inv(&r.path, "directory is not empty; set recursive (rhizome fs rm -r) to remove it with its contents"),
+        Some(B::FsRemove(r)) if r.path == "/d" => ok(None, 3),
+        Some(B::FsRemove(r)) if r.path == "/f" || r.path == "/link" => ok(None, 1),
+        Some(B::FsRemove(r)) => Err(ApiError::new(ErrorCode::NotFound, op, "no such file or directory").target(&r.path).backend("fs")),
+        Some(B::FsRename(r)) if r.from.starts_with("/data/adb") || r.to.starts_with("/data/adb") => Err(fake_denied(op, &r.to)),
+        Some(B::FsRename(r)) if r.to.starts_with("/mnt/") => inv(&r.to, "from and to are on different filesystems; fs.rename never copies (pull and push instead)"),
+        Some(B::FsRename(r)) => ok(Some(fake_write_stat(&r.to, "file", 1, 0o644)), 0),
+        Some(B::FsChmod(r)) if r.mode & 0o6000 != 0 => inv(&r.path, "mode sets setuid/setgid (04000/02000); refused"),
+        Some(B::FsChmod(r)) if r.path == "/link" => inv(&r.path, "is a symbolic link; fs.chmod never follows it"),
+        Some(B::FsChmod(r)) => ok(Some(fake_write_stat(&r.path, "file", 1, r.mode)), 0),
+        _ => return None,
+    };
+    Some(r)
 }

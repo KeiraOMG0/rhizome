@@ -45,11 +45,14 @@ pub struct Config {
     pub diagnostics_enabled: bool,
     /// Seconds an app's connection waits for the user to answer the manager's prompt.
     pub prompt_timeout_secs: u64,
+    /// `files.allow_protected`: lets fs writes touch /data/adb, /data/system and /data/misc.
+    /// Never lifts `/`, /proc, /sys, /dev, the partitions, pseudo filesystems or mount points.
+    pub files_allow_protected: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30 }
+        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30, files_allow_protected: false }
     }
 }
 
@@ -109,6 +112,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Ok(t) if (5..=120).contains(&t) => cfg.prompt_timeout_secs = t,
                 _ => bad(&mut problems),
             },
+            "files.allow_protected" => match parse_bool(v) {
+                Some(b) => cfg.files_allow_protected = b,
+                None => bad(&mut problems),
+            },
             other => problems.push(format!("line {}: unknown key `{other}` ignored", n + 1)),
         }
     }
@@ -144,5 +151,14 @@ mod tests {
     fn corrupt_config_never_enables_optional_features() {
         let (c, _) = parse("webui.enabled = ???\ndiagnostics.enabled\n");
         assert!(!c.webui_enabled && !c.diagnostics_enabled);
+        let (c, p) = parse("files.allow_protected = maybe");
+        assert!(!c.files_allow_protected && p.len() == 1);
+    }
+
+    #[test]
+    fn allow_protected_is_off_unless_set() {
+        assert!(!Config::default().files_allow_protected);
+        assert!(parse("files.allow_protected = true").0.files_allow_protected);
+        assert!(!parse("files.allow_protected = false").0.files_allow_protected);
     }
 }

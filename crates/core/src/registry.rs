@@ -37,6 +37,11 @@ pub enum BodyKind {
     FsStat,
     FsList,
     FsPull,
+    FsPush,
+    FsMkdir,
+    FsRemove,
+    FsRename,
+    FsChmod,
 }
 
 impl BodyKind {
@@ -66,6 +71,11 @@ impl BodyKind {
             Body::FsStat(_) => BodyKind::FsStat,
             Body::FsList(_) => BodyKind::FsList,
             Body::FsPull(_) => BodyKind::FsPull,
+            Body::FsPush(_) => BodyKind::FsPush,
+            Body::FsMkdir(_) => BodyKind::FsMkdir,
+            Body::FsRemove(_) => BodyKind::FsRemove,
+            Body::FsRename(_) => BodyKind::FsRename,
+            Body::FsChmod(_) => BodyKind::FsChmod,
         }
     }
 }
@@ -81,7 +91,7 @@ pub enum Route {
     Packages,
     /// `DeviceBackend::processes` (procfs)
     Processes,
-    /// `DeviceBackend::files` (read-only filesystem, M4)
+    /// `DeviceBackend::files` (filesystem, M4: fs.stat / fs.list and the non-streaming writes)
     Files,
     /// Answered by the session itself from the registry and the backend's detection.
     Describe,
@@ -143,6 +153,10 @@ const fn download(name: &'static str, capability: Option<Capability>, bodies: &'
     OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body: false, route: Route::Stream, stream: StreamKind::Download }
 }
 
+const fn upload(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind]) -> OperationSpec {
+    OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body: false, route: Route::Stream, stream: StreamKind::Upload }
+}
+
 use BodyKind as B;
 use Capability as C;
 
@@ -169,6 +183,11 @@ static OPERATIONS: &[OperationSpec] = &[
     op("fs.stat", Some(C::FilesRead), &[B::FsStat], false, Route::Files),
     op("fs.list", Some(C::FilesRead), &[B::FsList], false, Route::Files),
     download("fs.pull", Some(C::FilesRead), &[B::FsPull]),
+    upload("fs.push", Some(C::FilesWrite), &[B::FsPush]),
+    op("fs.mkdir", Some(C::FilesWrite), &[B::FsMkdir], false, Route::Files),
+    op("fs.remove", Some(C::FilesWrite), &[B::FsRemove], false, Route::Files),
+    op("fs.rename", Some(C::FilesWrite), &[B::FsRename], false, Route::Files),
+    op("fs.chmod", Some(C::FilesWrite), &[B::FsChmod], false, Route::Files),
     op("modules.list", Some(C::GrantsManage), &[B::ModulesList], true, Route::Modules),
     op("modules.enable", Some(C::GrantsManage), &[B::ModuleSetEnabled], false, Route::Modules),
     op("modules.disable", Some(C::GrantsManage), &[B::ModuleSetEnabled], false, Route::Modules),
@@ -269,8 +288,9 @@ mod tests {
             assert_eq!(spec.capability.as_ref().map(|c| c.as_str()), Some(*cap), "{name}");
             assert_eq!(spec.tier, Tier::Standard, "{name}");
         }
-        // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4), modules.* (P3).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 8);
+        // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4),
+        // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes).
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 13);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
         }
@@ -336,6 +356,11 @@ mod tests {
             Body::FsStat(Default::default()),
             Body::FsList(Default::default()),
             Body::FsPull(Default::default()),
+            Body::FsPush(Default::default()),
+            Body::FsMkdir(Default::default()),
+            Body::FsRemove(Default::default()),
+            Body::FsRename(Default::default()),
+            Body::FsChmod(Default::default()),
             Body::ModulesList(Default::default()),
             Body::ModuleSetEnabled(Default::default()),
             Body::ModuleCall(Default::default()),
@@ -351,7 +376,7 @@ mod tests {
         assert_eq!(operations_for(&Capability::ProcessControl), vec!["apps.stop", "process.signal"]);
         assert_eq!(operations_for(&Capability::DeviceRead), vec!["device.info"]);
         assert_eq!(operations_for(&Capability::FilesRead), vec!["fs.stat", "fs.list", "fs.pull"]);
-        assert!(operations_for(&Capability::FilesWrite).is_empty());
+        assert_eq!(operations_for(&Capability::FilesWrite), vec!["fs.push", "fs.mkdir", "fs.remove", "fs.rename", "fs.chmod"]);
         assert_eq!(operations_for(&Capability::LogsRead), vec!["logs.read"]);
     }
 
@@ -404,6 +429,24 @@ mod tests {
         assert_eq!(lookup("fs.stat").unwrap().route, Route::Files);
         assert_eq!(stream_kind("fs.list"), Some(StreamKind::None));
         assert_eq!(stream_kind("fs.pull"), Some(StreamKind::Download));
-        assert!(lookup("fs.push").is_none(), "no write operations in M4 read-only");
+    }
+
+    #[test]
+    fn files_write_operations_need_the_dangerous_capability() {
+        assert!(Capability::FilesWrite.is_dangerous());
+        for name in ["fs.push", "fs.mkdir", "fs.remove", "fs.rename", "fs.chmod"] {
+            let o = lookup(name).unwrap();
+            assert_eq!(o.capability, Some(Capability::FilesWrite), "{name}");
+            assert!(!o.accepts(None), "{name} needs a body");
+            assert_eq!(o.tier, Tier::Standard);
+        }
+        assert_eq!(stream_kind("fs.push"), Some(StreamKind::Upload));
+        assert_eq!(lookup("fs.push").unwrap().route, Route::Stream);
+        for name in ["fs.mkdir", "fs.remove", "fs.rename", "fs.chmod"] {
+            assert_eq!(stream_kind(name), Some(StreamKind::None), "{name}");
+            assert_eq!(lookup(name).unwrap().route, Route::Files, "{name}");
+        }
+        // files.read alone never reaches a write operation.
+        assert_ne!(lookup("fs.mkdir").unwrap().capability, Some(Capability::FilesRead));
     }
 }

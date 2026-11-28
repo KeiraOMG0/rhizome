@@ -322,6 +322,46 @@ impl<S: Read + Write> Client<S> {
             _ => Err(ApiError::new(ErrorCode::Transport, "fs.pull", "daemon answered with the wrong result type")),
         }
     }
+
+    /// `fs.push` (M4 writes, needs `files.write`): uploads exactly `req.size` bytes from `data`
+    /// to `req.path`. The daemon writes a temporary file and renames it into place only when
+    /// all bytes arrived; a refusal (protected path, exists, no space, ...) arrives before any
+    /// data is sent.
+    pub fn fs_push<R: Read + ?Sized>(&mut self, req: v1::FsPushRequest, data: &mut R, log: &dyn OperationLog) -> Result<v1::FsWriteResult, ApiError> {
+        let r = self.call_upload("fs.push", Some(request::Body::FsPush(req)), data, log)?;
+        write_result("fs.push", r)
+    }
+
+    /// `fs.mkdir` (needs `files.write`).
+    pub fn fs_mkdir(&mut self, req: v1::FsMkdirRequest, log: &dyn OperationLog) -> Result<v1::FsWriteResult, ApiError> {
+        let r = self.call("fs.mkdir", Some(request::Body::FsMkdir(req)), log)?;
+        write_result("fs.mkdir", r)
+    }
+
+    /// `fs.remove` (needs `files.write`). `removed` in the result counts what was deleted.
+    pub fn fs_remove(&mut self, req: v1::FsRemoveRequest, log: &dyn OperationLog) -> Result<v1::FsWriteResult, ApiError> {
+        let r = self.call("fs.remove", Some(request::Body::FsRemove(req)), log)?;
+        write_result("fs.remove", r)
+    }
+
+    /// `fs.rename` (needs `files.write`): same filesystem only.
+    pub fn fs_rename(&mut self, req: v1::FsRenameRequest, log: &dyn OperationLog) -> Result<v1::FsWriteResult, ApiError> {
+        let r = self.call("fs.rename", Some(request::Body::FsRename(req)), log)?;
+        write_result("fs.rename", r)
+    }
+
+    /// `fs.chmod` (needs `files.write`): permission bits of a regular file or directory.
+    pub fn fs_chmod(&mut self, req: v1::FsChmodRequest, log: &dyn OperationLog) -> Result<v1::FsWriteResult, ApiError> {
+        let r = self.call("fs.chmod", Some(request::Body::FsChmod(req)), log)?;
+        write_result("fs.chmod", r)
+    }
+}
+
+fn write_result(operation: &str, r: response::Result) -> Result<v1::FsWriteResult, ApiError> {
+    match r {
+        response::Result::FsWrite(w) => Ok(w),
+        _ => Err(ApiError::new(ErrorCode::Transport, operation, "daemon answered with the wrong result type")),
+    }
 }
 
 /// The result of a `Response` frame for request `id`; any other frame is an error.

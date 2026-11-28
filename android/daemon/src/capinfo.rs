@@ -2,7 +2,7 @@
 //! undetected one is unavailable. Mirrors the detection in `detect.rs` and `main.rs`
 //! (device.read from properties; grants.manage when root; packages.* when root and the
 //! framework helper exists; process.* when root and /proc/1/stat is readable; logs.read when
-//! the daemon was started with a state dir; files.read when root).
+//! the daemon was started with a state dir; files.read and files.write when root).
 
 use rhizome_core::capability::Capability;
 
@@ -27,8 +27,7 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::PackagesRead | Capability::PackagesManage => "framework helper (bin/helper.jar) not found next to the daemon",
         Capability::ProcessRead | Capability::ProcessControl if !root => "requires root",
         Capability::ProcessRead | Capability::ProcessControl => "/proc/1/stat not readable",
-        Capability::FilesRead => "requires root",
-        Capability::FilesWrite => "not implemented yet (planned: M4, after the read-only part)",
+        Capability::FilesRead | Capability::FilesWrite => "requires root",
         Capability::Network => "not implemented yet (planned: M5)",
         Capability::Performance => "not implemented yet (planned: M6)",
         Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
@@ -60,7 +59,8 @@ mod tests {
         assert_eq!(reason(&Capability::PackagesManage, false), "requires root");
         assert_eq!(reason(&Capability::ProcessRead, true), "/proc/1/stat not readable");
         assert_eq!(reason(&Capability::FilesRead, false), "requires root");
-        assert_eq!(reason(&Capability::FilesWrite, true), "not implemented yet (planned: M4, after the read-only part)");
+        assert_eq!(reason(&Capability::FilesWrite, false), "requires root");
+        assert_eq!(backend(&Capability::FilesWrite, "kernelsu"), "fs");
         assert_eq!(reason(&Capability::Network, true), "not implemented yet (planned: M5)");
         assert_eq!(reason(&Capability::Performance, true), "not implemented yet (planned: M6)");
         assert_eq!(reason(&Capability::LogsRead, true), "daemon started without --state-dir (no log directory)");

@@ -1,7 +1,8 @@
-//! `rhizome fs ...` (M4, read-only): ls / stat / pull through the daemon's `fs.*` operations.
+//! `rhizome fs ...` (M4): ls / stat / pull (files.read) and push / mkdir / rm / mv / chmod
+//! (files.write, requested explicitly) through the daemon's `fs.*` operations.
 
 use std::fs::{self, OpenOptions};
-use std::io::{BufWriter, IsTerminal, Write};
+use std::io::{BufWriter, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -154,7 +155,146 @@ fn host_err(dest: &Path, what: &str, e: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::Internal, "fs.pull", format!("{what}: {e}")).target(dest.display().to_string()).backend("host")
 }
 
+/// The device path `rhizome fs push` writes: `remote`, or `remote` + the local file name when
+/// it ends with "/".
+pub fn push_target(local: &Path, remote: &str) -> Result<String, ApiError> {
+    if !remote.ends_with('/') {
+        return Ok(remote.to_string());
+    }
+    match local.file_name().and_then(|n| n.to_str()) {
+        Some(n) if !n.is_empty() => Ok(format!("{remote}{n}")),
+        _ => Err(ApiError::new(ErrorCode::InvalidRequest, "fs.push", "cannot derive a device file name from the local path; give the full device path").target(local.display().to_string())),
+    }
+}
+
+/// Operations that change the device need `--confirm` where the brief says so (fs rm).
+fn require_confirm(op: &str, confirm: bool, target: &str) -> Result<(), ApiError> {
+    if confirm {
+        Ok(())
+    } else {
+        Err(ApiError::new(ErrorCode::PermissionDenied, op, "this deletes files on the device; add --confirm to proceed").target(target).capability("files.write"))
+    }
+}
+
+/// Machine-readable form of an `FsWriteResult`.
+pub fn write_json(op: &str, path: &str, r: &v1::FsWriteResult) -> Value {
+    let mut v = json!({"operation": op, "path": path, "removed": r.removed, "detail": r.detail});
+    if let Some(s) = &r.stat {
+        v.as_object_mut().expect("object").insert("stat".into(), stat_json(s));
+    }
+    v
+}
+
+/// Counts bytes read from a local file and shows progress on a TTY.
+struct Progress<R> {
+    inner: R,
+    sent: u64,
+    total: u64,
+    show: bool,
+    last: Instant,
+}
+
+impl<R: Read> Read for Progress<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.sent += n as u64;
+        if self.show && self.last.elapsed() >= Duration::from_millis(500) {
+            self.last = Instant::now();
+            eprint!("\r{} / {} bytes ...", self.sent, self.total);
+        }
+        Ok(n)
+    }
+}
+
+fn run_write(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
+    // Local checks first, before touching the device.
+    let mut upload = None;
+    match cmd {
+        FsCmd::Push { local, remote, .. } => {
+            let target = push_target(local, remote)?;
+            let host = |what: &str, e: std::io::Error| ApiError::new(ErrorCode::InvalidRequest, "fs.push", format!("{what}: {e}")).target(local.display().to_string()).backend("host");
+            let meta = fs::metadata(local).map_err(|e| host("cannot read local file", e))?;
+            if !meta.is_file() {
+                return Err(ApiError::new(ErrorCode::InvalidRequest, "fs.push", "not a regular file").target(local.display().to_string()).backend("host"));
+            }
+            let file = fs::File::open(local).map_err(|e| host("cannot open local file", e))?;
+            upload = Some((target, file, meta.len()));
+        }
+        FsCmd::Rm { path, confirm, .. } => require_confirm("fs.remove", *confirm, path)?,
+        _ => {}
+    }
+    let devices = adb.devices()?;
+    let dev = select_device(&devices, cli.device.as_deref())?;
+    // files.write is dangerous: it is only granted when named explicitly.
+    let mut c = connect(cli, adb, &dev.serial, &["files.write"], timeout.max(Duration::from_secs(30)))?;
+    let (op, shown, r) = match cmd {
+        FsCmd::Push { local, force, mode, parents, .. } => {
+            let (target, file, size) = upload.expect("checked above");
+            let req = v1::FsPushRequest { path: target.clone(), size, mode: mode.unwrap_or(0), overwrite: *force, make_parents: *parents };
+            let show = !cli.json && std::io::stderr().is_terminal();
+            let mut src = Progress { inner: std::io::BufReader::with_capacity(1 << 20, file), sent: 0, total: size, show, last: Instant::now() };
+            let started = Instant::now();
+            let r = c.fs_push(req, &mut src, log);
+            if show && src.sent > 0 {
+                eprint!("\r\x1b[K");
+            }
+            let r = r?;
+            if !cli.json {
+                let secs = started.elapsed().as_secs_f64().max(0.001);
+                println!("{} -> {}: {} bytes in {:.1} s ({:.1} MB/s)", local.display(), target, size, secs, size as f64 / 1e6 / secs);
+            }
+            ("fs.push", target, r)
+        }
+        FsCmd::Mkdir { path, parents, mode } => {
+            let r = c.fs_mkdir(v1::FsMkdirRequest { path: path.clone(), mode: mode.unwrap_or(0), parents: *parents }, log)?;
+            if !cli.json {
+                println!("{}: directory{}", path, if r.detail == "already exists" { " (already existed)" } else { " created" });
+            }
+            ("fs.mkdir", path.clone(), r)
+        }
+        FsCmd::Rm { path, recursive, .. } => {
+            let r = c.fs_remove(v1::FsRemoveRequest { path: path.clone(), recursive: *recursive }, log)?;
+            if !cli.json {
+                println!("removed {} ({} entr{})", path, r.removed, if r.removed == 1 { "y" } else { "ies" });
+            }
+            ("fs.remove", path.clone(), r)
+        }
+        FsCmd::Mv { from, to, force } => {
+            let r = c.fs_rename(v1::FsRenameRequest { from: from.clone(), to: to.clone(), overwrite: *force }, log)?;
+            if !cli.json {
+                println!("{from} -> {to}");
+            }
+            ("fs.rename", to.clone(), r)
+        }
+        FsCmd::Chmod { mode, path } => {
+            let r = c.fs_chmod(v1::FsChmodRequest { path: path.clone(), mode: *mode }, log)?;
+            if !cli.json {
+                match &r.stat {
+                    Some(s) => println!("{}: mode {} ({})", path, s.mode_octal, s.permissions),
+                    None => println!("{}: mode {:04o}", path, mode),
+                }
+            }
+            ("fs.chmod", path.clone(), r)
+        }
+        _ => unreachable!("read commands are handled by run"),
+    };
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&write_json(op, &shown, &r)).unwrap());
+    } else {
+        if let Some(s) = r.stat.as_ref().filter(|_| op != "fs.chmod") {
+            println!("{}", ls_line(s));
+        }
+        if !r.detail.is_empty() && r.detail != "already exists" {
+            println!("({})", r.detail);
+        }
+    }
+    Ok(())
+}
+
 pub fn run(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
+    if matches!(cmd, FsCmd::Push { .. } | FsCmd::Mkdir { .. } | FsCmd::Rm { .. } | FsCmd::Mv { .. } | FsCmd::Chmod { .. }) {
+        return run_write(cli, adb, cmd, timeout, log);
+    }
     // Check the local side before touching the device.
     let dest = match cmd {
         FsCmd::Pull { remote, local, force, .. } => {
@@ -262,6 +402,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &dyn
                 println!("{}{} -> {}: {} bytes in {:.1} s ({:.1} MB/s)", info.path, via, dest.display(), info.size, secs, info.size as f64 / 1e6 / secs);
             }
         }
+        _ => unreachable!("write commands are handled by run_write"),
     }
     Ok(())
 }
@@ -329,6 +470,21 @@ mod tests {
             assert_eq!(local_target(bad, None).unwrap_err().code, ErrorCode::InvalidRequest, "{bad}");
         }
         assert_eq!(part_path(Path::new("a.bin")), PathBuf::from("a.bin.rhizome-part"));
+    }
+
+    #[test]
+    fn push_targets_and_confirm() {
+        assert_eq!(push_target(Path::new("dir/a.bin"), "/data/local/tmp/").unwrap(), "/data/local/tmp/a.bin");
+        assert_eq!(push_target(Path::new("a.bin"), "/data/local/tmp/b.bin").unwrap(), "/data/local/tmp/b.bin");
+        assert_eq!(push_target(Path::new(".."), "/sdcard/").unwrap_err().code, ErrorCode::InvalidRequest);
+        let e = require_confirm("fs.remove", false, "/x").unwrap_err();
+        assert_eq!((e.code, e.required_capability.as_str()), (ErrorCode::PermissionDenied, "files.write"));
+        assert!(require_confirm("fs.remove", true, "/x").is_ok());
+        let r = v1::FsWriteResult { stat: None, removed: 3, detail: "removed 3 entries".into() };
+        let v = write_json("fs.remove", "/x", &r);
+        assert_eq!((v["removed"].as_u64(), v.get("stat").is_none()), (Some(3), true));
+        let r = v1::FsWriteResult { stat: Some(st("file", "-rw-r--r--")), removed: 0, detail: String::new() };
+        assert_eq!(write_json("fs.push", "/data/x", &r)["stat"]["type"], "file");
     }
 
     #[test]
