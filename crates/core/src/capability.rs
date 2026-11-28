@@ -23,6 +23,8 @@ pub enum Capability {
     /// Manage app grants (list, grant, revoke, answer prompts). Held only by the host,
     /// root and the manager app; never grantable to an ordinary app.
     GrantsManage,
+    /// Read the daemon's own log files (`logs.read`). Detected when the daemon has a state dir.
+    LogsRead,
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
@@ -41,6 +43,7 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::Network, "network"),
     (Capability::KernelInterface, "kernel.interface"),
     (Capability::GrantsManage, "grants.manage"),
+    (Capability::LogsRead, "logs.read"),
 ];
 
 /// Tier of a capability or operation (proposal §10). Everything today is `Standard`;

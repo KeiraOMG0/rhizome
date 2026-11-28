@@ -6,6 +6,9 @@
 // or Frame{error} and closes. After that, HOST sends Frame{request} and
 // DEVICE answers each with exactly one Frame{response} carrying the same
 // request_id.
+// Streaming operations (registry kind Download/Upload, see docs/PROTOCOL.md "Streaming")
+// add StreamChunk frames (and StreamReady for uploads) around that Response; a download
+// that fails midway ends with a second Response carrying the Error.
 //
 // Compatibility rules: never renumber or reuse a field; add new fields and
 // new oneof arms only. Breaking changes bump PROTOCOL_VERSION.
@@ -25,7 +28,26 @@ message Frame {
     Response response = 4;
     // Session-level failure (e.g. handshake rejected). Sender closes after it.
     Error error = 5;
+    // Data of a streaming operation (A4). Never sent for a non-streaming operation.
+    StreamChunk stream_chunk = 6;
+    // Daemon -> host, upload operations only: the upload passed every check; send the data.
+    StreamReady stream_ready = 7;
   }
+}
+
+// One piece of a streamed byte sequence (A4). Download: daemon -> host after the operation's
+// Response. Upload: host -> daemon after StreamReady. `seq` starts at 0 and increases by 1;
+// `data` is at most 1 MiB (MAX_CHUNK_DATA) and may be empty; exactly one chunk, the final
+// one, has `last = true`.
+message StreamChunk {
+  string request_id = 1;
+  uint64 seq = 2;
+  bytes data = 3;
+  bool last = 4;
+}
+
+message StreamReady {
+  string request_id = 1;
 }
 
 message Hello {
@@ -97,6 +119,7 @@ message Request {
     ProcessInfoRequest process_info = 31;    // op "process.info"   (process.read)
     ProcessSignalRequest process_signal = 32; // op "process.signal" (process.control)
     CapabilitiesDescribeRequest capabilities_describe = 40; // op "capabilities.describe" (no capability)
+    LogsReadRequest logs_read = 50;          // op "logs.read"      (logs.read; download stream)
   }
 }
 
@@ -114,6 +137,7 @@ message Response {
     ProcessDetail process_detail = 31;
     ProcessSignalResult process_signal = 32;
     CapabilityList capability_list = 40;
+    LogsReadInfo logs_read = 50;  // metadata sent before the log's StreamChunks
   }
 }
 
@@ -362,4 +386,23 @@ message CapabilityInfo {
 
 message CapabilityList {
   repeated CapabilityInfo capabilities = 1;
+}
+
+// ---- Daemon logs (A4). Streaming download: Response{logs_read} then StreamChunks.
+
+message LogsReadRequest {
+  // One of: "daemon", "crash", "supervisor", "operations", "helper". Nothing else is accepted:
+  // the daemon maps the name to a fixed file in its own log directory.
+  string log = 1;
+  // Stream the rotated copy (<name>.1) first, then the current file.
+  bool include_backup = 2;
+}
+
+message LogsReadInfo {
+  string log = 1;
+  // Exact number of bytes the chunks will carry: the files' sizes when the request was served
+  // (data appended later is not included).
+  uint64 total_bytes = 2;
+  // File names streamed, in order (e.g. "daemon.log.1", "daemon.log"); missing files are skipped.
+  repeated string files = 3;
 }

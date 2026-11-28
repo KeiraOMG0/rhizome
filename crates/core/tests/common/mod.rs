@@ -1,0 +1,194 @@
+//! Shared harness for the end-to-end tests: in-memory duplex pipes and a fake device backend.
+
+#![allow(dead_code)] // each test binary uses a different subset
+
+use std::io::{self, Cursor, PipeReader, PipeWriter, Read, Write};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use rhizome_core::capability::CapabilitySet;
+use rhizome_core::oplog::JsonLinesLog;
+use rhizome_core::peer::PeerClass;
+use rhizome_core::registry::OperationSpec;
+use rhizome_core::session::{serve_with_ops, AppAccess, DeviceBackend, DeviceFacts, SessionEnd};
+use rhizome_core::stream::{Download, UploadSink};
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1::{self, response};
+
+pub struct Duplex {
+    r: PipeReader,
+    w: PipeWriter,
+}
+impl Read for Duplex {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        self.r.read(b)
+    }
+}
+impl Write for Duplex {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.w.write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.w.flush()
+    }
+}
+
+pub fn pair() -> (Duplex, Duplex) {
+    let (r1, w1) = io::pipe().unwrap();
+    let (r2, w2) = io::pipe().unwrap();
+    (Duplex { r: r1, w: w2 }, Duplex { r: r2, w: w1 })
+}
+
+/// Deterministic test payload of `n` bytes.
+pub fn payload(n: usize) -> Vec<u8> {
+    (0..n).map(|i| (i % 251) as u8).collect()
+}
+
+pub struct Fake {
+    pub facts: DeviceFacts,
+    pub detected: CapabilitySet,
+    pub grants: CapabilitySet,
+    /// Size of the fake "daemon" log served by logs.read.
+    pub log_bytes: usize,
+    /// Refuse every upload before any data is sent.
+    pub refuse_upload: bool,
+    /// The upload sink fails once more than this many bytes arrived.
+    pub upload_limit: usize,
+    /// What the last finished upload received.
+    pub uploaded: Arc<Mutex<Option<Vec<u8>>>>,
+}
+
+impl Fake {
+    pub fn new(caps: &[&str]) -> Self {
+        Self {
+            facts: DeviceFacts {
+                android_api: 36,
+                android_release: "16".into(),
+                model: "Pixel 8 Pro".into(),
+                architecture: "arm64-v8a".into(),
+                root: true,
+                root_provider: v1::RootProvider::Kernelsu,
+                root_provider_variant: "KernelSU Next 3.4.2".into(),
+                selinux: v1::SelinuxMode::Enforcing,
+                verified_boot: "green".into(),
+            },
+            detected: caps.iter().map(|c| c.parse().unwrap()).collect(),
+            grants: CapabilitySet::new(),
+            log_bytes: 0,
+            refuse_upload: false,
+            upload_limit: usize::MAX,
+            uploaded: Arc::new(Mutex::new(None)),
+        }
+    }
+}
+
+/// A source that yields `ok` bytes, then fails with a structured error.
+struct FailingAfter {
+    left: usize,
+}
+impl Read for FailingAfter {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if self.left == 0 {
+            return Err(io::Error::other(ApiError::new(ErrorCode::Internal, "logs.read", "fake: disk went away").target("daemon.log")));
+        }
+        let n = b.len().min(self.left);
+        b[..n].fill(b'x');
+        self.left -= n;
+        Ok(n)
+    }
+}
+
+struct Collect<'a> {
+    fake: &'a Fake,
+    buf: Vec<u8>,
+}
+impl UploadSink for Collect<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<(), ApiError> {
+        if self.buf.len() + data.len() > self.fake.upload_limit {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, "test.upload", "fake: upload too large"));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<response::Result, ApiError> {
+        let n = self.buf.len() as u64;
+        *self.fake.uploaded.lock().unwrap() = Some(self.buf);
+        // Any result type will do for the test operation.
+        Ok(response::Result::LogsRead(v1::LogsReadInfo { log: "upload".into(), total_bytes: n, files: vec![] }))
+    }
+}
+
+impl DeviceBackend for Fake {
+    fn backend_name(&self) -> &str {
+        "kernelsu"
+    }
+    fn facts(&self) -> &DeviceFacts {
+        &self.facts
+    }
+    fn detected(&self) -> &CapabilitySet {
+        &self.detected
+    }
+    fn app_access(&self, uid: u32, _requested: &CapabilitySet, _client: &str) -> Result<AppAccess, ApiError> {
+        if self.grants.is_empty() {
+            return Err(ApiError::new(ErrorCode::PermissionDenied, "handshake", "not granted").target(format!("uid {uid}")));
+        }
+        let class = if self.grants.contains(&"grants.manage".parse().unwrap()) { "manager" } else { "app" };
+        Ok(AppAccess { allowed: self.grants.clone(), class })
+    }
+    fn grants(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::GrantList, ApiError> {
+        match (operation, body) {
+            ("grants.list", _) => Ok(v1::GrantList::default()),
+            ("grants.set", Some(v1::request::Body::GrantSet(r))) => Ok(v1::GrantList {
+                grants: vec![v1::Grant { package: r.package.clone(), capabilities: r.capabilities.clone(), ..Default::default() }],
+                pending: vec![],
+            }),
+            _ => Err(ApiError::new(ErrorCode::InvalidRequest, operation, "fake")),
+        }
+    }
+    fn capability_reason(&self, cap: &rhizome_core::Capability) -> String {
+        format!("fake: no {cap} here")
+    }
+    fn device_info(&self) -> Result<v1::DeviceInfo, ApiError> {
+        Ok(v1::DeviceInfo { model: "Pixel 8 Pro".into(), android_release: "16".into(), android_api: 36, ..Default::default() })
+    }
+    fn download(&self, req: &v1::Request) -> Result<Download<'_>, ApiError> {
+        let Some(v1::request::Body::LogsRead(r)) = &req.body else {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "fake: no body"));
+        };
+        let info = |n: usize| response::Result::LogsRead(v1::LogsReadInfo { log: r.log.clone(), total_bytes: n as u64, files: vec![format!("{}.log", r.log)] });
+        match r.log.as_str() {
+            "daemon" => Ok(Download { result: info(self.log_bytes), data: Box::new(Cursor::new(payload(self.log_bytes))) }),
+            // 1.5 chunks of data, then a failure.
+            "broken" => Ok(Download { result: info(3 << 20), data: Box::new(FailingAfter { left: 3 << 19 }) }),
+            // The metadata itself is an error: no chunks may follow.
+            "meta-error" => Ok(Download {
+                result: response::Result::Error(ApiError::new(ErrorCode::NotFound, "logs.read", "fake: gone").into()),
+                data: Box::new(Cursor::new(payload(10))),
+            }),
+            _ => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "unknown log").target(&r.log)),
+        }
+    }
+    fn upload(&self, req: &v1::Request) -> Result<Box<dyn UploadSink + '_>, ApiError> {
+        if self.refuse_upload {
+            return Err(ApiError::new(ErrorCode::PermissionDenied, &req.operation, "fake: uploads refused"));
+        }
+        Ok(Box::new(Collect { fake: self, buf: Vec::new() }))
+    }
+}
+
+pub type Server = thread::JoinHandle<(SessionEnd, String)>;
+
+pub fn spawn_server(backend: Fake, peer: PeerClass) -> (Duplex, Server) {
+    spawn_server_with(backend, peer, &[])
+}
+
+/// Like [`spawn_server`], with extra (test-only) operations next to the registry.
+pub fn spawn_server_with(backend: Fake, peer: PeerClass, extra: &'static [OperationSpec]) -> (Duplex, Server) {
+    let (client_end, mut server_end) = pair();
+    let h = thread::spawn(move || {
+        let log = JsonLinesLog::new(Vec::new());
+        let end = serve_with_ops(&mut server_end, &peer, &backend, &log, extra);
+        (end, String::from_utf8(log.into_inner()).unwrap())
+    });
+    (client_end, h)
+}

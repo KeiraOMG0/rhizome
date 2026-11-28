@@ -14,7 +14,8 @@ use crate::capability::{negotiate, Capability, CapabilitySet};
 use crate::error::{ApiError, ErrorCode};
 use crate::oplog::{OperationLog, OperationRecord};
 use crate::peer::{allowed_capabilities, PeerClass};
-use crate::registry::{self, Route};
+use crate::registry::{self, OperationSpec, Route, StreamKind};
+use crate::stream::{self, Download, UploadSink};
 use crate::{DAEMON_NAME, VERSION};
 
 /// Facts reported in the handshake. Gathered once per daemon start.
@@ -66,6 +67,16 @@ pub trait DeviceBackend {
     fn grants(&self, operation: &str, _body: Option<&request::Body>) -> Result<v1::GrantList, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, operation, "this daemon has no grant store"))
     }
+    /// Download (streaming) operations, e.g. `logs.read`. Called after capability checks.
+    /// Returns the metadata result plus the byte source the session streams as chunks.
+    fn download(&self, req: &v1::Request) -> Result<Download<'_>, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no download backend for the operation"))
+    }
+    /// Upload (streaming) operations. Called after capability checks and before any data is
+    /// sent: an `Err` here refuses the upload without the host transferring anything.
+    fn upload(&self, req: &v1::Request) -> Result<Box<dyn UploadSink + '_>, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no upload backend for the operation"))
+    }
     /// Why `cap` is not detected (for `capabilities.describe`). Only asked for undetected ones.
     fn capability_reason(&self, _cap: &Capability) -> String {
         "not implemented by this daemon".into()
@@ -97,6 +108,17 @@ pub enum SessionEnd {
 
 /// Runs one session to completion.
 pub fn serve<S, B>(stream: &mut S, peer: &PeerClass, backend: &B, log: &dyn OperationLog) -> SessionEnd
+where
+    S: Read + Write,
+    B: DeviceBackend + ?Sized,
+{
+    serve_with_ops(stream, peer, backend, log, &[])
+}
+
+/// [`serve`] with additional operations beyond the static registry (used by tests to exercise
+/// machinery no shipped operation uses yet, e.g. uploads; later the hook for A3 extensions).
+/// Registry operations always win over an `extra` entry with the same name.
+pub fn serve_with_ops<S, B>(stream: &mut S, peer: &PeerClass, backend: &B, log: &dyn OperationLog, extra: &[OperationSpec]) -> SessionEnd
 where
     S: Read + Write,
     B: DeviceBackend + ?Sized,
@@ -184,54 +206,69 @@ where
             Err(e) => return SessionEnd::Transport(e),
         };
         let start = Instant::now();
-        let result = handle(&req, &granted, backend);
-        let outcome = match &result {
-            response::Result::Error(e) => ApiError::from(e.clone()).code.as_str().to_string(),
-            _ => "ok".to_string(),
+        let (outcome, end) = match check(&req, &granted, backend, extra) {
+            Ok(spec) if spec.stream == StreamKind::Download => stream::serve_download(stream, &req, backend),
+            Ok(spec) if spec.stream == StreamKind::Upload => stream::serve_upload(stream, &req, backend),
+            checked => {
+                let result = match checked {
+                    Ok(spec) => dispatch(spec, &req, &granted, backend),
+                    Err(e) => response::Result::Error(e.into()),
+                };
+                let outcome = match &result {
+                    response::Result::Error(e) => ApiError::from(e.clone()).code.as_str().to_string(),
+                    _ => "ok".to_string(),
+                };
+                let end = write_frame(stream, &stream::response_frame(&req.request_id, result)).err().map(SessionEnd::Transport);
+                (outcome, end)
+            }
         };
         log.record(&OperationRecord::now(&req.request_id, &req.device, &req.operation, start.elapsed(), &outcome, class_name));
-        let resp = v1::Response { request_id: req.request_id, result: Some(result) };
-        if let Err(e) = write_frame(stream, &Frame { kind: Some(frame::Kind::Response(resp)) }) {
-            return SessionEnd::Transport(e);
+        if let Some(end) = end {
+            return end;
         }
     }
 }
 
-fn handle<B: DeviceBackend + ?Sized>(req: &v1::Request, granted: &CapabilitySet, backend: &B) -> response::Result {
+/// Registry, capability and body checks, in that order. An `Err` is answered with a single
+/// error Response, also for streaming operations (no chunks, no StreamReady).
+fn check<'a, B: DeviceBackend + ?Sized>(req: &v1::Request, granted: &CapabilitySet, backend: &B, extra: &'a [OperationSpec]) -> Result<&'a OperationSpec, ApiError> {
     let op = req.operation.as_str();
     if req.request_id.is_empty() {
-        return response::Result::Error(ApiError::new(ErrorCode::InvalidRequest, op, "request_id is required").into());
+        return Err(ApiError::new(ErrorCode::InvalidRequest, op, "request_id is required"));
     }
-    let Some(spec) = registry::lookup(op) else {
-        return response::Result::Error(ApiError::new(ErrorCode::UnsupportedOperation, op, "this daemon does not implement the operation").into());
+    let Some(spec) = registry::lookup(op).or_else(|| extra.iter().find(|o| o.name == op)) else {
+        return Err(ApiError::new(ErrorCode::UnsupportedOperation, op, "this daemon does not implement the operation"));
     };
     if let Some(cap) = &spec.capability {
         if !backend.detected().contains(cap) {
-            return response::Result::Error(
-                ApiError::new(ErrorCode::CapabilityUnavailable, op, "capability not available on this device")
-                    .capability(cap.as_str())
-                    .backend(backend.backend_name())
-                    .into(),
-            );
+            return Err(ApiError::new(ErrorCode::CapabilityUnavailable, op, "capability not available on this device")
+                .capability(cap.as_str())
+                .backend(backend.backend_name()));
         }
         if !granted.contains(cap) {
-            return response::Result::Error(
-                ApiError::new(ErrorCode::PermissionDenied, op, "capability was not granted to this session")
-                    .capability(cap.as_str())
-                    .backend(backend.backend_name())
-                    .into(),
-            );
+            return Err(ApiError::new(ErrorCode::PermissionDenied, op, "capability was not granted to this session")
+                .capability(cap.as_str())
+                .backend(backend.backend_name()));
         }
     }
     if !spec.accepts(req.body.as_ref()) {
-        return response::Result::Error(ApiError::new(ErrorCode::InvalidRequest, op, "request body does not match the operation").into());
+        return Err(ApiError::new(ErrorCode::InvalidRequest, op, "request body does not match the operation"));
     }
+    Ok(spec)
+}
+
+/// Serves a checked non-streaming operation.
+fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, granted: &CapabilitySet, backend: &B) -> response::Result {
+    let op = req.operation.as_str();
     let r = match spec.route {
         Route::DeviceInfo => backend.device_info().map(response::Result::DeviceInfo),
         Route::Grants => backend.grants(op, req.body.as_ref()).map(response::Result::GrantList),
         Route::Packages => backend.packages(req),
         Route::Processes => backend.processes(req),
         Route::Describe => Ok(response::Result::CapabilityList(describe(backend, granted))),
+        // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
+        // `extra` row is refused rather than answered without its stream.
+        Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),
     };
     r.unwrap_or_else(|e| response::Result::Error(e.into()))
 }

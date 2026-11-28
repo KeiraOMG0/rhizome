@@ -26,6 +26,7 @@ mod detect;
 mod grants;
 mod helper;
 mod log;
+mod logread;
 mod procs;
 mod provider;
 mod rotate;
@@ -119,6 +120,8 @@ mod unix_main {
         grants: Grants,
         workers: Arc<Workers>,
         procs: ProcFs,
+        /// `<state>/logs` for `logs.read`; `None` without --state-dir.
+        logs: Option<crate::logread::LogDir>,
     }
 
     impl DeviceBackend for Backend {
@@ -179,6 +182,12 @@ mod unix_main {
                 info!("{operation} done");
             }
             r
+        }
+        fn download(&self, req: &v1::Request) -> Result<rhizome_core::stream::Download<'_>, ApiError> {
+            match (&req.body, &self.logs) {
+                (Some(v1::request::Body::LogsRead(r)), Some(logs)) => logs.open(r),
+                _ => Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "no download backend for the operation").backend(self.name)),
+            }
         }
         fn capability_reason(&self, cap: &Capability) -> String {
             crate::capinfo::reason(cap, self.snap.evidence.euid == 0)
@@ -275,6 +284,9 @@ mod unix_main {
                 snap.detected.insert(Capability::ProcessControl);
             }
         }
+        if log_dir.is_some() {
+            snap.detected.insert(Capability::LogsRead);
+        }
         let det = &snap.detection;
         info!(
             "rhizome-daemon {} starting: provider={:?} confidence={:?} signals={:?} api={} abi={} selinux={:?}",
@@ -336,7 +348,8 @@ mod unix_main {
                 warn!("cannot register the framework helper: {}", e.reason);
             }
         }
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default() });
+        let logs = log_dir.clone().map(crate::logread::LogDir::new);
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

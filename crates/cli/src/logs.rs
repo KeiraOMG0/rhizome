@@ -3,9 +3,11 @@
 //! Host operation log: `<state dir>/rhizome/logs/operations.jsonl`, where the state
 //! dir is %LOCALAPPDATA% on Windows, $XDG_STATE_HOME or ~/.local/state elsewhere.
 //!
-//! Device logs live in `/data/adb/rhizome/logs/` and are read over adb's `exec:`
-//! service (directly when adbd is root, else via `su`). They do not need the daemon to be
-//! running, which matters most when it has crashed.
+//! Device logs live in `/data/adb/rhizome/logs/`. They are read through the daemon's
+//! `logs.read` streaming operation when it is available; otherwise (daemon down, older
+//! daemon without the operation, capability missing) over adb's `exec:` service (directly
+//! when adbd is root, else via `su`). The fallback needs no daemon, which matters most when
+//! it has crashed.
 
 use std::fs::{self, OpenOptions};
 use std::io::Read;
@@ -13,6 +15,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use rhizome_core::adb::AdbServer;
+use rhizome_core::client::Client;
 
 use rhizome_core::oplog::{JsonLinesLog, NullLog, OperationLog};
 use rhizome_core::{ApiError, ErrorCode};
@@ -31,6 +34,8 @@ pub enum Stream {
     Supervisor,
     /// Device: operations.jsonl written by the daemon.
     DeviceOperations,
+    /// Device: helper.log (the framework helper's stderr).
+    Helper,
 }
 
 pub const DEVICE_LOG_DIR: &str = "/data/adb/rhizome/logs";
@@ -43,9 +48,46 @@ impl Stream {
             Stream::Crash => Some("crash.log"),
             Stream::Supervisor => Some("supervisor.log"),
             Stream::DeviceOperations => Some("operations.jsonl"),
+            Stream::Helper => Some("helper.log"),
             Stream::Operations | Stream::Host => None,
         }
     }
+
+    /// The `logs.read` name of a device stream.
+    pub fn daemon_log_name(self) -> Option<&'static str> {
+        match self {
+            Stream::Daemon => Some("daemon"),
+            Stream::Crash => Some("crash"),
+            Stream::Supervisor => Some("supervisor"),
+            Stream::DeviceOperations => Some("operations"),
+            Stream::Helper => Some("helper"),
+            Stream::Operations | Stream::Host => None,
+        }
+    }
+}
+
+/// Whether a failed `logs.read` should fall back to reading over adb: the daemon is
+/// unreachable or broke the connection, does not have the operation (older build), lacks the
+/// capability (no state dir), or did not grant it. Real answers (e.g. INVALID_REQUEST) are not
+/// retried.
+pub fn should_fall_back(e: &ApiError) -> bool {
+    matches!(
+        e.code,
+        ErrorCode::DaemonUnavailable
+            | ErrorCode::Transport
+            | ErrorCode::Timeout
+            | ErrorCode::UnsupportedOperation
+            | ErrorCode::CapabilityUnavailable
+            | ErrorCode::PermissionDenied
+            | ErrorCode::ProtocolVersionMismatch
+    )
+}
+
+/// Reads a whole device log (rotated copy first) through the daemon's `logs.read` stream.
+pub fn fetch_via_daemon<S: std::io::Read + std::io::Write>(client: &mut Client<S>, stream: Stream, log: &dyn OperationLog) -> Result<String, ApiError> {
+    let name = stream.daemon_log_name().expect("device stream");
+    let (_info, bytes) = client.read_log(name, true, log)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Marker printed by the device command when it has no way to read root-owned files
@@ -140,6 +182,31 @@ pub fn show_text(text: &str, lines: usize, json: bool) {
     } else {
         for l in tail {
             println!("{l}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::ValueEnum;
+
+    #[test]
+    fn every_device_stream_has_a_daemon_name_and_file() {
+        for s in Stream::value_variants() {
+            assert_eq!(s.device_file().is_some(), s.daemon_log_name().is_some());
+        }
+        assert_eq!(Stream::DeviceOperations.daemon_log_name(), Some("operations"));
+        assert_eq!(Stream::Helper.device_file(), Some("helper.log"));
+    }
+
+    #[test]
+    fn fallback_only_when_the_daemon_cannot_serve() {
+        for c in [ErrorCode::DaemonUnavailable, ErrorCode::UnsupportedOperation, ErrorCode::CapabilityUnavailable, ErrorCode::Transport, ErrorCode::Timeout] {
+            assert!(should_fall_back(&ApiError::new(c, "logs.read", "x")), "{c:?}");
+        }
+        for c in [ErrorCode::InvalidRequest, ErrorCode::NotFound] {
+            assert!(!should_fall_back(&ApiError::new(c, "logs.read", "x")), "{c:?}");
         }
     }
 }

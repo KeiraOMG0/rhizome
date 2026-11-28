@@ -74,8 +74,8 @@ enum Cmd {
     Revoke {
         package: String,
     },
-    /// Show logs. Host: operations, host. Device (read over adb even when the daemon is
-    /// down): daemon, crash, supervisor, device-operations.
+    /// Show logs. Host: operations, host. Device: daemon, crash, supervisor,
+    /// device-operations, helper (through the daemon's logs.read; over adb when it is down).
     Logs {
         #[arg(value_enum)]
         stream: logs::Stream,
@@ -285,7 +285,17 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
             }
             let devices = adb.devices()?;
             let dev = select_device(&devices, cli.device.as_deref())?;
-            let text = logs::fetch_device(&adb, &dev.serial, *stream, timeout)?;
+            let via_daemon = connect(cli, &adb, &dev.serial, &["logs.read"], timeout).and_then(|mut c| logs::fetch_via_daemon(&mut c, *stream, log.as_ref()));
+            let text = match via_daemon {
+                Ok(t) => t,
+                Err(e) if logs::should_fall_back(&e) => {
+                    if !cli.json {
+                        eprintln!("(daemon cannot serve this log: {}; reading over adb)", e.code.as_str());
+                    }
+                    logs::fetch_device(&adb, &dev.serial, *stream, timeout)?
+                }
+                Err(e) => return Err(e),
+            };
             logs::show_text(&text, *lines, cli.json);
             Ok(())
         }

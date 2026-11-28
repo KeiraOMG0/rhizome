@@ -48,7 +48,8 @@
 
 ## Logs
 - Host: `rhizome logs operations` (`%LOCALAPPDATA%\rhizome\logs\operations.jsonl`).
-- Device: `/data/adb/rhizome/logs/`. These are read over adb even when the daemon is down:
+- Device: `/data/adb/rhizome/logs/`. Read through the daemon (`logs.read`) when it runs, and
+  over adb (needs root adbd or `su`) when it is down or too old:
 
 | Command | File | Contents |
 |---|---|---|
@@ -56,7 +57,7 @@
 | `rhizome logs supervisor` | `supervisor.log` | Each boot, daemon exit codes and signals, crash-loop and reboot-loop decisions, early stderr |
 | `rhizome logs daemon` | `daemon.log` | Daemon log (startup facts, connections, warnings) |
 | `rhizome logs device-operations` | `operations.jsonl` | One JSON line per operation |
-| (on device) | `helper.log` | Framework helper output and Java stack traces |
+| `rhizome logs helper` | `helper.log` | Framework helper output and Java stack traces |
 
 Native crashes: `/data/tombstones/` and `adb logcat -b crash`. Uninstalling the module deletes
 `/data/adb/rhizome`, logs included, so pull the logs first if you need them.

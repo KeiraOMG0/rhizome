@@ -13,6 +13,8 @@ Frames above **16 MiB** are rejected before allocating.
 3. Host → `Frame{request}` (`request_id`, `operation`, `device`, typed body);
    Daemon → exactly one `Frame{response}` with the same `request_id`
    (typed result or `Error`). Repeat. Either side closes when done.
+   Streaming operations add `StreamChunk` frames around that response; see
+   [Streaming](#streaming-a4). One request is in flight at a time.
 
 `HelloResponse` carries: protocol version, daemon name/version, Android release/API, model,
 architecture, root, root provider (+ free-form variant), SELinux mode, verified boot state
@@ -52,6 +54,7 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `process.info` | `process.read` | `ProcessInfoRequest{pid}` → `ProcessDetail` |
 | `process.signal` | `process.control` | `ProcessSignalRequest{pid, signal}` → `ProcessSignalResult` |
 | `capabilities.describe` | *(none)* | `CapabilitiesDescribeRequest` → `CapabilityList` |
+| `logs.read` | `logs.read` | `LogsReadRequest{log, include_backup}` → `LogsReadInfo{log, total_bytes, files}` + **download stream** |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
 (`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
@@ -78,6 +81,93 @@ App handshakes may **block** while the user answers the manager's prompt (defaul
 `grants.prompt_timeout`). App clients should use a read timeout of about 60 s on connect. An
 unanswered prompt ends the handshake with `TIMEOUT`; the request stays pending for 10 min.
 On-device Java client: `android/apps/common/src/dev/rhizome/client/DaemonClient.java`.
+
+## Streaming (A4)
+
+Some operations move a byte sequence too large for one frame (file transfer, logs, later
+monitors). Each registry row has a fixed **stream kind** (`core::registry::StreamKind`):
+`None` (request → one response, every operation before A4), `Download` or `Upload`. The kind
+belongs to the operation name, so both sides know from the name alone whether chunks follow.
+Today only `logs.read` streams (Download).
+
+Frames (add-only, `PROTOCOL_VERSION` stays 1):
+
+```proto
+message Frame { oneof kind { ...; StreamChunk stream_chunk = 6; StreamReady stream_ready = 7; } }
+message StreamChunk { string request_id = 1; uint64 seq = 2; bytes data = 3; bool last = 4; }
+message StreamReady { string request_id = 1; }
+```
+
+**Chunk rules (both directions).** `request_id` is the streaming request's id. `seq` starts at
+0 and increases by exactly 1. `data` holds at most **1 MiB** (`MAX_CHUNK_DATA`, far below the
+16 MiB frame cap) and may be empty. Exactly one chunk, the final one, has `last = true`; a
+stream of N bytes is `ceil(N / 1 MiB)` chunks, plus one empty `last` chunk when N is a
+multiple of 1 MiB (an empty stream is a single empty `last` chunk). A receiver treats a wrong
+`request_id`, a gap or repeat in `seq`, or oversized `data` as a protocol violation: the daemon
+answers with a session-level `Frame{error}` (`INVALID_REQUEST`) and closes; the host client
+reports `TRANSPORT` and refuses further calls on that connection.
+
+**Download** (daemon → host):
+1. Host → `Request`.
+2. Daemon → `Response` with the same `request_id`. If it is an `Error` (unknown operation,
+   capability, body, or the backend refused, e.g. an unknown log), it is final: **no chunks
+   follow**. Otherwise it carries the operation's metadata (for `logs.read`: `total_bytes`).
+3. Daemon → `StreamChunk` × n, the last with `last = true`. Done; the next request may follow.
+4. **Error mid-stream:** instead of the next chunk the daemon sends a second `Response` with the
+   same `request_id` carrying an `Error`. That ends the stream (no `last` chunk follows) and the
+   session stays usable. Bytes already received are not retracted; the client reports the error.
+
+**Upload** (host → daemon):
+1. Host → `Request` for an operation whose kind is `Upload`.
+2. Daemon runs every check (registry, capability, body, and the backend's own acceptance,
+   e.g. a destination path) **before any data moves**, then answers `StreamReady` with the same
+   `request_id`, or a `Response{error}`, in which case the host sends nothing and the session
+   continues. An older daemon that does not know the operation answers
+   `UNSUPPORTED_OPERATION` here, so it never sees a chunk it cannot parse.
+3. Host → `StreamChunk` × n, the last with `last = true`.
+4. Daemon → `Response` (the operation's result or an `Error`). If the backend fails partway the
+   daemon keeps reading and discarding chunks up to `last`, then answers with the error, so the
+   session stays in sync; partial data is discarded.
+
+The `StreamReady` step is the one deviation from "Request, chunks, Response": it costs one round
+trip per upload, and buys refusals without transferring the payload and safety against older
+daemons, which would otherwise close the session on the first unknown frame.
+
+**Flow control** is the transport's own backpressure: frames are written with blocking writes
+on the adb stream / UNIX socket, so a slow reader stalls the writer. There are no credits or
+windows. **Cancelling** = closing the connection. The daemon then drops the stream (an upload
+sink discards partial data) and the session ends; there is no in-band cancel.
+
+**Compatibility.** A daemon never sends chunks or `StreamReady` for an operation whose kind is
+`None`, and every operation that existed before A4 keeps kind `None`, so older clients never see
+the new frames. Old clients cannot name `logs.read` (it is new). A protobuf peer that does not
+know the new `Frame` arms decodes them as a frame with no kind, which is still a protocol error
+for it, so streaming operations are only used against daemons that have them. The host client
+refuses locally to `call` a streaming operation or to `call_download`/`call_upload` one of
+another kind, if the operation is in its own registry.
+
+**APIs.** Daemon side (`core::session`, `core::stream`): `DeviceBackend::download(req) ->
+Download{result, data: Box<dyn Read>}` and `DeviceBackend::upload(req) -> Box<dyn UploadSink>`
+(`write(chunk)`, `finish() -> result`). Both default to `UNSUPPORTED_OPERATION`. Handlers never
+touch frames: the session sends the metadata, chunks the reader, and turns a reader failure into
+the terminating error (`io::Error::other(ApiError)` keeps the structured error). Host side:
+`Client::call_download(op, body, on_chunk, log)` and `Client::call_upload(op, body, reader, log)`;
+`Client::read_log` wraps `logs.read`. `serve_with_ops` lets tests (and later A3 extensions)
+register extra operations; the upload path is tested end to end with a test-only operation that
+is not in the shipped registry.
+
+### `logs.read`
+Streams one of the daemon's own log files from `<state>/logs`. `log` must be one of `daemon`
+(`daemon.log`), `crash` (`crash.log`), `supervisor` (`supervisor.log`), `operations`
+(`operations.jsonl`), `helper` (`helper.log`); anything else is `INVALID_REQUEST`. No path is
+ever taken from the request. With `include_backup` the rotated copy (`<file>.1`) is streamed
+first. Missing files are skipped (`files` lists what was streamed). Files are opened without
+following symlinks and must be regular files. The stream is a snapshot of exactly
+`total_bytes` bytes as of the request; a file that shrinks mid-read ends the stream with an
+`INTERNAL` error. Capability `logs.read` (standard, not dangerous) is detected when the daemon
+was started with `--state-dir`. CLI: `rhizome logs daemon|crash|supervisor|device-operations|helper`
+uses it and falls back to reading over adb (`exec:` + root) when the daemon is unreachable, lacks
+the operation or capability, or did not grant it.
 
 ## Transports
 - **Socket (proposed default):** `/dev/rhizome/daemon.sock`, reached via the adb

@@ -239,7 +239,7 @@ Verified on the emulator:
 - A supervisor loop restarts on failure with backoff (2/4/8/16 s) and **gives up after 5 failures** until the next boot. A run of 10+ min resets the count. Exit code 0 (disabled, or `autostart=false`) and 2 (bad arguments) never restart. Each exit is logged with its meaning: 101 = panic, 128+N = signal N.
 - Reboot-loop guard: a counter in `/data/adb/rhizome/boot_guard` goes up when the daemon starts and is reset after 3 min of uptime. When it reaches 3, the supervisor creates `/data/adb/rhizome/disable` (the kill switch) and stops starting the daemon.
 - Crash handling: `panic = "unwind"`. A panic in a connection thread is caught (`catch_unwind`); that client gets `INTERNAL` and the daemon keeps serving. A panic on the main thread exits with 101. Every panic writes a report with a backtrace to `logs/crash.log`. Native crashes go to debuggerd tombstones.
-- All device logs are size-capped with one `.1` backup each (about 9 MiB total at most), so a crash or connection storm cannot fill `/data`. The host reads them over adb `exec:` (`rhizome logs crash|supervisor|daemon|device-operations`), which works while the daemon is down.
+- All device logs are size-capped with one `.1` backup each (about 9 MiB total at most), so a crash or connection storm cannot fill `/data`. The host reads them through the daemon's `logs.read` stream (A4) and falls back to adb `exec:` (`rhizome logs crash|supervisor|daemon|device-operations|helper`), which works while the daemon is down.
 - Idle cost: one thread blocked in `accept()` and no timers, so no wakeups and negligible battery use. Connection threads have a 300 s idle timeout, capped by `daemon.max_connections`.
 - Boot safety: nothing runs in `post-fs-data` (the blocking stage). There is no `system/` overlay, so the module doesn't depend on the metamodule mount. A missing binary, corrupt config, or crash can't affect boot.
 - Rescue paths: `touch /data/adb/rhizome/disable`; disable or remove the module in the KernelSU manager; set `daemon.enabled = false` in `/data/adb/rhizome/config`; KernelSU's own safe mode disables all modules.
@@ -332,6 +332,15 @@ matches, with unchanged errors. `capabilities.describe` is answered from the sam
 backend's detection: `DeviceBackend::capability_reason` / `capability_backend` (daemon
 implementation in `android/daemon/src/capinfo.rs`) explain why a capability is missing and what
 serves it. Adding an operation = one registry row + proto messages + the backend code.
+
+**Streaming (A4).** Each registry row also has a `StreamKind` (`None | Download | Upload`,
+route `Route::Stream` for the streaming ones). `core::stream` holds the wire mechanics: the
+session sends a download's metadata `Response` and then chunks the backend's `Read` source
+(`DeviceBackend::download`), or answers `StreamReady` and feeds chunks into the backend's
+`UploadSink` (`DeviceBackend::upload`). Chunks carry at most 1 MiB; flow control is the
+transport's backpressure. The host side is `Client::call_download` / `call_upload`. First user:
+`logs.read` (daemon module `android/daemon/src/logread.rs`), which `rhizome logs` uses before
+falling back to adb `exec:`. Wire rules: [PROTOCOL.md, Streaming](PROTOCOL.md#streaming-a4).
 
 ## 8. Status: tested vs. untested
 
