@@ -37,7 +37,12 @@ final class HomeTab extends MainActivity.Tab {
         content.removeAllViews();
         content.addView(Ui.colored(a, "●  Connected", 18, Ui.GREEN));
         String variant = h.getRootProviderVariant().isEmpty() ? "" : " (" + h.getRootProviderVariant() + ")";
+        row("Manager", "Rhizome manager " + managerVersion());
         row("Daemon", h.getDaemonName() + " " + h.getDaemonVersion());
+        if (!managerVersion().equals(h.getDaemonVersion())) {
+            content.addView(Ui.colored(a, "The manager (" + managerVersion() + ") and the module's daemon ("
+                    + h.getDaemonVersion() + ") are different versions. Update the older one.", 13, Ui.RED));
+        }
         row("Root provider", Ui.provider(h) + variant);
         row("Device", h.getModel());
         row("Android", h.getAndroidRelease() + " (API " + h.getAndroidApi() + ")");
@@ -81,9 +86,20 @@ final class HomeTab extends MainActivity.Tab {
         content.addView(box);
     }
 
+    /** This app's version as Android reports it (versionName), falling back to the built-in one. */
+    private String managerVersion() {
+        try {
+            String v = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
+            return v != null ? v : Daemon.VERSION;
+        } catch (Exception e) {
+            return Daemon.VERSION;
+        }
+    }
+
     private void renderError(Exception e) {
         content.removeAllViews();
         content.addView(Ui.colored(a, "●  Not connected", 18, Ui.RED));
+        row("Manager", "Rhizome manager " + managerVersion());
         content.addView(Ui.text(a, Daemon.explain(e), 14));
         content.addView(Ui.muted(a, "The Rhizome daemon runs from the Rhizome module of your root manager "
                 + "(KernelSU, Magisk or APatch). Check that the module is installed and enabled, then reboot.", 13));
