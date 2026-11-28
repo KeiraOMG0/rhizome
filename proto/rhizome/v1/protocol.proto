@@ -120,6 +120,10 @@ message Request {
     ProcessSignalRequest process_signal = 32; // op "process.signal" (process.control)
     CapabilitiesDescribeRequest capabilities_describe = 40; // op "capabilities.describe" (no capability)
     LogsReadRequest logs_read = 50;          // op "logs.read"      (logs.read; download stream)
+    ModulesListRequest modules_list = 60;    // op "modules.list"   (grants.manage)
+    ModuleSetEnabledRequest module_set_enabled = 61; // ops "modules.enable" / "modules.disable" (grants.manage)
+    ModuleCall module_call = 62;             // ops "mod.<package>.<op>" served by a root module's worker
+    // 70-79 reserved for files (M4)
   }
 }
 
@@ -138,6 +142,9 @@ message Response {
     ProcessSignalResult process_signal = 32;
     CapabilityList capability_list = 40;
     LogsReadInfo logs_read = 50;  // metadata sent before the log's StreamChunks
+    ModuleList module_list = 60;  // answer to modules.list / modules.enable / modules.disable
+    ModuleResult module_result = 62;
+    // 70-79 reserved for files (M4)
   }
 }
 
@@ -405,4 +412,56 @@ message LogsReadInfo {
   uint64 total_bytes = 2;
   // File names streamed, in order (e.g. "daemon.log.1", "daemon.log"); missing files are skipped.
   repeated string files = 3;
+}
+
+// ---- Modules (Phase 3). LSPosed-style: a module is an installed APK that declares itself with
+// <meta-data> entries in its AndroidManifest <application> (see docs/MODULES.md):
+//   rhizome.module              = module API version (currently 1); required
+//   rhizome.module.name         = display name
+//   rhizome.module.description  = one line
+//   rhizome.module.capabilities = comma-separated capabilities the module app wants as a client
+//   rhizome.module.worker       = (root modules only) main class run as root with app_process,
+//                                 CLASSPATH = the module's base.apk; speaks the normal frame protocol
+//   rhizome.module.operations   = (root modules only) comma-separated op names it serves; callers
+//                                 use "mod.<package>.<op>"
+// Modules are discovered automatically, shown disabled, and enabled by the user in the manager.
+// Enabling pins the signing certificate; a later signer change disables the module.
+
+message ModulesListRequest {}
+
+message ModuleInfo {
+  string package = 1;
+  string name = 2;
+  string description = 3;
+  string version_name = 4;
+  int64 version_code = 5;
+  string cert_sha256 = 6;
+  repeated string requested_capabilities = 7;
+  bool has_root_worker = 8;
+  repeated string operations = 9;          // root module ops (without the "mod.<package>." prefix)
+  string state = 10;                       // "disabled" | "enabled" | "signer_changed" | "invalid"
+  string problem = 11;                     // why "invalid" / "signer_changed"
+  repeated string granted_capabilities = 12;
+  bool root_enabled = 13;                  // root worker allowed to run
+  uint32 api_version = 14;
+}
+
+message ModuleList {
+  repeated ModuleInfo modules = 1;
+}
+
+message ModuleSetEnabledRequest {
+  string package = 1;
+  bool enabled = 2;
+  repeated string capabilities = 3;        // subset of requested; empty = all requested non-dangerous
+  bool allow_root = 4;                     // required to run a root worker (user saw the warning)
+}
+
+// A call to a root module operation; the payload format is defined by the module.
+message ModuleCall {
+  bytes payload = 1;
+}
+
+message ModuleResult {
+  bytes payload = 1;
 }
