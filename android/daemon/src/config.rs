@@ -48,11 +48,15 @@ pub struct Config {
     /// `files.allow_protected`: lets fs writes touch /data/adb, /data/system and /data/misc.
     /// Never lifts `/`, /proc, /sys, /dev, the partitions, pseudo filesystems or mount points.
     pub files_allow_protected: bool,
+    /// `source.<topic> = a,b,c`: diagnostics source chains (M5, docs/DIAGNOSTICS.md), topic
+    /// name -> source names. Names are checked by the source layer (unknown ones are skipped
+    /// with a warning); a runtime chain from `diag.sources.set` overrides these.
+    pub source_chains: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30, files_allow_protected: false }
+        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30, files_allow_protected: false, source_chains: BTreeMap::new() }
     }
 }
 
@@ -116,6 +120,17 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Some(b) => cfg.files_allow_protected = b,
                 None => bad(&mut problems),
             },
+            other if other.starts_with("source.") => {
+                let topic = &other["source.".len()..];
+                let chain: Vec<String> = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect();
+                if crate::diag::Topic::parse(topic).is_none() {
+                    problems.push(format!("line {}: unknown diagnostics topic in `{other}` ignored", n + 1));
+                } else if chain.is_empty() {
+                    bad(&mut problems);
+                } else {
+                    cfg.source_chains.insert(topic.to_string(), chain);
+                }
+            }
             other => problems.push(format!("line {}: unknown key `{other}` ignored", n + 1)),
         }
     }
@@ -153,6 +168,16 @@ mod tests {
         assert!(!c.webui_enabled && !c.diagnostics_enabled);
         let (c, p) = parse("files.allow_protected = maybe");
         assert!(!c.files_allow_protected && p.len() == 1);
+    }
+
+    #[test]
+    fn source_chains() {
+        let (c, p) = parse("source.battery = sysfs, android\nsource.thermal=dumpsys\nsource.weather = sysfs\nsource.display =\n");
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert_eq!(c.source_chains.get("battery").unwrap(), &vec!["sysfs".to_string(), "android".to_string()]);
+        assert_eq!(c.source_chains.get("thermal").unwrap(), &vec!["dumpsys".to_string()]);
+        assert!(!c.source_chains.contains_key("weather") && !c.source_chains.contains_key("display"));
+        assert!(Config::default().source_chains.is_empty());
     }
 
     #[test]

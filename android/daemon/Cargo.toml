@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 rhizome-core.workspace = true
 rhizome-protocol.workspace = true
+prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

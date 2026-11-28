@@ -460,6 +460,7 @@ name = "rhizome-daemon"
 version = "0.7.0"
 dependencies = [
  "libc",
+ "prost",
  "rhizome-core",
  "rhizome-protocol",
  "serde",

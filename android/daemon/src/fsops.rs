@@ -159,12 +159,19 @@ pub fn dev_major_minor(dev: u64) -> (u32, u32) {
 /// One line of `/proc/<pid>/mountinfo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MountEntry {
+    /// Mount id and parent mount id (fields 1 and 2).
+    pub id: u32,
+    pub parent: u32,
     pub dev: (u32, u32),
     /// Root of the mount within its filesystem (not "/" for bind mounts of a subdirectory).
     pub root: String,
     pub mount_point: String,
     pub fs_type: String,
     pub source: String,
+    /// Per-mount options (field 6), e.g. `ro,relatime`.
+    pub options: String,
+    /// Superblock options (after the fs type and source), e.g. `rw,lazytime`.
+    pub super_options: String,
 }
 
 /// Undoes the kernel's octal escaping in mountinfo (`\040` space, `\011` tab, `\012` newline,
@@ -208,7 +215,17 @@ fn parse_mount_line(line: &str) -> Option<MountEntry> {
     if !f[4].starts_with('/') {
         return None;
     }
-    Some(MountEntry { dev, root: unescape_mount(f[3]), mount_point: unescape_mount(f[4]), fs_type: unescape_mount(fs_type), source: unescape_mount(source) })
+    Some(MountEntry {
+        id: f[0].parse().ok()?,
+        parent: f[1].parse().ok()?,
+        dev,
+        root: unescape_mount(f[3]),
+        mount_point: unescape_mount(f[4]),
+        fs_type: unescape_mount(fs_type),
+        source: unescape_mount(source),
+        options: unescape_mount(f[5]),
+        super_options: f.get(sep + 3).map(|s| unescape_mount(s)).unwrap_or_default(),
+    })
 }
 
 fn is_under(path: &str, mount_point: &str) -> bool {
@@ -671,7 +688,11 @@ garbage line
     fn mountinfo_parsing_with_escapes_and_optional_fields() {
         let m = parse_mountinfo(MOUNTINFO_SAMPLE);
         assert_eq!(m.len(), 10, "malformed lines are skipped");
-        assert_eq!(m[0], MountEntry { dev: (253, 5), root: "/".into(), mount_point: "/".into(), fs_type: "erofs".into(), source: "/dev/block/dm-5".into() });
+        assert_eq!(
+            m[0],
+            MountEntry { id: 1, parent: 0, dev: (253, 5), root: "/".into(), mount_point: "/".into(), fs_type: "erofs".into(), source: "/dev/block/dm-5".into(), options: "ro,relatime".into(), super_options: "ro".into() }
+        );
+        assert_eq!((m[5].id, m[5].parent, m[5].super_options.as_str()), (41, 40, "rw"));
         assert_eq!(m[5].mount_point, "/data/media/bind point");
         assert_eq!(m[5].root, "/media/0");
         assert_eq!(m[5].fs_type, "f2fs");
