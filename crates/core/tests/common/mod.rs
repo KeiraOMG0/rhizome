@@ -172,13 +172,14 @@ impl DeviceBackend for Fake {
         };
         let info = |n: usize| response::Result::LogsRead(v1::LogsReadInfo { log: r.log.clone(), total_bytes: n as u64, files: vec![format!("{}.log", r.log)] });
         match r.log.as_str() {
-            "daemon" => Ok(Download { result: info(self.log_bytes), data: Box::new(Cursor::new(payload(self.log_bytes))) }),
+            "daemon" => Ok(Download::new(info(self.log_bytes), Box::new(Cursor::new(payload(self.log_bytes))))),
             // 1.5 chunks of data, then a failure.
-            "broken" => Ok(Download { result: info(3 << 20), data: Box::new(FailingAfter { left: 3 << 19 }) }),
+            "broken" => Ok(Download::new(info(3 << 20), Box::new(FailingAfter { left: 3 << 19 }))),
             // The metadata itself is an error: no chunks may follow.
             "meta-error" => Ok(Download {
                 result: response::Result::Error(ApiError::new(ErrorCode::NotFound, "logs.read", "fake: gone").into()),
                 data: Box::new(Cursor::new(payload(10))),
+                live: false,
             }),
             _ => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "unknown log").target(&r.log)),
         }
@@ -245,13 +246,13 @@ fn fake_pull(r: &v1::FsPullRequest, n: usize) -> Result<Download<'static>, ApiEr
     let info = |path: &str, size: usize| response::Result::FilePull(v1::FilePullInfo { path: path.into(), size: size as u64, mode: 0o644, mtime_ms: 1_700_000_000_123, requested_path: r.path.clone() });
     let refuse = |why: &str| Err(ApiError::new(ErrorCode::InvalidRequest, "fs.pull", why).target(&r.path).backend("fs"));
     match r.path.as_str() {
-        "/f" => Ok(Download { result: info("/f", n), data: Box::new(Cursor::new(payload(n))) }),
-        "/link" if r.follow_symlinks => Ok(Download { result: info("/f", n), data: Box::new(Cursor::new(payload(n))) }),
+        "/f" => Ok(Download::new(info("/f", n), Box::new(Cursor::new(payload(n))))),
+        "/link" if r.follow_symlinks => Ok(Download::new(info("/f", n), Box::new(Cursor::new(payload(n))))),
         "/link" => refuse("path is a symbolic link (-> /f); pull the target, or set follow_symlinks"),
         "/d" => refuse("is a directory; only regular files can be pulled (use fs.list)"),
-        "/broken" => Ok(Download { result: info("/broken", 3 << 20), data: Box::new(FailingAfter { left: 3 << 19 }) }),
+        "/broken" => Ok(Download::new(info("/broken", 3 << 20), Box::new(FailingAfter { left: 3 << 19 }))),
         // Announces more bytes than it sends (a daemon bug): the client must notice.
-        "/short" => Ok(Download { result: info("/short", n + 1), data: Box::new(Cursor::new(payload(n))) }),
+        "/short" => Ok(Download::new(info("/short", n + 1), Box::new(Cursor::new(payload(n))))),
         _ => Err(ApiError::new(ErrorCode::NotFound, "fs.pull", "no such file or directory").target(&r.path).backend("fs")),
     }
 }

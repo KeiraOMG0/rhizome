@@ -10,6 +10,7 @@ pub mod connect;
 pub mod error;
 pub mod oplog;
 pub mod peer;
+pub mod perf;
 pub mod registry;
 pub mod request_id;
 pub mod session;

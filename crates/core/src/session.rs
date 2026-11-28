@@ -96,6 +96,12 @@ pub trait DeviceBackend {
     fn diag(&self, req: &v1::Request, _peer_class: &str) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no diagnostics backend"))
     }
+    /// `perf.snapshot` (M6): system-wide CPU/memory/GPU/disk/network/power/thermal metrics
+    /// sampled over a window. Called after capability checks. The streaming perf operations
+    /// (`perf.stream`, `perf.trace`) go through [`DeviceBackend::download`].
+    fn perf(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no performance backend"))
+    }
     /// Audit hook, called after every request for a `files.write` operation (served, refused
     /// or failed) with the peer and the outcome ("ok" or the error code). The daemon writes it
     /// to daemon.log; the default does nothing.
@@ -325,6 +331,7 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Modules => backend.modules(op, req.body.as_ref()).map(response::Result::ModuleList),
         Route::Module => backend.module_call(req),
         Route::Diag => backend.diag(req, peer_class),
+        Route::Perf => backend.perf(req),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.
         Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),
