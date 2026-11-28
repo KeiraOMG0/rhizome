@@ -21,6 +21,10 @@ architecture, root, root provider (+ free-form variant), SELinux mode, verified 
 (as reported), detected `capabilities`, the session's `granted_capabilities`, and the
 `peer_class` the daemon assigned to the connection.
 
+`RootProvider`: `NONE`, `KERNELSU`, `MAGISK`, `UNKNOWN`, and `APATCH = 5` (added in M7, add-only;
+older clients see an unrecognized value). The variant is informational, e.g. `Magisk 31.1 (31100)`;
+see [PROVIDERS.md](PROVIDERS.md).
+
 ## Capability negotiation
 `granted = detected ∩ allowed(peer_class) ∩ requested`. An empty request means
 "all non-dangerous capabilities I'm allowed". Dangerous capabilities must be requested by name.

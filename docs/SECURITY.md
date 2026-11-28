@@ -25,6 +25,11 @@ Dangerous capabilities need an explicit request in the handshake **and** an expl
 `/dev/rhizome/` is root-owned (0711), so no other process can pre-create or squat
 the socket path. That's why an abstract socket was rejected. The socket is 0666 because
 authorization is done per peer, not by file mode.
+Its SELinux label depends on the provider: `ksu_file` on KernelSU, `magisk_file` on Magisk and
+APatch, where the module's `sepolicy.rule` adds allow-only rules so adbd and apps may connect
+(Magisk lacks adbd → magisk connectto; APatch grants nothing by default). Reasoning, sources
+and why this is boot-safe: [PROVIDERS.md](PROVIDERS.md). SELinux is not the access control
+either way; the daemon's peer classes are.
 
 ## Daemon hardening (current)
 - No arbitrary command execution: only enumerated operations are dispatched; anything else

@@ -50,10 +50,14 @@
 | `INTERNAL ... see crash.log` from a command | One connection's handler panicked. That connection was dropped; the daemon kept running. The report is in `rhizome logs crash`. |
 | `reboot-loop guard ... auto-disabled` | 3 boots in a row ended within 3 min of the daemon starting, so it turned itself off. Read the logs, then `rm /data/adb/rhizome/disable`. Quick manual reboots in a row can trigger this too. |
 | Bad config | Logged as `warn config: ...`; defaults are used. Boot is never affected. |
+| Magisk/APatch: `DAEMON_UNAVAILABLE` although the daemon runs, `avc: denied { connectto }` or `{ write }` for `adbd`/an app on `magisk`/`magisk_file` | The module's `sepolicy.rule` is not loaded. Magisk: reboot once after installing (rules load at boot; `service.sh` also applies them live, see `supervisor.log`). APatch: check apd's log for `load policy: .../rhizome/sepolicy.rule`. `daemon.log` warns if the rule file is missing. The host can still use `--stdio`. Details: [PROVIDERS.md](PROVIDERS.md). |
+| `daemon.log`: `provider=Unknown` | Detection found no consistent provider signal (see the `signals` in the same line, or `rhizome-daemon --check`). The socket is left unlabelled. Please report it with the `--check` output. |
 
 ## Boot safety: why this module cannot bootloop the phone
 - The parts of a module that can break boot are `post-fs-data.sh` (blocks boot), a `system/`
-  overlay, `sepolicy.rule` and `system.prop`. This module has none of them.
+  overlay, `sepolicy.rule` and `system.prop`. This module has none of them, except a
+  `sepolicy.rule` on Magisk/APatch (deleted on KernelSU) with allow-only lines; a line
+  magiskpolicy can't parse is skipped, not fatal. See [PROVIDERS.md](PROVIDERS.md).
 - `service.sh` runs in the non-blocking late_start stage and returns at once. The daemon waits for
   `sys.boot_completed=1`, so it never runs while the phone is booting.
 - A crashing daemon is retried at most 5 times per boot, with backoff.
@@ -65,7 +69,7 @@
 ## Rescue (strongest last)
 - `touch /data/adb/rhizome/disable`: kill switch, checked at boot and before every restart.
 - Set `daemon.enabled = false` in `/data/adb/rhizome/config`.
-- Disable the module in the KernelSU/Magisk manager, or `touch /data/adb/modules/rhizome/disable`.
+- Disable the module in the KernelSU/Magisk/APatch manager, or `touch /data/adb/modules/rhizome/disable`.
 - Provider safe mode (KernelSU: press volume-down repeatedly during boot) disables all modules.
 
 ## Logs

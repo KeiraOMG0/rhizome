@@ -7,6 +7,8 @@ protobuf protocol. Stock `adb` keeps working independently.
 **Status: M1–M3 done** (root daemon + KernelSU module, app grants with a manager app,
 packages, processes), running on a Pixel 8 Pro with KernelSU Next. Design:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Author: KeiraOMG0.
+The same module and daemon are designed for Magisk and APatch too (untested; see
+[docs/PROVIDERS.md](docs/PROVIDERS.md)).
 
 ```
 $ rhizome devices
@@ -60,4 +62,4 @@ On the phone: the **Rhizome** manager app shows a prompt when an app asks for ac
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PROVIDERS](docs/PROVIDERS.md)
