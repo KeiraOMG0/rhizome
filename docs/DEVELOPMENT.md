@@ -15,7 +15,7 @@ cargo build -p rhizome-cli # target/debug/rhizome(.exe)
 ## Build the daemon and module
 ```
 cargo ndk -t arm64-v8a -P 29 build -p rhizome-daemon --release
-python scripts/build_module.py  # -> dist/rhizome-module-v0.5.0.zip
+python scripts/build_module.py  # -> dist/rhizome-module-v0.6.0.zip
 ```
 
 ## Install the CLI on your PATH
@@ -27,7 +27,7 @@ Don't delete `dist/bin` when cleaning build outputs.
 
 ## Build the Android apps (manager + demo)
 ```
-python scripts/build_apks.py    # -> dist/rhizome-{manager,demo}-v0.5.0.apk, build/apps/helper.jar, module/manager.cert
+python scripts/build_apks.py    # -> dist/rhizome-{manager,demo,example-module}-v0.6.0.apk, build/apps/helper.jar, module/manager.cert
 python scripts/build_module.py  # rebuild the module: it carries manager.cert and bin/helper.jar
 ```
 No Gradle: protoc (Java lite) → javac → d8 → aapt2 → zipalign → apksigner, from the Android
