@@ -104,6 +104,9 @@ pub enum Route {
     Stream,
     /// `DeviceBackend::modules` (modules.list / modules.enable / modules.disable).
     Modules,
+    /// `DeviceBackend::diag`: diagnostics `diag.<topic>`, `diag.sources`, `diag.sources.set`
+    /// (M5), answered by the daemon's source layer (docs/DIAGNOSTICS.md).
+    Diag,
     /// `DeviceBackend::module_call`: a root module operation `mod.<package>.<op>`. Not a table
     /// row: matched by [`lookup_module_op`] after the static rows, with the per-module
     /// capability `mod.<package>` (see [`required_capability_for`]).
@@ -195,6 +198,17 @@ static OPERATIONS: &[OperationSpec] = &[
     op("modules.list", Some(C::GrantsManage), &[B::ModulesList], true, Route::Modules),
     op("modules.enable", Some(C::GrantsManage), &[B::ModuleSetEnabled], false, Route::Modules),
     op("modules.disable", Some(C::GrantsManage), &[B::ModuleSetEnabled], false, Route::Modules),
+    op("diag.security", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.properties", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.mounts", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.services", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.battery", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.thermal", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.display", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.storage", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.network", Some(C::Network), &[B::Diag], true, Route::Diag),
+    op("diag.sources", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
+    op("diag.sources.set", Some(C::GrantsManage), &[B::DiagSourcesSet], false, Route::Diag),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -293,11 +307,32 @@ mod tests {
             assert_eq!(spec.tier, Tier::Standard, "{name}");
         }
         // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4),
-        // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 13);
+        // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), diag.* (M5: nine
+        // topics + diag.sources + diag.sources.set).
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 24);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
         }
+    }
+
+    const DIAG_TOPIC_OPS: &[&str] = &["diag.security", "diag.properties", "diag.mounts", "diag.services", "diag.battery", "diag.thermal", "diag.display", "diag.storage", "diag.network"];
+
+    #[test]
+    fn diag_rows() {
+        for name in DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]) {
+            let o = lookup(name).unwrap_or_else(|| panic!("{name} missing"));
+            assert_eq!(o.route, Route::Diag, "{name}");
+            assert_eq!(o.stream, StreamKind::None, "{name}");
+            assert!(o.accepts(None), "{name} accepts no body");
+            assert!(o.accepts(Some(&Body::Diag(Default::default()))), "{name}");
+            assert!(!o.accepts(Some(&Body::DiagSourcesSet(Default::default()))), "{name}");
+        }
+        assert_eq!(lookup("diag.network").unwrap().capability, Some(Capability::Network));
+        let set = lookup("diag.sources.set").unwrap();
+        assert_eq!(set.capability, Some(Capability::GrantsManage));
+        assert!(!set.accepts(None));
+        assert!(set.accepts(Some(&Body::DiagSourcesSet(Default::default()))));
+        assert!(!set.accepts(Some(&Body::Diag(Default::default()))));
     }
 
     #[test]
@@ -325,7 +360,9 @@ mod tests {
     fn body_rules_match_the_legacy_dispatch() {
         // No body: allowed only for these reads (as before), plus describe.
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
-        assert_eq!(no_body, vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"]);
+        let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
+        expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
+        assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
         assert!(lookup("apps.enable").unwrap().accepts(Some(&enable)));
@@ -380,7 +417,10 @@ mod tests {
     #[test]
     fn operations_for_lists_registry_rows() {
         assert_eq!(operations_for(&Capability::ProcessControl), vec!["apps.stop", "process.signal"]);
-        assert_eq!(operations_for(&Capability::DeviceRead), vec!["device.info"]);
+        let mut device_read = vec!["device.info"];
+        device_read.extend(DIAG_TOPIC_OPS.iter().copied().filter(|o| *o != "diag.network").chain(["diag.sources"]));
+        assert_eq!(operations_for(&Capability::DeviceRead), device_read);
+        assert_eq!(operations_for(&Capability::Network), vec!["diag.network"]);
         assert_eq!(operations_for(&Capability::FilesRead), vec!["fs.stat", "fs.list", "fs.pull"]);
         assert_eq!(operations_for(&Capability::FilesWrite), vec!["fs.push", "fs.mkdir", "fs.remove", "fs.rename", "fs.chmod"]);
         assert_eq!(operations_for(&Capability::LogsRead), vec!["logs.read"]);

@@ -90,6 +90,12 @@ pub trait DeviceBackend {
     fn module_call(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no module support"))
     }
+    /// diag.<topic> / diag.sources / diag.sources.set (M5). Called after capability checks.
+    /// `peer_class` is the class reported in the handshake ("host", "root", "shell", "app",
+    /// "manager"); the backend withholds identifiers from "app" peers.
+    fn diag(&self, req: &v1::Request, _peer_class: &str) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no diagnostics backend"))
+    }
     /// Audit hook, called after every request for a `files.write` operation (served, refused
     /// or failed) with the peer and the outcome ("ok" or the error code). The daemon writes it
     /// to daemon.log; the default does nothing.
@@ -252,7 +258,7 @@ where
             Ok(spec) if spec.stream == StreamKind::Upload => stream::serve_upload(stream, &req, backend),
             checked => {
                 let result = match checked {
-                    Ok(spec) => dispatch(spec, &req, &granted, backend),
+                    Ok(spec) => dispatch(spec, &req, &granted, backend, class_name),
                     Err(e) => response::Result::Error(e.into()),
                 };
                 let outcome = match &result {
@@ -307,7 +313,7 @@ fn check<'a, B: DeviceBackend + ?Sized>(req: &v1::Request, granted: &CapabilityS
 }
 
 /// Serves a checked non-streaming operation.
-fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, granted: &CapabilitySet, backend: &B) -> response::Result {
+fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, granted: &CapabilitySet, backend: &B, peer_class: &str) -> response::Result {
     let op = req.operation.as_str();
     let r = match spec.route {
         Route::DeviceInfo => backend.device_info().map(response::Result::DeviceInfo),
@@ -318,6 +324,7 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Describe => Ok(response::Result::CapabilityList(describe(backend, granted))),
         Route::Modules => backend.modules(op, req.body.as_ref()).map(response::Result::ModuleList),
         Route::Module => backend.module_call(req),
+        Route::Diag => backend.diag(req, peer_class),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.
         Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),

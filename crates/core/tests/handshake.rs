@@ -168,7 +168,8 @@ fn describe_needs_no_requested_capability_and_lists_every_core_capability() {
     assert_eq!(d.reason, "");
     assert_eq!(d.tier, "standard");
     assert_eq!(d.backend, "kernelsu");
-    assert_eq!(d.operations, vec!["device.info"]);
+    assert_eq!(d.operations[0], "device.info");
+    assert!(d.operations.iter().any(|o| o == "diag.battery") && !d.operations.iter().any(|o| o == "diag.network"));
 
     // Detected but dangerous: not granted by an empty request.
     let m = find(&l, "packages.manage");
