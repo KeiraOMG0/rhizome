@@ -18,6 +18,7 @@ Nothing is inferred from Android version or root provider.
 | `network` | no | network diagnostics | M5 |
 | `kernel.interface` | **yes** | kernel / root-provider interfaces | later |
 | `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |
+| `logs.read` | no | read the daemon's own logs (`logs.read`: daemon, crash, supervisor, operations, helper) | **implemented (A4)**: detected when the daemon has a state dir (`--state-dir`); backend `logfiles`; fixed log names only, never a path |
 
 Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `shizuku.*`
 (lowercase dotted identifiers, e.g. `kernelsu.modules`). None exist yet.
@@ -25,7 +26,7 @@ Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `shizuku.
 **Why is a capability missing?** `rhizome capabilities` (operation `capabilities.describe`, A1)
 lists every capability above with: detected or not, the reason when not (e.g. `framework helper
 (bin/helper.jar) not found next to the daemon`, `/proc/1/stat not readable`, `requires root`,
-`not implemented yet (planned: M4)`), the backend (`procfs`, `packagemanager`, or the root
+`not implemented yet (planned: M4)`), the backend (`procfs`, `packagemanager`, `logfiles`, or the root
 provider), tier (all `standard` today; `advanced` is reserved for the advanced tier), whether it
 is dangerous, whether this session holds it, and which operations need it. It needs no
 capability itself.

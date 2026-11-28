@@ -4,11 +4,13 @@ use std::io::{Read, Write};
 use std::time::Instant;
 
 use rhizome_protocol::v1::{self, frame, request, response, Frame};
-use rhizome_protocol::{read_frame, write_frame, FrameError, PROTOCOL_VERSION};
+use rhizome_protocol::{read_frame, write_frame, FrameError, MAX_CHUNK_DATA, PROTOCOL_VERSION};
 
 use crate::error::{ApiError, ErrorCode};
 use crate::oplog::{OperationLog, OperationRecord};
+use crate::registry::{self, StreamKind};
 use crate::request_id::new_request_id;
+use crate::stream::{check_chunk, read_full};
 
 fn transport_err(op: &str, e: FrameError) -> ApiError {
     let code = match &e {
@@ -22,6 +24,9 @@ pub struct Client<S> {
     stream: S,
     hello: v1::HelloResponse,
     device: String,
+    /// Set when a stream was abandoned midway: the connection is out of sync and every later
+    /// call fails. Drop the client (closing the connection) and reconnect.
+    broken: bool,
 }
 
 impl<S: Read + Write> Client<S> {
@@ -43,7 +48,7 @@ impl<S: Read + Write> Client<S> {
                         format!("client speaks protocol {PROTOCOL_VERSION}, daemon answered {}", h.protocol_version),
                     ));
                 }
-                Ok(Self { stream, hello: h, device: device.into() })
+                Ok(Self { stream, hello: h, device: device.into(), broken: false })
             }
             Frame { kind: Some(frame::Kind::Error(e)) } => Err(e.into()),
             _ => Err(ApiError::new(ErrorCode::Transport, "handshake", "daemon sent an unexpected frame")),
@@ -54,7 +59,10 @@ impl<S: Read + Write> Client<S> {
         &self.hello
     }
 
+    /// Calls a non-streaming operation. Streaming operations known to this build are refused
+    /// locally: use [`Client::call_download`] / [`Client::call_upload`] for them.
     pub fn call(&mut self, operation: &str, body: Option<request::Body>, log: &dyn OperationLog) -> Result<response::Result, ApiError> {
+        Self::require_kind(operation, StreamKind::None)?;
         let id = new_request_id();
         let start = Instant::now();
         let res = self.call_inner(&id, operation, body);
@@ -67,21 +75,187 @@ impl<S: Read + Write> Client<S> {
     }
 
     fn call_inner(&mut self, id: &str, operation: &str, body: Option<request::Body>) -> Result<response::Result, ApiError> {
+        self.send_request(id, operation, body)?;
+        let frame = self.read(operation)?;
+        response_of(frame, id, operation)
+    }
+
+    fn send_request(&mut self, id: &str, operation: &str, body: Option<request::Body>) -> Result<(), ApiError> {
+        if self.broken {
+            return Err(ApiError::new(ErrorCode::Transport, operation, "connection is unusable after an interrupted stream; reconnect"));
+        }
         let req = v1::Request { request_id: id.into(), operation: operation.into(), device: self.device.clone(), body };
-        write_frame(&mut self.stream, &Frame { kind: Some(frame::Kind::Request(req)) }).map_err(|e| transport_err(operation, e))?;
-        match read_frame(&mut self.stream).map_err(|e| transport_err(operation, e))? {
-            Frame { kind: Some(frame::Kind::Response(r)) } => {
-                if r.request_id != id {
-                    return Err(ApiError::new(ErrorCode::Transport, operation, format!("response id {} does not match request {id}", r.request_id)));
+        self.write(operation, &Frame { kind: Some(frame::Kind::Request(req)) })
+    }
+
+    fn write(&mut self, operation: &str, f: &Frame) -> Result<(), ApiError> {
+        write_frame(&mut self.stream, f).map_err(|e| {
+            self.broken = true;
+            transport_err(operation, e)
+        })
+    }
+
+    fn read(&mut self, operation: &str) -> Result<Frame, ApiError> {
+        read_frame(&mut self.stream).map_err(|e| {
+            self.broken = true;
+            transport_err(operation, e)
+        })
+    }
+
+    /// Fails locally (nothing sent) when this build knows `operation` with another stream kind.
+    /// Unknown operations are allowed: a newer daemon (or an extension) may serve them.
+    fn require_kind(operation: &str, kind: StreamKind) -> Result<(), ApiError> {
+        match registry::stream_kind(operation) {
+            Some(k) if k != kind => {
+                let reason = match k {
+                    StreamKind::None => format!("operation does not stream; {kind:?} is not possible"),
+                    StreamKind::Download => "download operation: use call_download".to_string(),
+                    StreamKind::Upload => "upload operation: use call_upload".to_string(),
+                };
+                Err(ApiError::new(ErrorCode::InvalidRequest, operation, reason))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Calls a download operation (`StreamKind::Download`, e.g. `logs.read`). Returns the
+    /// metadata result; the streamed bytes are passed to `on_chunk` in order. An `on_chunk`
+    /// error stops delivery: the rest of the stream is read and discarded, then the error is
+    /// returned. A daemon error before or during the stream is returned as `Err`.
+    pub fn call_download<F>(&mut self, operation: &str, body: Option<request::Body>, mut on_chunk: F, log: &dyn OperationLog) -> Result<response::Result, ApiError>
+    where
+        F: FnMut(&[u8]) -> Result<(), ApiError>,
+    {
+        Self::require_kind(operation, StreamKind::Download)?;
+        let id = new_request_id();
+        let start = Instant::now();
+        let res = self.download_inner(&id, operation, body, &mut on_chunk);
+        self.record(log, &id, operation, start, &res);
+        res
+    }
+
+    fn download_inner(&mut self, id: &str, operation: &str, body: Option<request::Body>, on_chunk: &mut dyn FnMut(&[u8]) -> Result<(), ApiError>) -> Result<response::Result, ApiError> {
+        self.send_request(id, operation, body)?;
+        let frame = self.read(operation)?;
+        // An error Response here is final: no chunks follow.
+        let meta = response_of(frame, id, operation)?;
+        let mut consumer_err: Option<ApiError> = None;
+        let mut seq = 0u64;
+        loop {
+            match self.read(operation)? {
+                Frame { kind: Some(frame::Kind::StreamChunk(c)) } => {
+                    if let Err(reason) = check_chunk(&c, id, seq) {
+                        self.broken = true;
+                        return Err(ApiError::new(ErrorCode::Transport, operation, reason));
+                    }
+                    if consumer_err.is_none() {
+                        consumer_err = on_chunk(&c.data).err();
+                    }
+                    if c.last {
+                        return match consumer_err {
+                            Some(e) => Err(e),
+                            None => Ok(meta),
+                        };
+                    }
+                    seq += 1;
                 }
-                match r.result {
-                    Some(response::Result::Error(e)) => Err(e.into()),
-                    Some(other) => Ok(other),
-                    None => Err(ApiError::new(ErrorCode::Transport, operation, "empty response")),
+                // A Response mid-stream ends the stream; it must carry an error.
+                f @ Frame { kind: Some(frame::Kind::Response(_)) } => {
+                    return match response_of(f, id, operation) {
+                        Err(e) => Err(e),
+                        Ok(_) => {
+                            self.broken = true;
+                            Err(ApiError::new(ErrorCode::Transport, operation, "daemon sent a second result during a stream"))
+                        }
+                    };
+                }
+                Frame { kind: Some(frame::Kind::Error(e)) } => {
+                    self.broken = true;
+                    return Err(e.into());
+                }
+                _ => {
+                    self.broken = true;
+                    return Err(ApiError::new(ErrorCode::Transport, operation, "daemon sent an unexpected frame during a stream"));
                 }
             }
-            Frame { kind: Some(frame::Kind::Error(e)) } => Err(e.into()),
-            _ => Err(ApiError::new(ErrorCode::Transport, operation, "daemon sent an unexpected frame")),
+        }
+    }
+
+    /// Calls an upload operation (`StreamKind::Upload`). Sends the request, waits for the
+    /// daemon's StreamReady (a refusal arrives instead as an error and nothing is sent), then
+    /// streams `data` to its end and returns the daemon's result. If reading `data` fails
+    /// midway the upload is abandoned: the error is returned and the client is unusable
+    /// (dropping it closes the connection, so the daemon discards the partial upload).
+    pub fn call_upload<R: Read + ?Sized>(&mut self, operation: &str, body: Option<request::Body>, data: &mut R, log: &dyn OperationLog) -> Result<response::Result, ApiError> {
+        Self::require_kind(operation, StreamKind::Upload)?;
+        let id = new_request_id();
+        let start = Instant::now();
+        let res = self.upload_inner(&id, operation, body, data);
+        self.record(log, &id, operation, start, &res);
+        res
+    }
+
+    fn upload_inner<R: Read + ?Sized>(&mut self, id: &str, operation: &str, body: Option<request::Body>, data: &mut R) -> Result<response::Result, ApiError> {
+        self.send_request(id, operation, body)?;
+        match self.read(operation)? {
+            Frame { kind: Some(frame::Kind::StreamReady(r)) } if r.request_id == id => {}
+            f @ Frame { kind: Some(frame::Kind::Response(_)) } => {
+                // Refused (or a daemon that does not stream this operation): nothing was sent.
+                return match response_of(f, id, operation) {
+                    Err(e) => Err(e),
+                    Ok(_) => Err(ApiError::new(ErrorCode::Transport, operation, "daemon answered without accepting the upload")),
+                };
+            }
+            Frame { kind: Some(frame::Kind::Error(e)) } => return Err(e.into()),
+            _ => {
+                self.broken = true;
+                return Err(ApiError::new(ErrorCode::Transport, operation, "daemon sent an unexpected frame instead of StreamReady"));
+            }
+        }
+        let mut buf = vec![0u8; MAX_CHUNK_DATA];
+        let mut seq = 0u64;
+        loop {
+            let n = read_full(data, &mut buf).map_err(|e| {
+                self.broken = true;
+                ApiError::new(ErrorCode::Internal, operation, format!("upload source failed: {e}; upload abandoned"))
+            })?;
+            let last = n < buf.len();
+            let chunk = v1::StreamChunk { request_id: id.into(), seq, data: buf[..n].to_vec(), last };
+            self.write(operation, &Frame { kind: Some(frame::Kind::StreamChunk(chunk)) })?;
+            if last {
+                break;
+            }
+            seq += 1;
+        }
+        let frame = self.read(operation)?;
+        response_of(frame, id, operation)
+    }
+
+    fn record(&self, log: &dyn OperationLog, id: &str, operation: &str, start: Instant, res: &Result<response::Result, ApiError>) {
+        let outcome = match res {
+            Ok(_) => "ok",
+            Err(e) => e.code.as_str(),
+        };
+        log.record(&OperationRecord::now(id, &self.device, operation, start.elapsed(), outcome, ""));
+    }
+
+    /// `logs.read`: the whole daemon log `log` ("daemon", "crash", "supervisor", "operations",
+    /// "helper"), optionally preceded by its rotated copy. Returns the metadata and the bytes.
+    pub fn read_log(&mut self, log_name: &str, include_backup: bool, log: &dyn OperationLog) -> Result<(v1::LogsReadInfo, Vec<u8>), ApiError> {
+        let body = request::Body::LogsRead(v1::LogsReadRequest { log: log_name.into(), include_backup });
+        let mut bytes = Vec::new();
+        let meta = self.call_download(
+            "logs.read",
+            Some(body),
+            |c| {
+                bytes.extend_from_slice(c);
+                Ok(())
+            },
+            log,
+        )?;
+        match meta {
+            response::Result::LogsRead(info) => Ok((info, bytes)),
+            _ => Err(ApiError::new(ErrorCode::Transport, "logs.read", "daemon answered with the wrong result type")),
         }
     }
 
@@ -107,5 +281,23 @@ impl<S: Read + Write> Client<S> {
             response::Result::GrantList(g) => Ok(g),
             _ => Err(ApiError::new(ErrorCode::Transport, operation, "daemon answered with the wrong result type")),
         }
+    }
+}
+
+/// The result of a `Response` frame for request `id`; any other frame is an error.
+fn response_of(frame: Frame, id: &str, operation: &str) -> Result<response::Result, ApiError> {
+    match frame {
+        Frame { kind: Some(frame::Kind::Response(r)) } => {
+            if r.request_id != id {
+                return Err(ApiError::new(ErrorCode::Transport, operation, format!("response id {} does not match request {id}", r.request_id)));
+            }
+            match r.result {
+                Some(response::Result::Error(e)) => Err(e.into()),
+                Some(other) => Ok(other),
+                None => Err(ApiError::new(ErrorCode::Transport, operation, "empty response")),
+            }
+        }
+        Frame { kind: Some(frame::Kind::Error(e)) } => Err(e.into()),
+        _ => Err(ApiError::new(ErrorCode::Transport, operation, "daemon sent an unexpected frame")),
     }
 }

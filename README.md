@@ -33,7 +33,8 @@ Commands:
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
-- `logs {operations|host|daemon|crash|supervisor|device-operations}`
+- `logs {operations|host|daemon|crash|supervisor|device-operations|helper}`. Device logs come
+  through the daemon (`logs.read`), or over adb when the daemon is down or too old.
 
 On the phone: the **Rhizome** manager app shows a prompt when an app asks for access. The
 **Rhizome Demo** app is an example client.

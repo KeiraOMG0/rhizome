@@ -2,112 +2,16 @@
 
 #![allow(clippy::result_large_err)] // see crates/core/src/lib.rs
 
-use std::io::{self, PipeReader, PipeWriter, Read, Write};
-use std::thread;
+mod common;
 
-use rhizome_core::capability::CapabilitySet;
+use common::{spawn_server, Fake};
 use rhizome_core::client::Client;
-use rhizome_core::oplog::{JsonLinesLog, NullLog};
+use rhizome_core::oplog::NullLog;
 use rhizome_core::peer::PeerClass;
-use rhizome_core::session::{serve, AppAccess, DeviceBackend, DeviceFacts, SessionEnd};
-use rhizome_core::{ApiError, ErrorCode};
+use rhizome_core::session::SessionEnd;
+use rhizome_core::ErrorCode;
 use rhizome_protocol::v1::{self, frame, Frame};
 use rhizome_protocol::{read_frame, write_frame};
-
-struct Duplex {
-    r: PipeReader,
-    w: PipeWriter,
-}
-impl Read for Duplex {
-    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        self.r.read(b)
-    }
-}
-impl Write for Duplex {
-    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        self.w.write(b)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.w.flush()
-    }
-}
-
-fn pair() -> (Duplex, Duplex) {
-    let (r1, w1) = io::pipe().unwrap();
-    let (r2, w2) = io::pipe().unwrap();
-    (Duplex { r: r1, w: w2 }, Duplex { r: r2, w: w1 })
-}
-
-struct Fake {
-    facts: DeviceFacts,
-    detected: CapabilitySet,
-    grants: CapabilitySet,
-}
-
-impl Fake {
-    fn new(caps: &[&str]) -> Self {
-        Self {
-            facts: DeviceFacts {
-                android_api: 36,
-                android_release: "16".into(),
-                model: "Pixel 8 Pro".into(),
-                architecture: "arm64-v8a".into(),
-                root: true,
-                root_provider: v1::RootProvider::Kernelsu,
-                root_provider_variant: "KernelSU Next 3.4.2".into(),
-                selinux: v1::SelinuxMode::Enforcing,
-                verified_boot: "green".into(),
-            },
-            detected: caps.iter().map(|c| c.parse().unwrap()).collect(),
-            grants: CapabilitySet::new(),
-        }
-    }
-}
-
-impl DeviceBackend for Fake {
-    fn backend_name(&self) -> &str {
-        "kernelsu"
-    }
-    fn facts(&self) -> &DeviceFacts {
-        &self.facts
-    }
-    fn detected(&self) -> &CapabilitySet {
-        &self.detected
-    }
-    fn app_access(&self, uid: u32, _requested: &CapabilitySet, _client: &str) -> Result<AppAccess, ApiError> {
-        if self.grants.is_empty() {
-            return Err(ApiError::new(ErrorCode::PermissionDenied, "handshake", "not granted").target(format!("uid {uid}")));
-        }
-        let class = if self.grants.contains(&"grants.manage".parse().unwrap()) { "manager" } else { "app" };
-        Ok(AppAccess { allowed: self.grants.clone(), class })
-    }
-    fn grants(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::GrantList, ApiError> {
-        match (operation, body) {
-            ("grants.list", _) => Ok(v1::GrantList::default()),
-            ("grants.set", Some(v1::request::Body::GrantSet(r))) => Ok(v1::GrantList {
-                grants: vec![v1::Grant { package: r.package.clone(), capabilities: r.capabilities.clone(), ..Default::default() }],
-                pending: vec![],
-            }),
-            _ => Err(ApiError::new(ErrorCode::InvalidRequest, operation, "fake")),
-        }
-    }
-    fn capability_reason(&self, cap: &rhizome_core::Capability) -> String {
-        format!("fake: no {cap} here")
-    }
-    fn device_info(&self) -> Result<v1::DeviceInfo, ApiError> {
-        Ok(v1::DeviceInfo { model: "Pixel 8 Pro".into(), android_release: "16".into(), android_api: 36, ..Default::default() })
-    }
-}
-
-fn spawn_server(backend: Fake, peer: PeerClass) -> (Duplex, thread::JoinHandle<(SessionEnd, String)>) {
-    let (client_end, mut server_end) = pair();
-    let h = thread::spawn(move || {
-        let log = JsonLinesLog::new(Vec::new());
-        let end = serve(&mut server_end, &peer, &backend, &log);
-        (end, String::from_utf8(log.into_inner()).unwrap())
-    });
-    (client_end, h)
-}
 
 #[test]
 fn host_handshake_and_device_info() {
@@ -255,7 +159,7 @@ fn describe_needs_no_requested_capability_and_lists_every_core_capability() {
     let mut c = Client::handshake(s, "SER", &[]).unwrap();
     let l = c.describe(&NullLog).unwrap();
     let names: Vec<&str> = l.capabilities.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names.len(), 12);
+    assert_eq!(names.len(), 13);
     assert_eq!(names[0], "device.read");
     assert!(names.contains(&"grants.manage") && names.contains(&"kernel.interface"));
 

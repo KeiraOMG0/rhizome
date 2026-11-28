@@ -1,7 +1,8 @@
 //! Explanations for `capabilities.describe`: which backend serves each capability and why an
 //! undetected one is unavailable. Mirrors the detection in `detect.rs` and `main.rs`
 //! (device.read from properties; grants.manage when root; packages.* when root and the
-//! framework helper exists; process.* when root and /proc/1/stat is readable).
+//! framework helper exists; process.* when root and /proc/1/stat is readable; logs.read when
+//! the daemon was started with a state dir).
 
 use rhizome_core::capability::Capability;
 
@@ -10,6 +11,7 @@ pub fn backend(cap: &Capability, provider: &str) -> String {
     match cap {
         Capability::ProcessRead | Capability::ProcessControl => "procfs".into(),
         Capability::PackagesRead | Capability::PackagesManage => "packagemanager".into(),
+        Capability::LogsRead => "logfiles".into(),
         _ => provider.into(),
     }
 }
@@ -27,6 +29,7 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::Network => "not implemented yet (planned: M5)",
         Capability::Performance => "not implemented yet (planned: M6)",
         Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
+        Capability::LogsRead => "daemon started without --state-dir (no log directory)",
         Capability::Provider(_) => "not implemented by this daemon",
     };
     s.into()
@@ -42,6 +45,7 @@ mod tests {
         assert_eq!(backend(&Capability::PackagesRead, "kernelsu"), "packagemanager");
         assert_eq!(backend(&Capability::GrantsManage, "kernelsu"), "kernelsu");
         assert_eq!(backend(&Capability::DeviceRead, "magisk"), "magisk");
+        assert_eq!(backend(&Capability::LogsRead, "kernelsu"), "logfiles");
     }
 
     #[test]
@@ -52,6 +56,7 @@ mod tests {
         assert_eq!(reason(&Capability::FilesRead, true), "not implemented yet (planned: M4)");
         assert_eq!(reason(&Capability::Network, true), "not implemented yet (planned: M5)");
         assert_eq!(reason(&Capability::Performance, true), "not implemented yet (planned: M6)");
+        assert_eq!(reason(&Capability::LogsRead, true), "daemon started without --state-dir (no log directory)");
         for c in Capability::core() {
             assert!(!reason(c, true).is_empty());
         }

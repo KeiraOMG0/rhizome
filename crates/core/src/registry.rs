@@ -30,6 +30,7 @@ pub enum BodyKind {
     ProcessInfo,
     ProcessSignal,
     CapabilitiesDescribe,
+    LogsRead,
 }
 
 impl BodyKind {
@@ -52,6 +53,7 @@ impl BodyKind {
             Body::ProcessInfo(_) => BodyKind::ProcessInfo,
             Body::ProcessSignal(_) => BodyKind::ProcessSignal,
             Body::CapabilitiesDescribe(_) => BodyKind::CapabilitiesDescribe,
+            Body::LogsRead(_) => BodyKind::LogsRead,
         }
     }
 }
@@ -69,6 +71,22 @@ pub enum Route {
     Processes,
     /// Answered by the session itself from the registry and the backend's detection.
     Describe,
+    /// A streaming operation: `DeviceBackend::download` or `DeviceBackend::upload`,
+    /// according to the row's [`StreamKind`].
+    Stream,
+}
+
+/// Whether (and in which direction) an operation streams bytes (A4, docs/PROTOCOL.md
+/// "Streaming"). Fixed per operation: a client knows from the operation name alone whether
+/// StreamChunk frames follow, and the daemon never streams for a `None` operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamKind {
+    /// Request -> one Response.
+    None,
+    /// Request -> Response (metadata) -> StreamChunk* (daemon to host), the final one `last`.
+    Download,
+    /// Request -> StreamReady -> StreamChunk* (host to daemon), the final one `last` -> Response.
+    Upload,
 }
 
 /// One registry row.
@@ -83,6 +101,8 @@ pub struct OperationSpec {
     /// Whether a request without a body is accepted (older clients send none for some reads).
     pub allow_no_body: bool,
     pub route: Route,
+    /// Streaming kind. `Route::Stream` exactly when this is not `StreamKind::None`.
+    pub stream: StreamKind,
 }
 
 impl OperationSpec {
@@ -96,7 +116,11 @@ impl OperationSpec {
 }
 
 const fn op(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind], allow_no_body: bool, route: Route) -> OperationSpec {
-    OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body, route }
+    OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body, route, stream: StreamKind::None }
+}
+
+const fn download(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind]) -> OperationSpec {
+    OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body: false, route: Route::Stream, stream: StreamKind::Download }
 }
 
 use BodyKind as B;
@@ -121,6 +145,7 @@ static OPERATIONS: &[OperationSpec] = &[
     op("process.info", Some(C::ProcessRead), &[B::ProcessInfo], false, Route::Processes),
     op("process.signal", Some(C::ProcessControl), &[B::ProcessSignal], false, Route::Processes),
     op("capabilities.describe", None, &[B::CapabilitiesDescribe], true, Route::Describe),
+    download("logs.read", Some(C::LogsRead), &[B::LogsRead]),
 ];
 
 /// Every registered operation, in table order.
@@ -131,6 +156,11 @@ pub fn operations() -> &'static [OperationSpec] {
 /// Looks an operation up by name. `None` = this daemon does not implement it.
 pub fn lookup(name: &str) -> Option<&'static OperationSpec> {
     OPERATIONS.iter().find(|o| o.name == name)
+}
+
+/// Streaming kind of a registered operation; `None` when unknown.
+pub fn stream_kind(name: &str) -> Option<StreamKind> {
+    lookup(name).map(|o| o.stream)
 }
 
 /// Names of the operations that require `cap`, in table order.
@@ -171,8 +201,11 @@ mod tests {
             assert_eq!(spec.capability.as_ref().map(|c| c.as_str()), Some(*cap), "{name}");
             assert_eq!(spec.tier, Tier::Standard, "{name}");
         }
-        // Only capabilities.describe was added.
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 1);
+        // Added since: capabilities.describe (A1), logs.read (A4).
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 2);
+        for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
+            assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
+        }
     }
 
     #[test]
@@ -231,6 +264,7 @@ mod tests {
             Body::ProcessInfo(Default::default()),
             Body::ProcessSignal(Default::default()),
             Body::CapabilitiesDescribe(Default::default()),
+            Body::LogsRead(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -243,5 +277,20 @@ mod tests {
         assert_eq!(operations_for(&Capability::ProcessControl), vec!["apps.stop", "process.signal"]);
         assert_eq!(operations_for(&Capability::DeviceRead), vec!["device.info"]);
         assert!(operations_for(&Capability::FilesRead).is_empty());
+        assert_eq!(operations_for(&Capability::LogsRead), vec!["logs.read"]);
+    }
+
+    #[test]
+    fn stream_route_matches_stream_kind() {
+        for o in OPERATIONS {
+            assert_eq!(o.route == Route::Stream, o.stream != StreamKind::None, "{}", o.name);
+        }
+        let l = lookup("logs.read").unwrap();
+        assert_eq!(l.stream, StreamKind::Download);
+        assert_eq!(l.capability, Some(Capability::LogsRead));
+        assert!(!l.accepts(None));
+        assert_eq!(stream_kind("logs.read"), Some(StreamKind::Download));
+        assert_eq!(stream_kind("device.info"), Some(StreamKind::None));
+        assert_eq!(stream_kind("nope"), None);
     }
 }
