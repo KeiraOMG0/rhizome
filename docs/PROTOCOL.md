@@ -66,6 +66,10 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `modules.list` | `grants.manage` | `ModulesListRequest` (or no body) → `ModuleList` |
 | `modules.enable` / `modules.disable` | `grants.manage` | `ModuleSetEnabledRequest{package, capabilities, allow_root}` → `ModuleList` |
 | `mod.<package>.<op>` | `mod.<package>` | `ModuleCall{payload}` (or no body) → `ModuleResult{payload}` |
+| `diag.security` / `diag.properties` / `diag.mounts` / `diag.services` / `diag.battery` / `diag.thermal` / `diag.display` / `diag.storage` | `device.read` | `DiagRequest{source, filter}` (or no body) → `SecurityInfo` / `PropertyList` / `MountList` / `ServiceList` / `BatteryInfo` / `ThermalInfo` / `DisplayInfo` / `StorageInfo` |
+| `diag.network` | `network` | `DiagRequest` (or no body) → `NetworkInfo` |
+| `diag.sources` | `device.read` | `DiagRequest` (or no body) → `SourceList` |
+| `diag.sources.set` | `grants.manage` | `DiagSourcesSetRequest{topic, chain}` (empty chain = reset) → `SourceList` |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
 (`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
@@ -81,6 +85,16 @@ per-module capability `mod.<package>`, checked against the daemon's live module 
 call. The daemon forwards the request to the module's root worker with `operation` = `<op>`.
 `modules.scan` (helper result `ModuleCandidates`, field 61) is internal to the daemon and its
 framework helper; clients get `UNSUPPORTED_OPERATION`.
+
+**Diagnostics (M5, [DIAGNOSTICS](DIAGNOSTICS.md)).** `diag.*` is answered by the daemon's source
+layer: each topic has a chain of sources (`android`, `sysfs`, `props`, `dumpsys`,
+`module:<pkg>`), tried in order (runtime `sources.json` > config `source.<topic>` > default).
+Every topic result carries `DiagMeta{source, attempts, elapsed_ms}`. `DiagRequest.source` forces
+one source (invalid for the topic → `INVALID_REQUEST`). The daemon forwards `diag.<topic>` with
+the same body to the framework helper (source `android`), which leaves `meta` empty, and
+`source.<topic>` to a module's root worker (`ModuleCall.payload` = serialized `DiagRequest`).
+Identifiers are withheld from app peers (`PropertyList.redacted`, MACs, SSID). Added for M5:
+`ModuleInfo.sources` (field 15). The `diag.*` topic ops also accept a request with no body.
 
 `capabilities.describe` needs no capability: any session that passed the handshake may call it.
 It returns one `CapabilityInfo{name, detected, reason, backend, tier, dangerous, granted,

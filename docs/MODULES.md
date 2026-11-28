@@ -27,6 +27,7 @@ All keys go inside `<application>`:
 | `rhizome.module.capabilities` | no | comma-separated capabilities the app wants as a client, e.g. `device.read,process.read` |
 | `rhizome.module.worker` | root modules | main class run as root, e.g. `com.example.mod.RootWorker` |
 | `rhizome.module.operations` | root modules | comma-separated operation names, each `[a-z][a-z0-9_]*` (max 64 bytes) |
+| `rhizome.module.sources` | no (root modules) | comma-separated diagnostics topics the worker serves as source `module:<package>` (M5, [DIAGNOSTICS](DIAGNOSTICS.md#a-module-as-a-source)), e.g. `battery,thermal` |
 
 ```xml
 <meta-data android:name="rhizome.module" android:value="1" />
@@ -38,7 +39,8 @@ All keys go inside `<application>`:
 
 A declaration is shown as **`invalid`** (with a `problem` text) and cannot be enabled when: the
 API version is not `1`; a capability name is unknown; it requests `grants.manage` or another
-module's `mod.*` capability; `worker` is set without `operations` or the reverse; an operation
+module's `mod.*` capability; `worker` is set without `operations` (or `sources`) or the reverse; a
+topic in `sources` is unknown; an operation
 name is malformed or repeated; the worker class name is malformed; or the APK has no single
 signing certificate.
 
@@ -115,6 +117,12 @@ To call one, a session needs the per-module capability **`mod.<package>`**:
 
 The CLI `rhizome mod <package> <op>` asks for `mod.<package>` and prints the result payload as
 UTF-8 (or hex if it is not valid UTF-8).
+
+**Diagnostics sources.** A root worker that declares `rhizome.module.sources` also receives
+`operation = "source.<topic>"` with `ModuleCall{payload = serialized DiagRequest}` and answers
+`ModuleResult{payload = serialized topic message}` (e.g. `BatteryInfo`, `meta` left empty). The
+daemon calls it only when the user put `module:<package>` in that topic's chain
+(`rhizome device sources set <topic> module:<package>,...`). Details: [DIAGNOSTICS](DIAGNOSTICS.md).
 
 ## Security
 

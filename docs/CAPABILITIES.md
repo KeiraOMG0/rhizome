@@ -6,7 +6,7 @@ Nothing is inferred from Android version or root provider.
 
 | Capability | Dangerous | Meaning | M1 status |
 |---|---|---|---|
-| `device.read` | no | device identity, build, root/SELinux facts | **implemented** (detected when model + API props are readable) |
+| `device.read` | no | device identity, build, root/SELinux facts; diagnostics `diag.*` except network (M5, [DIAGNOSTICS](DIAGNOSTICS.md)) | **implemented** (detected when model + API props are readable) |
 | `packages.read` | no | list/inspect packages (`apps list`, `apps info`) | **implemented (M2)**: detected when root and the framework helper is installed |
 | `packages.manage` | **yes** | install/uninstall/enable/disable | **implemented (M2)**: same detection; CLI needs `--confirm`; system apps are refused |
 | `files.read` | no | list/stat/pull (`fs.stat`, `fs.list`, `fs.pull`) | **implemented (M4, read-only)**: detected when the daemon runs as root; backend `fs`; syscalls only, regular files only for pull |
@@ -15,7 +15,7 @@ Nothing is inferred from Android version or root provider.
 | `process.control` | **yes** | signal/kill, app force-stop | **implemented (M3)**: app processes only (uid >= 10000); CLI needs `--confirm` |
 | `system.control` | **yes** | settings, reboot, ... | later |
 | `performance` | no | CPU/mem/thermal/battery sampling | M6 |
-| `network` | no | network diagnostics | M5 |
+| `network` | no | network diagnostics (`diag.network`) | **implemented (M5)**: detected when the daemon runs as root (`requires root` otherwise); backend `diag` (source layer: framework helper, then sysfs + getifaddrs); MACs and SSID withheld from app peers |
 | `kernel.interface` | **yes** | kernel / root-provider interfaces | later |
 | `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |
 | `logs.read` | no | read the daemon's own logs (`logs.read`: daemon, crash, supervisor, operations, helper) | **implemented (A4)**: detected when the daemon has a state dir (`--state-dir`); backend `logfiles`; fixed log names only, never a path |

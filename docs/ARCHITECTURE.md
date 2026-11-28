@@ -278,6 +278,19 @@ LSPosed-style extension APKs; author guide in [MODULES](MODULES.md). Code:
   Enabled root workers are re-registered at daemon start; a signer change unregisters the worker
   and drops the capability; an update with the same signer re-reads the declaration first.
 
+## 2e. Diagnostics (M5): the source layer
+
+Details in [DIAGNOSTICS](DIAGNOSTICS.md). Code: `android/daemon/src/diag/`. Every `diag.<topic>`
+goes through `DeviceBackend::diag(req, peer_class)` (registry route `Diag`) to the source layer:
+an ordered chain of `Source`s per topic (runtime `<state>/sources.json` > config
+`source.<topic>` > built-in default), first answer wins, each answer carries `DiagMeta`.
+Built-in sources: `props` (bionic properties FFI), `sysfs` (mountinfo, thermal zones,
+power_supply, statvfs, /sys/class/net + getifaddrs), `dumpsys` (last resort, 5 s timeout),
+`android` (the framework helper worker, op `diag.<topic>`). Root modules declaring
+`rhizome.module.sources` become `module:<pkg>` (worker op `source.<topic>`). Filtering, sorting
+and redaction for app peers happen in the layer after the source answered, so all sources are
+treated alike. The chain logic is pure and unit-tested with fake sources.
+
 ## 3. Daemon lifecycle — DECISION
 
 - **Persistent**, started from `service.sh` (KernelSU's late_start service stage, which doesn't block boot), fully backgrounded.
