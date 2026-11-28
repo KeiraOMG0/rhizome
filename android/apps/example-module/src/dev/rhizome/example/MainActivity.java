@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
         out.setText("Calling " + OP + "…");
         new Thread(() -> {
             String text;
-            try (DaemonClient c = DaemonClient.connect("Rhizome example module", "0.6.0",
+            try (DaemonClient c = DaemonClient.connect("Rhizome example module", "0.7.0",
                     Arrays.asList("device.read", "mod.dev.rhizome.example"), 30_000)) {
                 String r = c.call(OP, Request.newBuilder().setModuleCall(ModuleCall.getDefaultInstance()))
                         .getModuleResult().getPayload().toStringUtf8();

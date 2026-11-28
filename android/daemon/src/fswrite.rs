@@ -445,7 +445,10 @@ mod sys {
         String::from_utf8_lossy(n.to_bytes()).into_owned()
     }
 
-    fn ok_result(stat: Option<v1::FileStat>, removed: u64, notes: Vec<String>) -> v1::FsWriteResult {
+    fn ok_result(stat: Option<v1::FileStat>, removed: u64, mut notes: Vec<String>) -> v1::FsWriteResult {
+        // One note per kind (e.g. the FUSE ownership note once, not once per created directory).
+        let mut seen = std::collections::HashSet::new();
+        notes.retain(|n| seen.insert(n.clone()));
         v1::FsWriteResult { stat, removed, detail: notes.join("; ") }
     }
 
