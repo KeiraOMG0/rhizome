@@ -91,6 +91,9 @@ impl DeviceBackend for Fake {
             _ => Err(ApiError::new(ErrorCode::InvalidRequest, operation, "fake")),
         }
     }
+    fn capability_reason(&self, cap: &rhizome_core::Capability) -> String {
+        format!("fake: no {cap} here")
+    }
     fn device_info(&self) -> Result<v1::DeviceInfo, ApiError> {
         Ok(v1::DeviceInfo { model: "Pixel 8 Pro".into(), android_release: "16".into(), android_api: 36, ..Default::default() })
     }
@@ -240,4 +243,109 @@ fn ordinary_app_cannot_manage_grants_but_manager_can() {
     let mut c = Client::handshake(s, "SER", &["device.read", "grants.manage"]).unwrap();
     assert_eq!(c.hello().peer_class, "manager");
     assert!(c.grants("grants.list", v1::request::Body::GrantsList(v1::GrantsListRequest {}), &NullLog).is_ok());
+}
+
+fn find<'a>(l: &'a v1::CapabilityList, name: &str) -> &'a v1::CapabilityInfo {
+    l.capabilities.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("{name} not listed"))
+}
+
+#[test]
+fn describe_needs_no_requested_capability_and_lists_every_core_capability() {
+    let (s, h) = spawn_server(Fake::new(&["device.read", "packages.read", "packages.manage"]), PeerClass::Host);
+    let mut c = Client::handshake(s, "SER", &[]).unwrap();
+    let l = c.describe(&NullLog).unwrap();
+    let names: Vec<&str> = l.capabilities.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names.len(), 12);
+    assert_eq!(names[0], "device.read");
+    assert!(names.contains(&"grants.manage") && names.contains(&"kernel.interface"));
+
+    let d = find(&l, "device.read");
+    assert!(d.detected && d.granted && !d.dangerous);
+    assert_eq!(d.reason, "");
+    assert_eq!(d.tier, "standard");
+    assert_eq!(d.backend, "kernelsu");
+    assert_eq!(d.operations, vec!["device.info"]);
+
+    // Detected but dangerous: not granted by an empty request.
+    let m = find(&l, "packages.manage");
+    assert!(m.detected && !m.granted && m.dangerous);
+    assert!(m.operations.contains(&"apps.install".to_string()));
+
+    // Undetected: reason comes from the backend.
+    let f = find(&l, "files.read");
+    assert!(!f.detected && !f.granted);
+    assert_eq!(f.reason, "fake: no files.read here");
+    assert!(f.operations.is_empty());
+    assert_eq!(find(&l, "process.control").operations, vec!["apps.stop", "process.signal"]);
+
+    drop(c);
+    let (_, log) = h.join().unwrap();
+    let rec: serde_json::Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+    assert_eq!(rec["operation"], "capabilities.describe");
+    assert_eq!(rec["result"], "ok");
+}
+
+#[test]
+fn describe_reports_what_this_session_was_granted() {
+    let (s, _h) = spawn_server(Fake::new(&["device.read", "packages.read", "packages.manage"]), PeerClass::Host);
+    let mut c = Client::handshake(s, "SER", &["packages.manage"]).unwrap();
+    let l = c.describe(&NullLog).unwrap();
+    assert!(find(&l, "packages.manage").granted);
+    assert!(!find(&l, "device.read").granted); // explicit request: only what was named
+    assert!(find(&l, "device.read").detected);
+
+    // An app granted only device.read may still describe.
+    let mut f = Fake::new(&["device.read", "process.read"]);
+    f.grants = ["device.read"].iter().map(|c| c.parse().unwrap()).collect();
+    let (s, _h) = spawn_server(f, PeerClass::App { uid: 10123 });
+    let mut c = Client::handshake(s, "SER", &["device.read"]).unwrap();
+    let l = c.describe(&NullLog).unwrap();
+    assert!(find(&l, "device.read").granted);
+    let p = find(&l, "process.read");
+    assert!(p.detected && !p.granted);
+}
+
+#[test]
+fn body_mismatch_and_missing_request_id_keep_their_errors() {
+    let (s, _h) = spawn_server(Fake::new(&["device.read"]), PeerClass::Host);
+    let mut c = Client::handshake(s, "SER", &[]).unwrap();
+    let e = c.call("device.info", Some(v1::request::Body::ProcessList(v1::ProcessListRequest {})), &NullLog).unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidRequest);
+    assert_eq!(e.reason, "request body does not match the operation");
+    assert_eq!(e.operation, "device.info");
+    let e = c.call("capabilities.describe", Some(v1::request::Body::DeviceInfo(v1::DeviceInfoRequest {})), &NullLog).unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidRequest);
+    // No body is still accepted for device.info and describe.
+    assert!(matches!(c.call("device.info", None, &NullLog).unwrap(), v1::response::Result::DeviceInfo(_)));
+    assert!(matches!(c.call("capabilities.describe", None, &NullLog).unwrap(), v1::response::Result::CapabilityList(_)));
+
+    // Capability checks come before body checks (as before the registry).
+    let e = c.call("process.list", Some(v1::request::Body::DeviceInfo(v1::DeviceInfoRequest {})), &NullLog).unwrap_err();
+    assert_eq!(e.code, ErrorCode::CapabilityUnavailable);
+    assert_eq!(e.required_capability, "process.read");
+    assert_eq!(e.reason, "capability not available on this device");
+
+    let (mut s, _h) = spawn_server(Fake::new(&["device.read"]), PeerClass::Host);
+    let hello = v1::Hello { protocol_version: 1, ..Default::default() };
+    write_frame(&mut s, &Frame { kind: Some(frame::Kind::Hello(hello)) }).unwrap();
+    assert!(matches!(read_frame(&mut s).unwrap().kind, Some(frame::Kind::HelloResponse(_))));
+    let req = v1::Request { operation: "device.info".into(), ..Default::default() };
+    write_frame(&mut s, &Frame { kind: Some(frame::Kind::Request(req)) }).unwrap();
+    match read_frame(&mut s).unwrap().kind {
+        Some(frame::Kind::Response(v1::Response { result: Some(v1::response::Result::Error(e)), .. })) => {
+            assert_eq!(e.code(), v1::ErrorCode::InvalidRequest);
+            assert_eq!(e.reason, "request_id is required");
+        }
+        other => panic!("expected error response, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_operation_reason_is_unchanged() {
+    let (s, _h) = spawn_server(Fake::new(&["device.read"]), PeerClass::Host);
+    let mut c = Client::handshake(s, "SER", &[]).unwrap();
+    let e = c.call("shell.exec", None, &NullLog).unwrap_err();
+    assert_eq!(e.code, ErrorCode::UnsupportedOperation);
+    assert_eq!(e.reason, "this daemon does not implement the operation");
+    assert_eq!(e.operation, "shell.exec");
 }

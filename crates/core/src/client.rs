@@ -92,6 +92,15 @@ impl<S: Read + Write> Client<S> {
         }
     }
 
+    /// `capabilities.describe`: every capability with detection status, reason, backend, tier
+    /// and whether this session holds it. Needs no capability.
+    pub fn describe(&mut self, log: &dyn OperationLog) -> Result<v1::CapabilityList, ApiError> {
+        match self.call("capabilities.describe", Some(request::Body::CapabilitiesDescribe(v1::CapabilitiesDescribeRequest {})), log)? {
+            response::Result::CapabilityList(l) => Ok(l),
+            _ => Err(ApiError::new(ErrorCode::Transport, "capabilities.describe", "daemon answered with the wrong result type")),
+        }
+    }
+
     /// Any grants.* operation; all of them answer with the full grant list.
     pub fn grants(&mut self, operation: &str, body: request::Body, log: &dyn OperationLog) -> Result<v1::GrantList, ApiError> {
         match self.call(operation, Some(body), log)? {

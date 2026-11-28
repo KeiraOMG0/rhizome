@@ -14,6 +14,7 @@ use crate::capability::{negotiate, Capability, CapabilitySet};
 use crate::error::{ApiError, ErrorCode};
 use crate::oplog::{OperationLog, OperationRecord};
 use crate::peer::{allowed_capabilities, PeerClass};
+use crate::registry::{self, Route};
 use crate::{DAEMON_NAME, VERSION};
 
 /// Facts reported in the handshake. Gathered once per daemon start.
@@ -65,20 +66,20 @@ pub trait DeviceBackend {
     fn grants(&self, operation: &str, _body: Option<&request::Body>) -> Result<v1::GrantList, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, operation, "this daemon has no grant store"))
     }
+    /// Why `cap` is not detected (for `capabilities.describe`). Only asked for undetected ones.
+    fn capability_reason(&self, _cap: &Capability) -> String {
+        "not implemented by this daemon".into()
+    }
+    /// What serves `cap`, e.g. "procfs". Defaults to [`DeviceBackend::backend_name`].
+    fn capability_backend(&self, _cap: &Capability) -> String {
+        self.backend_name().into()
+    }
 }
 
-/// Operation name -> capability it requires. Unknown operations are rejected.
+/// Operation name -> capability it requires (a registry lookup). `None` for operations that
+/// need no capability and for unknown operations; use [`registry::lookup`] to tell them apart.
 pub fn required_capability(operation: &str) -> Option<Capability> {
-    match operation {
-        "device.info" => Some(Capability::DeviceRead),
-        "grants.list" | "grants.set" | "grants.revoke" | "grants.decide" => Some(Capability::GrantsManage),
-        "apps.list" | "apps.info" | "apps.storage" => Some(Capability::PackagesRead),
-        "apps.install" | "apps.uninstall" | "apps.enable" | "apps.disable" | "apps.permission" => Some(Capability::PackagesManage),
-        "apps.stop" => Some(Capability::ProcessControl),
-        "process.list" | "process.info" => Some(Capability::ProcessRead),
-        "process.signal" => Some(Capability::ProcessControl),
-        _ => None,
-    }
+    registry::lookup(operation).and_then(|o| o.capability.clone())
 }
 
 fn send_err<S: Write>(s: &mut S, e: ApiError) -> Result<(), FrameError> {
@@ -201,43 +202,57 @@ fn handle<B: DeviceBackend + ?Sized>(req: &v1::Request, granted: &CapabilitySet,
     if req.request_id.is_empty() {
         return response::Result::Error(ApiError::new(ErrorCode::InvalidRequest, op, "request_id is required").into());
     }
-    let Some(cap) = required_capability(op) else {
+    let Some(spec) = registry::lookup(op) else {
         return response::Result::Error(ApiError::new(ErrorCode::UnsupportedOperation, op, "this daemon does not implement the operation").into());
     };
-    if !backend.detected().contains(&cap) {
-        return response::Result::Error(
-            ApiError::new(ErrorCode::CapabilityUnavailable, op, "capability not available on this device")
-                .capability(cap.as_str())
-                .backend(backend.backend_name())
-                .into(),
-        );
+    if let Some(cap) = &spec.capability {
+        if !backend.detected().contains(cap) {
+            return response::Result::Error(
+                ApiError::new(ErrorCode::CapabilityUnavailable, op, "capability not available on this device")
+                    .capability(cap.as_str())
+                    .backend(backend.backend_name())
+                    .into(),
+            );
+        }
+        if !granted.contains(cap) {
+            return response::Result::Error(
+                ApiError::new(ErrorCode::PermissionDenied, op, "capability was not granted to this session")
+                    .capability(cap.as_str())
+                    .backend(backend.backend_name())
+                    .into(),
+            );
+        }
     }
-    if !granted.contains(&cap) {
-        return response::Result::Error(
-            ApiError::new(ErrorCode::PermissionDenied, op, "capability was not granted to this session")
-                .capability(cap.as_str())
-                .backend(backend.backend_name())
-                .into(),
-        );
+    if !spec.accepts(req.body.as_ref()) {
+        return response::Result::Error(ApiError::new(ErrorCode::InvalidRequest, op, "request body does not match the operation").into());
     }
-    let r = match (op, &req.body) {
-        ("device.info", Some(request::Body::DeviceInfo(_))) | ("device.info", None) => backend.device_info().map(response::Result::DeviceInfo),
-        ("grants.list", Some(request::Body::GrantsList(_)) | None)
-        | ("grants.set", Some(request::Body::GrantSet(_)))
-        | ("grants.revoke", Some(request::Body::GrantRevoke(_)))
-        | ("grants.decide", Some(request::Body::GrantDecide(_))) => backend.grants(op, req.body.as_ref()).map(response::Result::GrantList),
-        ("apps.list", Some(request::Body::AppsList(_)))
-        | ("apps.info", Some(request::Body::AppInfo(_)))
-        | ("apps.install", Some(request::Body::AppInstall(_)))
-        | ("apps.uninstall", Some(request::Body::AppUninstall(_)))
-        | ("apps.enable" | "apps.disable", Some(request::Body::AppSetEnabled(_)))
-        | ("apps.permission", Some(request::Body::AppPermissionSet(_)))
-        | ("apps.storage", Some(request::Body::AppStorage(_)))
-        | ("apps.stop", Some(request::Body::AppStop(_))) => backend.packages(req),
-        ("process.list", Some(request::Body::ProcessList(_)) | None)
-        | ("process.info", Some(request::Body::ProcessInfo(_)))
-        | ("process.signal", Some(request::Body::ProcessSignal(_))) => backend.processes(req),
-        _ => Err(ApiError::new(ErrorCode::InvalidRequest, op, "request body does not match the operation")),
+    let r = match spec.route {
+        Route::DeviceInfo => backend.device_info().map(response::Result::DeviceInfo),
+        Route::Grants => backend.grants(op, req.body.as_ref()).map(response::Result::GrantList),
+        Route::Packages => backend.packages(req),
+        Route::Processes => backend.processes(req),
+        Route::Describe => Ok(response::Result::CapabilityList(describe(backend, granted))),
     };
     r.unwrap_or_else(|e| response::Result::Error(e.into()))
+}
+
+/// `capabilities.describe`: every core capability, detected or not, with the reason and backend.
+pub fn describe<B: DeviceBackend + ?Sized>(backend: &B, granted: &CapabilitySet) -> v1::CapabilityList {
+    let detected = backend.detected();
+    let capabilities = Capability::core()
+        .map(|cap| {
+            let is_detected = detected.contains(cap);
+            v1::CapabilityInfo {
+                name: cap.as_str().into(),
+                detected: is_detected,
+                reason: if is_detected { String::new() } else { backend.capability_reason(cap) },
+                backend: backend.capability_backend(cap),
+                tier: cap.tier().as_str().into(),
+                dangerous: cap.is_dangerous(),
+                granted: granted.contains(cap),
+                operations: registry::operations_for(cap).into_iter().map(String::from).collect(),
+            }
+        })
+        .collect();
+    v1::CapabilityList { capabilities }
 }

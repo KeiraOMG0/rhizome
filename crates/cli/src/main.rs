@@ -3,6 +3,7 @@
 #![allow(clippy::result_large_err)] // see crates/core/src/lib.rs
 
 mod apps;
+mod caps;
 mod logs;
 mod process;
 mod output;
@@ -57,6 +58,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ProcessCmd,
     },
+    /// Every capability: detected or not (and why), tier, backend, granted to this session.
+    Capabilities,
     /// List app grants and apps waiting for approval.
     Grants,
     /// Grant an installed app access to the daemon (also answers its pending request).
@@ -261,6 +264,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         }
         Cmd::Apps { cmd } => apps::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Process { cmd } => process::run(cli, &adb, cmd, timeout, log.as_ref()),
+        Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
             let devices = adb.devices()?;

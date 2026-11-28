@@ -51,6 +51,21 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `process.list` | `process.read` | `ProcessListRequest` → `ProcessList` |
 | `process.info` | `process.read` | `ProcessInfoRequest{pid}` → `ProcessDetail` |
 | `process.signal` | `process.control` | `ProcessSignalRequest{pid, signal}` → `ProcessSignalResult` |
+| `capabilities.describe` | *(none)* | `CapabilitiesDescribeRequest` → `CapabilityList` |
+
+**Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
+(`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
+variants, and the backend route. The daemon checks, in order: `request_id` present
+(`INVALID_REQUEST`), operation registered (`UNSUPPORTED_OPERATION`), capability detected
+(`CAPABILITY_UNAVAILABLE`), capability granted (`PERMISSION_DENIED`), body accepted
+(`INVALID_REQUEST "request body does not match the operation"`). `device.info`, `grants.list`,
+`process.list` and `capabilities.describe` also accept a request with no body.
+
+`capabilities.describe` needs no capability: any session that passed the handshake may call it.
+It returns one `CapabilityInfo{name, detected, reason, backend, tier, dangerous, granted,
+operations}` per core capability, detected or not. `reason` says why an undetected capability is
+unavailable (empty when detected); `granted` is about *this* session; `operations` lists the
+registry operations that need it. CLI: `rhizome capabilities [--json]`.
 
 `process.*` is served by the daemon itself from /proc. `tree` and `monitor` are host-side views
 built on `process.list` (`monitor` samples it and computes CPU% from the `cpu_ms` deltas).

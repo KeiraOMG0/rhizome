@@ -1,0 +1,59 @@
+//! Explanations for `capabilities.describe`: which backend serves each capability and why an
+//! undetected one is unavailable. Mirrors the detection in `detect.rs` and `main.rs`
+//! (device.read from properties; grants.manage when root; packages.* when root and the
+//! framework helper exists; process.* when root and /proc/1/stat is readable).
+
+use rhizome_core::capability::Capability;
+
+/// What serves `cap` on this daemon. `provider` is the root provider's name, e.g. "kernelsu".
+pub fn backend(cap: &Capability, provider: &str) -> String {
+    match cap {
+        Capability::ProcessRead | Capability::ProcessControl => "procfs".into(),
+        Capability::PackagesRead | Capability::PackagesManage => "packagemanager".into(),
+        _ => provider.into(),
+    }
+}
+
+/// Why `cap` is not detected. `root`: the daemon runs as euid 0.
+pub fn reason(cap: &Capability, root: bool) -> String {
+    let s = match cap {
+        Capability::DeviceRead => "model/API properties unreadable",
+        Capability::GrantsManage => "requires root",
+        Capability::PackagesRead | Capability::PackagesManage if !root => "requires root",
+        Capability::PackagesRead | Capability::PackagesManage => "framework helper (bin/helper.jar) not found next to the daemon",
+        Capability::ProcessRead | Capability::ProcessControl if !root => "requires root",
+        Capability::ProcessRead | Capability::ProcessControl => "/proc/1/stat not readable",
+        Capability::FilesRead | Capability::FilesWrite => "not implemented yet (planned: M4)",
+        Capability::Network => "not implemented yet (planned: M5)",
+        Capability::Performance => "not implemented yet (planned: M6)",
+        Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
+        Capability::Provider(_) => "not implemented by this daemon",
+    };
+    s.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backends() {
+        assert_eq!(backend(&Capability::ProcessControl, "kernelsu"), "procfs");
+        assert_eq!(backend(&Capability::PackagesRead, "kernelsu"), "packagemanager");
+        assert_eq!(backend(&Capability::GrantsManage, "kernelsu"), "kernelsu");
+        assert_eq!(backend(&Capability::DeviceRead, "magisk"), "magisk");
+    }
+
+    #[test]
+    fn reasons_follow_detection() {
+        assert_eq!(reason(&Capability::PackagesManage, true), "framework helper (bin/helper.jar) not found next to the daemon");
+        assert_eq!(reason(&Capability::PackagesManage, false), "requires root");
+        assert_eq!(reason(&Capability::ProcessRead, true), "/proc/1/stat not readable");
+        assert_eq!(reason(&Capability::FilesRead, true), "not implemented yet (planned: M4)");
+        assert_eq!(reason(&Capability::Network, true), "not implemented yet (planned: M5)");
+        assert_eq!(reason(&Capability::Performance, true), "not implemented yet (planned: M6)");
+        for c in Capability::core() {
+            assert!(!reason(c, true).is_empty());
+        }
+    }
+}

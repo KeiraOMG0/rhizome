@@ -22,6 +22,14 @@ Nothing is inferred from Android version or root provider.
 Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `shizuku.*`
 (lowercase dotted identifiers, e.g. `kernelsu.modules`). None exist yet.
 
+**Why is a capability missing?** `rhizome capabilities` (operation `capabilities.describe`, A1)
+lists every capability above with: detected or not, the reason when not (e.g. `framework helper
+(bin/helper.jar) not found next to the daemon`, `/proc/1/stat not readable`, `requires root`,
+`not implemented yet (planned: M4)`), the backend (`procfs`, `packagemanager`, or the root
+provider), tier (all `standard` today; `advanced` is reserved for the advanced tier), whether it
+is dangerous, whether this session holds it, and which operations need it. It needs no
+capability itself.
+
 Dangerous capabilities are never granted implicitly: the client must name them in `Hello`,
 the peer class must allow them, and the operation also needs its explicit CLI flag.
 
