@@ -225,8 +225,8 @@ pub fn render(r: &R) -> String {
             kv(&mut o, "SELinux", selinux(s.selinux));
             kv(&mut o, "Verified boot", &s.verified_boot_state);
             kv(&mut o, "Bootloader", &s.bootloader_locked);
-            kv(&mut o, "Encryption", &format!("{} {}", s.encryption_state, s.encryption_type).trim().to_string());
-            kv(&mut o, "Build", &format!("{} {}", s.build_type, s.build_tags).trim().to_string());
+            kv(&mut o, "Encryption", format!("{} {}", s.encryption_state, s.encryption_type).trim());
+            kv(&mut o, "Build", format!("{} {}", s.build_type, s.build_tags).trim());
             kv(&mut o, "ro.debuggable / secure", &format!("{} / {}", s.debuggable, s.secure));
             kv(&mut o, "ADB enabled", &s.adb_enabled.to_string());
             kv(&mut o, "Security patch", &s.security_patch);
@@ -297,7 +297,7 @@ pub fn render(r: &R) -> String {
                 .iter()
                 .map(|v| {
                     let used = v.total_bytes.saturating_sub(v.free_bytes);
-                    let pct = if v.total_bytes > 0 { used * 100 / v.total_bytes } else { 0 };
+                    let pct = (used * 100).checked_div(v.total_bytes).unwrap_or(0);
                     let mut flags = Vec::new();
                     if v.primary {
                         flags.push("primary");

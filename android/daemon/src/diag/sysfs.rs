@@ -265,9 +265,9 @@ impl SysfsSource {
                 if battery.is_none() || n == "battery" {
                     for f in ["capacity", "status", "health", "temp", "voltage_now", "current_now", "charge_counter", "cycle_count", "technology", "charge_full", "charge_full_design", "present"] {
                         let k = f.to_ascii_uppercase();
-                        if !u.contains_key(&k) {
+                        if let std::collections::btree_map::Entry::Vacant(e) = u.entry(k) {
                             if let Some(v) = read(&d.join(f)) {
-                                u.insert(k, v.trim().to_string());
+                                e.insert(v.trim().to_string());
                             }
                         }
                     }

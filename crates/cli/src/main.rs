@@ -4,6 +4,7 @@
 
 mod apps;
 mod caps;
+mod device;
 mod files;
 mod logs;
 mod modules;
@@ -348,10 +349,82 @@ fn parse_mode(s: &str) -> Result<u32, String> {
     Ok(m)
 }
 
+/// `--source` for the diagnostics topics.
+#[derive(clap::Args, Clone, Debug, Default)]
+struct SourceArg {
+    /// Ask this source only (e.g. android, sysfs, props, dumpsys, module:<pkg>) instead of the chain.
+    #[arg(long)]
+    source: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum DeviceCmd {
     /// Report device, root and daemon facts.
     Info,
+    /// Security state: SELinux, verified boot, bootloader, encryption, patches, adb.
+    Security {
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// System properties (optionally only names starting with PREFIX).
+    Props {
+        prefix: Option<String>,
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// Mount table of the daemon's mount namespace.
+    Mounts {
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// Binder services (optionally only those whose name or interface contains FILTER).
+    Services {
+        filter: Option<String>,
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// Battery: level, status, health, temperature, voltage, current (+ = charging).
+    Battery {
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// Thermal status, headroom and zone temperatures.
+    Thermal {
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// Displays: resolution, density, refresh rates, state.
+    Display {
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// Storage volumes: size and free space.
+    Storage {
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// Network: active transport, interfaces, addresses (needs the network capability).
+    Network {
+        #[command(flatten)]
+        src: SourceArg,
+    },
+    /// Diagnostics source chains per topic (list / set / reset).
+    Sources {
+        #[command(subcommand)]
+        cmd: Option<SourcesCmd>,
+    },
+}
+
+#[derive(Subcommand)]
+enum SourcesCmd {
+    /// Set the runtime chain of a topic, e.g. `battery sysfs,android` (needs grants.manage).
+    Set {
+        topic: String,
+        #[arg(value_delimiter = ',', required = true)]
+        chain: Vec<String>,
+    },
+    /// Remove the runtime chain of a topic (back to config/default).
+    Reset { topic: String },
 }
 
 fn main() -> ExitCode {
@@ -404,6 +477,29 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
             let view = DeviceInfoView::new(&dev.serial, client.hello(), &info);
             output::print_device_info(&view, cli.json);
             Ok(())
+        }
+        Cmd::Device { cmd: DeviceCmd::Sources { cmd } } => {
+            let set = match cmd {
+                None => None,
+                Some(SourcesCmd::Set { topic, chain }) => Some((topic.as_str(), chain.clone())),
+                Some(SourcesCmd::Reset { topic }) => Some((topic.as_str(), vec![])),
+            };
+            device::sources(cli, &adb, set, timeout, log.as_ref())
+        }
+        Cmd::Device { cmd } => {
+            let (topic, src, filter) = match cmd {
+                DeviceCmd::Security { src } => ("security", src, None),
+                DeviceCmd::Props { prefix, src } => ("properties", src, prefix.as_deref()),
+                DeviceCmd::Mounts { src } => ("mounts", src, None),
+                DeviceCmd::Services { filter, src } => ("services", src, filter.as_deref()),
+                DeviceCmd::Battery { src } => ("battery", src, None),
+                DeviceCmd::Thermal { src } => ("thermal", src, None),
+                DeviceCmd::Display { src } => ("display", src, None),
+                DeviceCmd::Storage { src } => ("storage", src, None),
+                DeviceCmd::Network { src } => ("network", src, None),
+                DeviceCmd::Info | DeviceCmd::Sources { .. } => unreachable!("handled above"),
+            };
+            device::query(cli, &adb, topic, src.source.as_deref(), filter, timeout, log.as_ref())
         }
         Cmd::Apps { cmd } => apps::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Process { cmd } => process::run(cli, &adb, cmd, timeout, log.as_ref()),
@@ -466,6 +562,26 @@ mod tests {
         assert_eq!(parse_mode("1777"), Ok(0o1777));
         for bad in ["4755", "2755", "6755", "0888", "", "12345", "rw", "-1", "0x1ff"] {
             assert!(parse_mode(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn device_commands_parse() {
+        use super::{Cli, Cmd, DeviceCmd, SourcesCmd};
+        use clap::Parser;
+        let c = Cli::try_parse_from(["rhizome", "device", "battery", "--source", "sysfs", "--json"]).unwrap();
+        assert!(c.json && matches!(&c.cmd, Cmd::Device { cmd: DeviceCmd::Battery { src } } if src.source.as_deref() == Some("sysfs")));
+        let c = Cli::try_parse_from(["rhizome", "device", "props", "ro.build"]).unwrap();
+        assert!(matches!(&c.cmd, Cmd::Device { cmd: DeviceCmd::Props { prefix: Some(p), .. } } if p == "ro.build"));
+        let c = Cli::try_parse_from(["rhizome", "device", "services", "surface"]).unwrap();
+        assert!(matches!(&c.cmd, Cmd::Device { cmd: DeviceCmd::Services { filter: Some(_), .. } }));
+        let c = Cli::try_parse_from(["rhizome", "device", "sources", "set", "battery", "sysfs,android"]).unwrap();
+        assert!(matches!(&c.cmd, Cmd::Device { cmd: DeviceCmd::Sources { cmd: Some(SourcesCmd::Set { chain, .. }) } } if chain.len() == 2));
+        assert!(Cli::try_parse_from(["rhizome", "device", "sources", "set", "battery"]).is_err());
+        assert!(matches!(Cli::try_parse_from(["rhizome", "device", "sources", "reset", "battery"]).unwrap().cmd, Cmd::Device { cmd: DeviceCmd::Sources { cmd: Some(SourcesCmd::Reset { .. }) } }));
+        assert!(matches!(Cli::try_parse_from(["rhizome", "device", "sources"]).unwrap().cmd, Cmd::Device { cmd: DeviceCmd::Sources { cmd: None } }));
+        for t in ["security", "mounts", "thermal", "display", "storage", "network", "info"] {
+            assert!(Cli::try_parse_from(["rhizome", "device", t]).is_ok(), "{t}");
         }
     }
 
