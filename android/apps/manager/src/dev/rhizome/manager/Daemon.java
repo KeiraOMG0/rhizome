@@ -11,7 +11,9 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -19,6 +21,7 @@ import java.util.function.Consumer;
 import dev.rhizome.client.DaemonClient;
 import dev.rhizome.proto.Protocol.CapabilitiesDescribeRequest;
 import dev.rhizome.proto.Protocol.CapabilityList;
+import dev.rhizome.proto.Protocol.DiagRequest;
 import dev.rhizome.proto.Protocol.GrantDecideRequest;
 import dev.rhizome.proto.Protocol.GrantList;
 import dev.rhizome.proto.Protocol.GrantRevokeRequest;
@@ -41,7 +44,7 @@ final class Daemon {
      * What the manager asks for. The daemon gives the manager its non-dangerous detected
      * capabilities plus grants.manage; names an older daemon does not know are ignored.
      */
-    private static final List<String> CAPS = Arrays.asList("device.read", "grants.manage", "process.read", "logs.read");
+    private static final List<String> CAPS = Arrays.asList("device.read", "grants.manage", "process.read", "logs.read", "network");
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -149,6 +152,58 @@ final class Daemon {
     static ProcessList processes(DaemonClient c) throws Exception {
         return expect(c.call("process.list", Request.newBuilder().setProcessList(ProcessListRequest.getDefaultInstance())),
                 Response.ResultCase.PROCESS_LIST, "process.list").getProcessList();
+    }
+
+    // ---- diagnostics (M5): answered by the daemon's source layer, never by the helper directly
+
+    /** Topics shown by the Device tab, in order, with the result each must carry. */
+    static final String[] DIAG_TOPICS = {"security", "battery", "thermal", "display", "storage", "network", "sources"};
+
+    private static Response.ResultCase diagResult(String topic) {
+        switch (topic) {
+            case "security": return Response.ResultCase.DIAG_SECURITY;
+            case "properties": return Response.ResultCase.DIAG_PROPERTIES;
+            case "mounts": return Response.ResultCase.DIAG_MOUNTS;
+            case "services": return Response.ResultCase.DIAG_SERVICES;
+            case "battery": return Response.ResultCase.DIAG_BATTERY;
+            case "thermal": return Response.ResultCase.DIAG_THERMAL;
+            case "display": return Response.ResultCase.DIAG_DISPLAY;
+            case "storage": return Response.ResultCase.DIAG_STORAGE;
+            case "network": return Response.ResultCase.DIAG_NETWORK;
+            case "sources": return Response.ResultCase.DIAG_SOURCES;
+            default: throw new IllegalArgumentException(topic);
+        }
+    }
+
+    /** {@code diag.<topic>} through the daemon's default source chain. */
+    static Response diag(DaemonClient c, String topic) throws Exception {
+        String op = "diag." + topic;
+        return expect(c.call(op, Request.newBuilder().setDiag(DiagRequest.getDefaultInstance())), diagResult(topic), op);
+    }
+
+    /** Every Device-tab topic in one session; each topic's failure is kept on its own. */
+    static final class Diagnostics {
+        final Map<String, Response> results = new LinkedHashMap<>();
+        final Map<String, Exception> errors = new LinkedHashMap<>();
+
+        /** True when the daemon answered none of the topics because it does not know them. */
+        boolean tooOld() {
+            if (!results.isEmpty() || errors.isEmpty()) return false;
+            for (Exception e : errors.values()) if (!unsupported(e)) return false;
+            return true;
+        }
+    }
+
+    static Diagnostics diagnostics(DaemonClient c) throws Exception {
+        Diagnostics d = new Diagnostics();
+        for (String t : DIAG_TOPICS) {
+            try {
+                d.results.put(t, diag(c, t));
+            } catch (DaemonClient.DaemonException e) {
+                d.errors.put(t, e); // the session stays usable after an error response
+            }
+        }
+        return d;
     }
 
     // ---- logs
