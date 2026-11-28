@@ -7,7 +7,7 @@ This page records each of those facts, where it comes from, and whether it has b
 
 | | KernelSU (and KernelSU Next) | Magisk | APatch |
 |---|---|---|---|
-| Status | **Verified** on the owner's Pixel 8 Pro, KernelSU Next 3.4.2, Android 16 | **Untested** (from source). Reports welcome | **Untested** (from source). Reports welcome |
+| Status | **Verified** on the owner's Pixel 8 Pro, KernelSU Next 3.4.2, Android 16 | **Verified on the emulator** (2026-11-28: Magisk 31.1, Android 16 x86_64 AVD, SELinux enforcing; see below). Untested on real phones: reports welcome | **Untested** (from source). Reports welcome |
 | Daemon domain (started from `service.sh`) | `u:r:ksu:s0` | `u:r:magisk:s0` | `u:r:magisk:s0` (APatch reuses Magisk's domain name) |
 | Socket + dir label | `u:object_r:ksu_file:s0` | `u:object_r:magisk_file:s0` | `u:object_r:magisk_file:s0` |
 | Module `sepolicy.rule` | not shipped (deleted by `customize.sh`) | needed: adds `adbd -> magisk connectto` | needed: adds all client rules |
@@ -70,7 +70,7 @@ KernelSU's injected policy (`kernel/selinux/rules.c`, same in KernelSU Next) has
 `allow domain ksu_file * *` and `allow domain ksu unix_stream_socket { connectto ... }`. Measured on
 the reference phone; see ARCHITECTURE §1.1. Unchanged by M7.
 
-### Magisk: `magisk_file` + one rule (from source, untested)
+### Magisk: `magisk_file` + one rule (from source; verified on the emulator)
 Source: [Magisk v31.1 `native/src/sepolicy/rules.rs`](https://github.com/topjohnwu/Magisk/blob/v31.1/native/src/sepolicy/rules.rs),
 constants in [`native/src/include/consts.rs`](https://github.com/topjohnwu/Magisk/blob/v31.1/native/src/include/consts.rs).
 - `allow domain magisk_file { file dir fifo_file chr_file lnk_file sock_file } *`: every domain may
@@ -179,3 +179,23 @@ with SELinux enforcing:
    still work thanks to the live apply in `service.sh`.
 
 For an emulator test of the Magisk path see [TESTING_MAGISK_EMULATOR.md](TESTING_MAGISK_EMULATOR.md).
+
+## Emulator verification: Magisk (2026-11-28)
+
+Done by following [TESTING_MAGISK_EMULATOR.md](TESTING_MAGISK_EMULATOR.md) with method A (official
+`build.py patch --avd`, Magisk v31.1). Magisk's "additional setup" was done by copying the APK's
+binaries and `assets/*.sh` into `/data/adb/magisk`, as Magisk's own `avd_setup.sh` does. Then the
+module (x86_64 test build) was installed with `magisk --install-module`.
+
+- Install: `customize.sh` reported `Root provider: Magisk` and the untested note, and Magisk
+  printed "Installing custom sepolicy rules".
+- Boot: `service.sh` started the daemon after boot_completed and logged "sepolicy.rule applied to
+  the live policy". The daemon logged `provider=Magisk variant="Magisk 31.1 (31100)"
+  confidence=High`.
+- Labels: `/dev/rhizome` and `daemon.sock` were `u:object_r:magisk_file:s0`, with SELinux enforcing.
+- Host path through stock adbd (`u:r:adbd:s0`, uid 2000, peer class `host`): `device info`,
+  `capabilities`, `device sources` and `fs ls` all worked. This is the case only the module's
+  `allow adbd magisk unix_stream_socket connectto` rule makes possible.
+- App path: the manager (`untrusted_app`) connected, and was recognised as the manager by its
+  pinned certificate.
+- `logcat` showed no `avc: denied` lines for magisk or rhizome.
