@@ -21,7 +21,8 @@ import dev.rhizome.proto.Protocol.Response;
  * {@code CLASSPATH=<module>/bin/helper.jar app_process /system/bin dev.rhizome.helper.Main}
  * and spoken to over stdin/stdout with the daemon's own framing (u32 big-endian length +
  * protobuf Frame). The daemon has already checked capabilities; this process only performs
- * apps.* operations (and the daemon's internal modules.scan) with the typed framework APIs.
+ * apps.* operations, the "android" source of diag.* (see Diag) and the daemon's internal
+ * modules.scan, with the typed framework APIs.
  * stdout carries frames only: anything else printed goes to stderr (the daemon writes that to
  * logs/helper.log).
  */
@@ -36,10 +37,12 @@ public final class Main {
 
         Packages packages;
         Modules modules;
+        Diag diag;
         try {
             android.content.Context ctx = Env.systemContext();
             packages = new Packages(ctx);
             modules = new Modules(ctx);
+            diag = new Diag(ctx);
         } catch (Throwable t) {
             System.err.println("helper: cannot get a system context: " + t);
             t.printStackTrace();
@@ -64,7 +67,7 @@ public final class Main {
             if (f.getKindCase() != Frame.KindCase.REQUEST) {
                 resp = Response.newBuilder().setError(error(ErrorCode.INVALID_REQUEST, "helper", "expected a Request frame")).build();
             } else {
-                resp = handle(packages, modules, f.getRequest());
+                resp = handle(packages, modules, diag, f.getRequest());
             }
             try {
                 write(out, Frame.newBuilder().setResponse(resp).build());
@@ -75,7 +78,7 @@ public final class Main {
         }
     }
 
-    static Response handle(Packages p, Modules m, Request r) {
+    static Response handle(Packages p, Modules m, Diag d, Request r) {
         Response.Builder b = Response.newBuilder().setRequestId(r.getRequestId());
         String op = r.getOperation();
         try {
@@ -99,6 +102,19 @@ public final class Main {
                     return b.setAppOp(p.forceStop(r.getAppStop().getPackage())).build();
                 case "modules.scan": // internal: only the daemon itself sends it (never routed for clients)
                     return b.setModuleCandidates(m.scan()).build();
+                // the "android" diagnostics source (the daemon routes diag.<topic> here and fills meta)
+                case "diag.services":
+                    return b.setDiagServices(d.services(r.getDiag())).build();
+                case "diag.battery":
+                    return b.setDiagBattery(d.battery()).build();
+                case "diag.thermal":
+                    return b.setDiagThermal(d.thermal()).build();
+                case "diag.display":
+                    return b.setDiagDisplay(d.display()).build();
+                case "diag.storage":
+                    return b.setDiagStorage(d.storage()).build();
+                case "diag.network":
+                    return b.setDiagNetwork(d.network()).build();
                 default:
                     return b.setError(error(ErrorCode.UNSUPPORTED_OPERATION, op, "the helper does not implement this operation")).build();
             }
@@ -114,7 +130,8 @@ public final class Main {
     }
 
     static Error error(ErrorCode code, String op, String reason) {
-        return Error.newBuilder().setCode(code).setOperation(op).setReason(reason == null ? "" : reason).setBackend("packagemanager").build();
+        String backend = op != null && op.startsWith("diag.") ? "android" : "packagemanager";
+        return Error.newBuilder().setCode(code).setOperation(op).setReason(reason == null ? "" : reason).setBackend(backend).build();
     }
 
     private static Frame read(DataInputStream in) throws IOException {
