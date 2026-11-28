@@ -123,7 +123,10 @@ message Request {
     ModulesListRequest modules_list = 60;    // op "modules.list"   (grants.manage)
     ModuleSetEnabledRequest module_set_enabled = 61; // ops "modules.enable" / "modules.disable" (grants.manage)
     ModuleCall module_call = 62;             // ops "mod.<package>.<op>" served by a root module's worker
-    // 70-79 reserved for files (M4)
+    FsStatRequest fs_stat = 70;              // op "fs.stat"        (files.read)
+    FsListRequest fs_list = 71;              // op "fs.list"        (files.read)
+    FsPullRequest fs_pull = 72;              // op "fs.pull"        (files.read; download stream)
+    // 73-79 reserved for files (M4)
   }
 }
 
@@ -144,7 +147,10 @@ message Response {
     LogsReadInfo logs_read = 50;  // metadata sent before the log's StreamChunks
     ModuleList module_list = 60;  // answer to modules.list / modules.enable / modules.disable
     ModuleResult module_result = 62;
-    // 70-79 reserved for files (M4)
+    FileStat file_stat = 70;      // answer to fs.stat
+    FileList file_list = 71;      // answer to fs.list
+    FilePullInfo file_pull = 72;  // metadata sent before the file's StreamChunks
+    // 73-79 reserved for files (M4)
   }
 }
 
@@ -464,4 +470,69 @@ message ModuleCall {
 
 message ModuleResult {
   bytes payload = 1;
+}
+
+// ---- Filesystem, read-only (M4). Served by the daemon itself with syscalls (lstat, readdir,
+// readlink, lgetxattr, open), never by parsing `ls`. Paths must be absolute; the daemon removes
+// "." and ".." lexically (no symlink resolution) and rejects NUL bytes. Names that are not valid
+// UTF-8 are reported with U+FFFD and cannot be addressed.
+
+message FsStatRequest {
+  string path = 1;
+}
+
+message FsListRequest {
+  string path = 1;              // a directory, or a symlink to one (followed, like `ls`)
+  bool include_hidden = 2;      // include names starting with "."
+}
+
+message FsPullRequest {
+  string path = 1;
+  // A symlink as the final path component is refused unless this is set; then the daemon
+  // resolves it and streams the target, reporting it in FilePullInfo.path.
+  bool follow_symlinks = 2;
+}
+
+// lstat semantics: a symlink is described itself (type "symlink", symlink_target set).
+message FileStat {
+  string path = 1;              // normalised absolute path
+  string name = 2;              // final component ("/" for the root)
+  string type = 3;              // file | dir | symlink | char | block | fifo | socket | unknown
+  uint64 size = 4;
+  uint32 mode = 5;              // permission bits incl. setuid/setgid/sticky (st_mode & 07777)
+  string mode_octal = 6;        // e.g. "0644"
+  string permissions = 7;       // e.g. "-rw-r--r--", like ls -l
+  uint32 uid = 8;
+  uint32 gid = 9;
+  string owner = 10;            // user name (bionic getpwuid_r, knows Android AIDs); empty if unknown
+  string group = 11;
+  int64 atime_ms = 12;
+  int64 mtime_ms = 13;
+  int64 ctime_ms = 14;
+  uint64 inode = 15;
+  uint64 links = 16;
+  string symlink_target = 17;   // symlinks only, as stored (may be relative or dangling)
+  string selinux_context = 18;  // security.selinux xattr, e.g. "u:object_r:system_file:s0"
+  string mount_point = 19;      // mount containing the path (from /proc/self/mountinfo)
+  string fs_type = 20;          // e.g. "ext4", "erofs", "f2fs", "fuse", "tmpfs"
+  string mount_source = 21;     // e.g. "/dev/block/dm-4"
+  uint32 rdev_major = 22;       // char/block devices only
+  uint32 rdev_minor = 23;
+  string error = 24;            // fs.list only: the entry exists but could not be stat'ed
+}
+
+message FileList {
+  string path = 1;              // normalised directory path as requested
+  string resolved_path = 2;     // set when `path` is a symlink to the directory listed
+  repeated FileStat entries = 3; // sorted by name (byte order); "." and ".." are never listed
+  bool truncated = 4;           // more than the cap (10 000) entries; the first ones by name are kept
+  uint32 total = 5;             // entries matching the request before truncation
+}
+
+message FilePullInfo {
+  string path = 1;              // the regular file streamed (symlink target when followed)
+  uint64 size = 2;              // exact number of bytes the chunks carry (size at open time)
+  uint32 mode = 3;              // permission bits (st_mode & 07777)
+  int64 mtime_ms = 4;
+  string requested_path = 5;    // normalised request path; differs from `path` when a symlink was followed
 }

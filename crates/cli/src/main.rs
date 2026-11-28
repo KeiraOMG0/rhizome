@@ -4,6 +4,7 @@
 
 mod apps;
 mod caps;
+mod files;
 mod logs;
 mod process;
 mod output;
@@ -57,6 +58,11 @@ enum Cmd {
     Process {
         #[command(subcommand)]
         cmd: ProcessCmd,
+    },
+    /// Device filesystem, read-only (ls / stat / pull).
+    Fs {
+        #[command(subcommand)]
+        cmd: FsCmd,
     },
     /// Every capability: detected or not (and why), tier, backend, granted to this session.
     Capabilities,
@@ -206,6 +212,36 @@ enum ProcessCmd {
 }
 
 #[derive(Subcommand)]
+enum FsCmd {
+    /// List a directory, like ls -l (times in UTC). A symlink to a directory is followed.
+    Ls {
+        /// Absolute device path, e.g. /data/local/tmp
+        path: String,
+        /// Include entries whose name starts with ".".
+        #[arg(short = 'a', long = "all")]
+        all: bool,
+    },
+    /// Metadata of one path (a symlink is described itself, not followed).
+    Stat {
+        /// Absolute device path.
+        path: String,
+    },
+    /// Copy a regular file from the device to this computer (keeps its modification time).
+    Pull {
+        /// Absolute device path of a regular file.
+        remote: String,
+        /// Local file or existing directory. Default: the device file name in the current directory.
+        local: Option<std::path::PathBuf>,
+        /// Overwrite an existing local file.
+        #[arg(long)]
+        force: bool,
+        /// If the device path is a symlink, pull the file it points to (refused otherwise).
+        #[arg(long, short = 'L')]
+        follow: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum DeviceCmd {
     /// Report device, root and daemon facts.
     Info,
@@ -264,6 +300,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         }
         Cmd::Apps { cmd } => apps::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Process { cmd } => process::run(cli, &adb, cmd, timeout, log.as_ref()),
+        Cmd::Fs { cmd } => files::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;

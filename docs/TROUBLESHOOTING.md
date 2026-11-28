@@ -18,6 +18,13 @@
 | `INSTALL_FAILED_...` | Android's own install error, passed through unchanged (e.g. `UPDATE_INCOMPATIBLE` = different signing key; uninstall first). |
 | `process kill` gives `refusing to signal a system process` | Deliberate: only app processes (uid >= 10000) can be signalled in this version. |
 | `apps perm-grant` gives `not a changeable permission type` | Only runtime ("dangerous") permissions can be granted or revoked; install-time ones are fixed by Android. |
+| `fs ...` gives `path must be absolute` with a path like `C:/Program Files/Git/data` | Git Bash rewrote the device path. Set `MSYS_NO_PATHCONV=1`, or write `//data`. |
+| `fs ...` gives `CAPABILITY_UNAVAILABLE ... files.read` | The daemon is not running as root (`files.read` requires root). Check `rhizome capabilities`. |
+| `fs ...` gives `PERMISSION_DENIED ... even for root` | SELinux (or the filesystem, e.g. FUSE/sdcardfs) refused the root daemon. Expected for some paths; nothing to fix. |
+| `fs pull` gives `path is a symbolic link (-> ...)` | Deliberate: pull the target path, or add `-L` / `--follow` to pull the file the link points to. |
+| `fs pull` gives `is a directory` / `is a char` / `is a fifo` / `kernel pseudo filesystem` | Only regular files on real filesystems can be pulled. Devices, FIFOs, sockets and files under /proc, /sys, debugfs etc. are refused because reading them can block or have side effects. |
+| `fs pull` gives `local file already exists` | Add `--force`, or give another local path. A failed pull leaves no partial file (it writes `<name>.rhizome-part` and renames at the end). |
+| `fs ls` shows `(showing the first 10000 of N entries by name)` | Listings are capped at 10 000 entries; the rest is not sent. List a narrower directory. |
 | `PROTOCOL_VERSION_MISMATCH` | Host CLI and daemon from different releases; update both. |
 | `TRANSPORT: frame of N bytes exceeds ...` | Something other than the daemon wrote to the stream (e.g. a shell error). On Git Bash, set `MSYS_NO_PATHCONV=1` (paths got rewritten). |
 | `NOT_FOUND ... device.select` | Serial not in `adb devices`. |

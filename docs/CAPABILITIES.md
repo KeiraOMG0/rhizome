@@ -9,8 +9,8 @@ Nothing is inferred from Android version or root provider.
 | `device.read` | no | device identity, build, root/SELinux facts | **implemented** (detected when model + API props are readable) |
 | `packages.read` | no | list/inspect packages (`apps list`, `apps info`) | **implemented (M2)**: detected when root and the framework helper is installed |
 | `packages.manage` | **yes** | install/uninstall/enable/disable | **implemented (M2)**: same detection; CLI needs `--confirm`; system apps are refused |
-| `files.read` | no | list/stat/pull | M4 |
-| `files.write` | **yes** | push/modify | M4 |
+| `files.read` | no | list/stat/pull (`fs.stat`, `fs.list`, `fs.pull`) | **implemented (M4, read-only)**: detected when the daemon runs as root; backend `fs`; syscalls only, regular files only for pull, no write operations |
+| `files.write` | **yes** | push/modify | M4, after the read-only part (not detected: `not implemented yet (planned: M4, after the read-only part)`) |
 | `process.read` | no | process list/info/tree/monitor | **implemented (M3)**: from /proc; detected when /proc is readable as root |
 | `process.control` | **yes** | signal/kill, app force-stop | **implemented (M3)**: app processes only (uid >= 10000); CLI needs `--confirm` |
 | `system.control` | **yes** | settings, reboot, ... | later |
@@ -26,7 +26,7 @@ Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `shizuku.
 **Why is a capability missing?** `rhizome capabilities` (operation `capabilities.describe`, A1)
 lists every capability above with: detected or not, the reason when not (e.g. `framework helper
 (bin/helper.jar) not found next to the daemon`, `/proc/1/stat not readable`, `requires root`,
-`not implemented yet (planned: M4)`), the backend (`procfs`, `packagemanager`, `logfiles`, or the root
+`not implemented yet (planned: M4)`), the backend (`procfs`, `packagemanager`, `logfiles`, `fs`, or the root
 provider), tier (all `standard` today; `advanced` is reserved for the advanced tier), whether it
 is dangerous, whether this session holds it, and which operations need it. It needs no
 capability itself.

@@ -232,6 +232,21 @@ Verified on the emulator:
 - M2 extras: permission grant and revoke (refusing non-runtime and unrequested permissions),
   storage stats, force-stop.
 
+## 2c. Filesystem, read-only (M4)
+
+**Source: syscalls in the daemon** (`android/daemon/src/fsops.rs`): `lstat`, `readdir`,
+`readlink`, `lgetxattr(security.selinux)`, `open`/`fstat`, bionic `getpwuid_r`/`getgrgid_r`
+for Android AID names, and `/proc/self/mountinfo` for mount point / fs type. No `ls` parsing,
+no helper. Owner decision: **read-only first** (`fs.stat`, `fs.list`, `fs.pull`); write
+operations (`files.write`) wait until the security model is validated.
+
+Safety rules: absolute paths only, NUL rejected, `..` removed lexically (no symlink
+resolution); lstat semantics everywhere except the directory given to `fs.list`; `fs.pull`
+refuses everything but regular files *before opening* (no FIFOs, sockets, devices, nothing on
+proc/sysfs/debugfs/...), refuses a final symlink unless `follow_symlinks` (then reports the
+resolved target), opens with `O_NOFOLLOW|O_NONBLOCK` and re-checks device+inode with `fstat`.
+Pull uses the A4 download stream. Details: PROTOCOL.md (`fs.*`).
+
 ## 3. Daemon lifecycle — DECISION
 
 - **Persistent**, started from `service.sh` (KernelSU's late_start service stage, which doesn't block boot), fully backgrounded.

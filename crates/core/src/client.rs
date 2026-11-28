@@ -282,6 +282,46 @@ impl<S: Read + Write> Client<S> {
             _ => Err(ApiError::new(ErrorCode::Transport, operation, "daemon answered with the wrong result type")),
         }
     }
+
+    /// `fs.stat` (M4): lstat-style metadata of one absolute device path.
+    pub fn fs_stat(&mut self, path: &str, log: &dyn OperationLog) -> Result<v1::FileStat, ApiError> {
+        match self.call("fs.stat", Some(request::Body::FsStat(v1::FsStatRequest { path: path.into() })), log)? {
+            response::Result::FileStat(s) => Ok(s),
+            _ => Err(ApiError::new(ErrorCode::Transport, "fs.stat", "daemon answered with the wrong result type")),
+        }
+    }
+
+    /// `fs.list` (M4): directory entries sorted by name, capped (see `FileList.truncated`).
+    pub fn fs_list(&mut self, path: &str, include_hidden: bool, log: &dyn OperationLog) -> Result<v1::FileList, ApiError> {
+        match self.call("fs.list", Some(request::Body::FsList(v1::FsListRequest { path: path.into(), include_hidden })), log)? {
+            response::Result::FileList(l) => Ok(l),
+            _ => Err(ApiError::new(ErrorCode::Transport, "fs.list", "daemon answered with the wrong result type")),
+        }
+    }
+
+    /// `fs.pull` (M4): streams a regular file to `on_chunk`. Checks that exactly
+    /// `FilePullInfo.size` bytes arrived. `on_chunk` errors abort delivery (see `call_download`).
+    pub fn pull_file<F>(&mut self, path: &str, follow_symlinks: bool, mut on_chunk: F, log: &dyn OperationLog) -> Result<v1::FilePullInfo, ApiError>
+    where
+        F: FnMut(&[u8]) -> Result<(), ApiError>,
+    {
+        let body = request::Body::FsPull(v1::FsPullRequest { path: path.into(), follow_symlinks });
+        let mut got = 0u64;
+        let meta = self.call_download(
+            "fs.pull",
+            Some(body),
+            |c| {
+                got += c.len() as u64;
+                on_chunk(c)
+            },
+            log,
+        )?;
+        match meta {
+            response::Result::FilePull(info) if info.size == got => Ok(info),
+            response::Result::FilePull(info) => Err(ApiError::new(ErrorCode::Transport, "fs.pull", format!("received {got} bytes, daemon announced {}", info.size)).target(&info.path)),
+            _ => Err(ApiError::new(ErrorCode::Transport, "fs.pull", "daemon answered with the wrong result type")),
+        }
+    }
 }
 
 /// The result of a `Response` frame for request `id`; any other frame is an error.
