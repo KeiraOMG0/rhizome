@@ -51,6 +51,8 @@ mod tests {
         assert_eq!(backend(&Capability::PackagesRead, "kernelsu"), "packagemanager");
         assert_eq!(backend(&Capability::GrantsManage, "kernelsu"), "kernelsu");
         assert_eq!(backend(&Capability::DeviceRead, "magisk"), "magisk");
+        assert_eq!(backend(&Capability::GrantsManage, "apatch"), "apatch");
+        assert_eq!(backend(&Capability::ProcessRead, "apatch"), "procfs");
         assert_eq!(backend(&Capability::LogsRead, "kernelsu"), "logfiles");
         assert_eq!(backend(&Capability::FilesRead, "kernelsu"), "fs");
         assert_eq!(backend(&Capability::module("dev.x.y"), "kernelsu"), "module:dev.x.y");

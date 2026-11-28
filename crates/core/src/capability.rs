@@ -81,7 +81,7 @@ pub fn is_package_name(s: &str) -> bool {
         })
 }
 
-const PROVIDER_NAMESPACES: &[&str] = &["kernelsu", "magisk", "shizuku"];
+const PROVIDER_NAMESPACES: &[&str] = &["kernelsu", "magisk", "apatch", "shizuku"];
 
 impl Capability {
     pub fn as_str(&self) -> &str {
@@ -253,6 +253,7 @@ mod tests {
     #[test]
     fn provider_capabilities_need_known_namespace() {
         assert_eq!("kernelsu.modules".parse::<Capability>().unwrap(), Capability::Provider("kernelsu.modules".into()));
+        assert_eq!("apatch.modules".parse::<Capability>().unwrap(), Capability::Provider("apatch.modules".into()));
         assert!("evil.modules".parse::<Capability>().is_err());
         assert!("kernelsu.".parse::<Capability>().is_err());
         assert!("kernelsu.Bad Name".parse::<Capability>().is_err());
