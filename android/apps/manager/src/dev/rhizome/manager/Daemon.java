@@ -21,7 +21,7 @@ import dev.rhizome.proto.Protocol.Request;
 
 /** Manager-side calls to the daemon, run off the main thread with results posted back. */
 final class Daemon {
-    static final String VERSION = "0.4.0";
+    static final String VERSION = "0.5.0";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
