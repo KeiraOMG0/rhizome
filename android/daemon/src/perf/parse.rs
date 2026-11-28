@@ -18,6 +18,7 @@ pub struct CpuTimes {
 }
 
 impl CpuTimes {
+    #[cfg(test)]
     pub fn total(&self) -> u64 {
         self.user + self.nice + self.system + self.idle + self.iowait + self.irq + self.softirq + self.steal
     }

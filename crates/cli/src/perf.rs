@@ -232,7 +232,7 @@ pub fn render(s: &v1::PerfSnapshot, top: usize) -> String {
 /// Machine-readable form of one snapshot (stable field names).
 pub fn snapshot_json(s: &v1::PerfSnapshot) -> Value {
     let cpu = s.cpu.clone().unwrap_or_default();
-    let m = s.memory.clone().unwrap_or_default();
+    let m = s.memory.unwrap_or_default();
     let g = s.gpu.clone().unwrap_or_default();
     json!({
         "timestamp_ms": s.timestamp_ms,

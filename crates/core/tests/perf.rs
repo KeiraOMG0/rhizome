@@ -98,7 +98,7 @@ impl DeviceBackend for Backend {
         match req.operation.as_str() {
             "perf.stream" => {
                 let r = match &req.body {
-                    Some(Body::PerfStream(r)) => r.clone(),
+                    Some(Body::PerfStream(r)) => *r,
                     _ => v1::PerfStreamRequest::default(),
                 };
                 let (interval, count) = (rhizome_core::perf::interval_ms(r.interval_ms), rhizome_core::perf::count(r.count));

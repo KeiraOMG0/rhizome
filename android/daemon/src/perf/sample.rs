@@ -76,6 +76,7 @@ fn now_ms() -> u64 {
 static NO_DIAG_REQUEST: v1::DiagRequest = v1::DiagRequest { source: String::new(), filter: String::new() };
 
 impl Sampler {
+    #[cfg(test)]
     pub fn with_roots(roots: Roots) -> Self {
         Self { roots, clk_tck: 100, page_kb: 4 }
     }

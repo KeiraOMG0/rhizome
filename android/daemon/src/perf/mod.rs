@@ -28,7 +28,7 @@ use rhizome_core::stream::Download;
 use rhizome_core::ApiError;
 use rhizome_protocol::v1;
 
-pub use sample::{Raw, Roots, Sampler};
+pub use sample::{Raw, Sampler};
 
 pub struct Perf {
     pub sampler: Arc<Sampler>,
@@ -135,7 +135,7 @@ impl Read for SampleStream {
 
 #[cfg(test)]
 mod tests {
-    use super::sample::raw_with;
+    use super::sample::{raw_with, Roots};
     use super::*;
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -316,6 +316,27 @@ mod tests {
         let mut buf = vec![0u8; 1 << 16];
         assert_eq!(st.read(&mut buf).unwrap(), 0);
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// The real /proc and /sys of the machine running the test (the lead runs it on the
+    /// emulator / device as root): sane, non-empty readings and a timely snapshot.
+    #[cfg(unix)]
+    #[test]
+    fn live_system_snapshot() {
+        let p = Perf::new(Sampler::default(), trace::Tracer::new(None, 36));
+        let t = Instant::now();
+        let s = p.snapshot(Some(&v1::PerfSnapshotRequest { window_ms: 200, top_processes: 5 })).unwrap();
+        assert!(t.elapsed() < Duration::from_secs(3));
+        assert!(s.window_ms >= 200 && s.timestamp_ms > 0);
+        let cpu = s.cpu.unwrap();
+        assert!(!cpu.cores.is_empty() && cpu.cores.iter().any(|c| c.online));
+        assert!((0.0..=100.0).contains(&cpu.usage_percent));
+        assert!(s.memory.unwrap().total_kb > 0);
+        assert!(s.top.len() <= 5);
+        let mut st = SampleStream::new(p.sampler.clone(), 100, 2, 0);
+        let mut v = Vec::new();
+        st.read_to_end(&mut v).unwrap();
+        assert_eq!(rhizome_core::perf::decode_snapshots(&v).unwrap().len(), 2);
     }
 
     #[test]

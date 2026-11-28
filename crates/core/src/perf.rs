@@ -106,8 +106,7 @@ impl DelimitedDecoder {
         self.buf.extend_from_slice(data);
         let mut out = Vec::new();
         let mut pos = 0usize;
-        loop {
-            let Some((len, n)) = varint(&self.buf[pos..])? else { break };
+        while let Some((len, n)) = varint(&self.buf[pos..])? {
             if len > MAX_MESSAGE {
                 return Err(format!("length-delimited message of {len} bytes is too large"));
             }

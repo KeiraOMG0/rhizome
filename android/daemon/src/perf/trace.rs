@@ -761,12 +761,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let bin = dir.join("perfetto");
+        let sh = if Path::new("/system/bin/sh").exists() { "/system/bin/sh" } else { "/bin/sh" };
         // --version prints a line; otherwise copy stdin (the config) to the -o file.
-        fs::write(&bin, "#!/system/bin/sh\n[ \"$1\" = --version ] && { echo 'Perfetto v99.0 (fake)'; exit 0; }\nout=\"$5\"\ncat > \"$out\"\n").unwrap();
+        fs::write(&bin, format!("#!{sh}\n[ \"$1\" = --version ] && {{ echo 'Perfetto v99.0 (fake)'; exit 0; }}\nout=\"$5\"\ncat > \"$out\"\n")).unwrap();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
-        if !Path::new("/system/bin/sh").exists() {
-            fs::write(&bin, fs::read_to_string(&bin).unwrap().replace("/system/bin/sh", "/bin/sh")).unwrap();
-        }
         let mut t = Tracer::new(Some(dir.join("tmp")), 36);
         t.perfetto = bin.clone();
         let dl = t.record(&v1::PerfTraceRequest { duration_ms: 1000, ..Default::default() }).unwrap();
@@ -785,7 +783,7 @@ mod tests {
         drop(data);
         assert_eq!(fs::read_dir(dir.join("tmp")).unwrap().count(), 0, "trace file deleted");
         // failing perfetto: error with its stderr
-        fs::write(&bin, "#!/bin/sh\necho 'boom: traced not running' >&2\nexit 1\n").unwrap();
+        fs::write(&bin, format!("#!{sh}\necho 'boom: traced not running' >&2\nexit 1\n")).unwrap();
         t.fallback_dir = dir.join("fallback");
         let e = t.record(&v1::PerfTraceRequest { duration_ms: 1000, ..Default::default() }).err().unwrap();
         assert!(e.reason.contains("boom"), "{}", e.reason);
