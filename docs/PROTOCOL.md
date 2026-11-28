@@ -172,7 +172,9 @@ is not in the shipped registry.
 ### `logs.read`
 Streams one of the daemon's own log files from `<state>/logs`. `log` must be one of `daemon`
 (`daemon.log`), `crash` (`crash.log`), `supervisor` (`supervisor.log`), `operations`
-(`operations.jsonl`), `helper` (`helper.log`); anything else is `INVALID_REQUEST`. No path is
+(`operations.jsonl`), `helper` (`helper.log`), or `module:<package>` (`module-<package>.log`, a
+root module worker's stderr; the package must be a valid package name); anything else is
+`INVALID_REQUEST`. No path is
 ever taken from the request. With `include_backup` the rotated copy (`<file>.1`) is streamed
 first. Missing files are skipped (`files` lists what was streamed). Files are opened without
 following symlinks and must be regular files. The stream is a snapshot of exactly

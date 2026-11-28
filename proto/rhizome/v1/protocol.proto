@@ -406,7 +406,8 @@ message CapabilityList {
 // ---- Daemon logs (A4). Streaming download: Response{logs_read} then StreamChunks.
 
 message LogsReadRequest {
-  // One of: "daemon", "crash", "supervisor", "operations", "helper". Nothing else is accepted:
+  // One of: "daemon", "crash", "supervisor", "operations", "helper", or "module:<package>" (a root
+  // module worker's log; the package must be a valid package name). Nothing else is accepted:
   // the daemon maps the name to a fixed file in its own log directory.
   string log = 1;
   // Stream the rotated copy (<name>.1) first, then the current file.

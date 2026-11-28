@@ -80,7 +80,8 @@ CLASSPATH=<module base.apk> /system/bin/app_process /system/bin <worker class>
 ```
 
 It runs as **root**, in the daemon's SELinux context, stopped after 2 minutes without calls and
-restarted on the next call if it died. Its stderr goes to `<state>/logs/module-<package>.log`.
+restarted on the next call if it died. Its stderr goes to `<state>/logs/module-<package>.log`. Read it with
+`rhizome logs module <package>` (operation `logs.read`, log name `module:<package>`).
 
 **Protocol.** The same framing as the daemon: on stdin/stdout, each message is a u32
 big-endian length followed by a protobuf `Frame` (`proto/rhizome/v1/protocol.proto`). The

@@ -1,7 +1,7 @@
 //! `logs.read` (A4): streams one of the daemon's own log files from `<state>/logs`.
 //!
-//! Safety: the request names a log, never a path. Only the fixed names below are accepted and
-//! each maps to a fixed file in the daemon's log directory (plus its `.1` rotated copy, see
+//! Safety: the request names a log, never a path. Only the fixed names below (plus
+//! `module:<valid package name>`) are accepted and each maps to a fixed file in the daemon's log directory (plus its `.1` rotated copy, see
 //! rotate.rs). Files are opened without following symlinks and must be regular files. No
 //! shelling out. The stream is a snapshot: exactly the bytes present when the request was
 //! served (`LogsReadInfo.total_bytes`), even if the daemon appends meanwhile.
@@ -26,6 +26,19 @@ pub const LOGS: &[(&str, &str)] = &[
     ("helper", "helper.log"),
 ];
 
+/// Prefix of a root module worker's log name: `module:<package>` -> `module-<package>.log`.
+pub const MODULE_LOG_PREFIX: &str = "module:";
+
+/// Maps a wire log name to its file name, or `None` if it is not a known log. A module log
+/// name must carry a valid package name (ASCII letters, digits, `_` and `.` only), so it can
+/// never contain a path separator or `..` segment.
+pub fn log_file(name: &str) -> Option<String> {
+    if let Some(pkg) = name.strip_prefix(MODULE_LOG_PREFIX) {
+        return rhizome_core::capability::is_package_name(pkg).then(|| format!("module-{pkg}.log"));
+    }
+    LOGS.iter().find(|(n, _)| *n == name).map(|(_, f)| (*f).to_string())
+}
+
 /// The daemon's log directory (`<state>/logs`).
 pub struct LogDir {
     dir: PathBuf,
@@ -38,12 +51,17 @@ impl LogDir {
 
     /// Opens the requested log for streaming: metadata plus a reader of exactly `total_bytes`.
     pub fn open(&self, req: &v1::LogsReadRequest) -> Result<Download<'static>, ApiError> {
-        let Some((_, file)) = LOGS.iter().find(|(name, _)| *name == req.log) else {
+        let Some(file) = log_file(&req.log) else {
             let names: Vec<&str> = LOGS.iter().map(|(n, _)| *n).collect();
-            return Err(ApiError::new(ErrorCode::InvalidRequest, OP, format!("unknown log; expected one of: {}", names.join(", ")))
-                .target(&req.log)
-                .backend(BACKEND));
+            return Err(ApiError::new(
+                ErrorCode::InvalidRequest,
+                OP,
+                format!("unknown log; expected one of: {}, or module:<package>", names.join(", ")),
+            )
+            .target(&req.log)
+            .backend(BACKEND));
         };
+        let file = file.as_str();
         let mut names = Vec::new();
         if req.include_backup {
             names.push(format!("{file}.1"));
@@ -172,6 +190,19 @@ mod tests {
         assert_eq!(bytes, b"boom");
         assert_eq!(info.files, vec!["crash.log"]);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn module_logs_map_to_their_file_and_reject_bad_packages() {
+        assert_eq!(log_file("module:dev.rhizome.example").as_deref(), Some("module-dev.rhizome.example.log"));
+        for bad in ["module:", "module:x", "module:../etc", "module:a/b.c", "module:a..b", "module:dev.x/../../y", "module:.a.b", "module:a.b\0"] {
+            assert_eq!(log_file(bad), None, "{bad}");
+        }
+        let d = tmp("modlog");
+        std::fs::write(d.join("module-dev.x.y.log"), b"ready\n").unwrap();
+        let (info, bytes) = read(&d, "module:dev.x.y", true).unwrap();
+        assert_eq!(info.log, "module:dev.x.y");
+        assert_eq!(bytes, b"ready\n");
     }
 
     #[test]

@@ -86,6 +86,8 @@ enum Cmd {
     Logs {
         #[arg(value_enum)]
         stream: logs::Stream,
+        /// Package of the module (only with `module`).
+        package: Option<String>,
         /// Number of trailing lines.
         #[arg(long, short = 'n', default_value_t = 50)]
         lines: usize,
@@ -357,20 +359,20 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
             output::print_grants(&list, cli.json);
             Ok(())
         }
-        Cmd::Logs { stream, lines } => {
-            if stream.device_file().is_none() {
+        Cmd::Logs { stream, package, lines } => {
+            let Some((file, name)) = stream.device_log(package.as_deref())? else {
                 return logs::show(*stream, *lines, cli.json);
-            }
+            };
             let devices = adb.devices()?;
             let dev = select_device(&devices, cli.device.as_deref())?;
-            let via_daemon = connect(cli, &adb, &dev.serial, &["logs.read"], timeout).and_then(|mut c| logs::fetch_via_daemon(&mut c, *stream, log.as_ref()));
+            let via_daemon = connect(cli, &adb, &dev.serial, &["logs.read"], timeout).and_then(|mut c| logs::fetch_via_daemon(&mut c, &name, log.as_ref()));
             let text = match via_daemon {
                 Ok(t) => t,
                 Err(e) if logs::should_fall_back(&e) => {
                     if !cli.json {
                         eprintln!("(daemon cannot serve this log: {}; reading over adb)", e.code.as_str());
                     }
-                    logs::fetch_device(&adb, &dev.serial, *stream, timeout)?
+                    logs::fetch_device(&adb, &dev.serial, &file, timeout)?
                 }
                 Err(e) => return Err(e),
             };

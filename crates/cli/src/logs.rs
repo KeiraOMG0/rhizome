@@ -36,6 +36,8 @@ pub enum Stream {
     DeviceOperations,
     /// Device: helper.log (the framework helper's stderr).
     Helper,
+    /// Device: a root module worker's log (module-<package>.log); give the package after it.
+    Module,
 }
 
 pub const DEVICE_LOG_DIR: &str = "/data/adb/rhizome/logs";
@@ -49,7 +51,7 @@ impl Stream {
             Stream::Supervisor => Some("supervisor.log"),
             Stream::DeviceOperations => Some("operations.jsonl"),
             Stream::Helper => Some("helper.log"),
-            Stream::Operations | Stream::Host => None,
+            Stream::Operations | Stream::Host | Stream::Module => None,
         }
     }
 
@@ -61,7 +63,22 @@ impl Stream {
             Stream::Supervisor => Some("supervisor"),
             Stream::DeviceOperations => Some("operations"),
             Stream::Helper => Some("helper"),
-            Stream::Operations | Stream::Host => None,
+            Stream::Operations | Stream::Host | Stream::Module => None,
+        }
+    }
+
+    /// For a device stream: `(file name, logs.read name)`; `None` for host streams. `module`
+    /// needs a valid package name (which also keeps it safe inside a path and a shell quote).
+    pub fn device_log(self, package: Option<&str>) -> Result<Option<(String, String)>, ApiError> {
+        let op = "logs.read";
+        match (self, package) {
+            (Stream::Module, Some(p)) if rhizome_core::capability::is_package_name(p) => {
+                Ok(Some((format!("module-{p}.log"), format!("module:{p}"))))
+            }
+            (Stream::Module, Some(p)) => Err(ApiError::new(ErrorCode::InvalidRequest, op, "not a valid package name").target(p)),
+            (Stream::Module, None) => Err(ApiError::new(ErrorCode::InvalidRequest, op, "give the module's package: rhizome logs module <package>")),
+            (_, Some(p)) => Err(ApiError::new(ErrorCode::InvalidRequest, op, "only the `module` stream takes a package").target(p)),
+            (s, None) => Ok(s.device_file().zip(s.daemon_log_name()).map(|(f, n)| (f.to_string(), n.to_string()))),
         }
     }
 }
@@ -84,8 +101,7 @@ pub fn should_fall_back(e: &ApiError) -> bool {
 }
 
 /// Reads a whole device log (rotated copy first) through the daemon's `logs.read` stream.
-pub fn fetch_via_daemon<S: std::io::Read + std::io::Write>(client: &mut Client<S>, stream: Stream, log: &dyn OperationLog) -> Result<String, ApiError> {
-    let name = stream.daemon_log_name().expect("device stream");
+pub fn fetch_via_daemon<S: std::io::Read + std::io::Write>(client: &mut Client<S>, name: &str, log: &dyn OperationLog) -> Result<String, ApiError> {
     let (_info, bytes) = client.read_log(name, true, log)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -106,8 +122,7 @@ pub fn device_cat_command(file: &str) -> String {
 }
 
 /// Reads a device log file through adb. Works whether or not the daemon is running.
-pub fn fetch_device(adb: &AdbServer, serial: &str, stream: Stream, timeout: Duration) -> Result<String, ApiError> {
-    let file = stream.device_file().expect("device stream");
+pub fn fetch_device(adb: &AdbServer, serial: &str, file: &str, timeout: Duration) -> Result<String, ApiError> {
     let op = "logs.device";
     let target = format!("{DEVICE_LOG_DIR}/{file}");
     let mut s = adb.open_service(serial, &format!("exec:{}", device_cat_command(file)))?;
@@ -198,6 +213,20 @@ mod tests {
         }
         assert_eq!(Stream::DeviceOperations.daemon_log_name(), Some("operations"));
         assert_eq!(Stream::Helper.device_file(), Some("helper.log"));
+    }
+
+    #[test]
+    fn module_stream_needs_a_valid_package() {
+        assert_eq!(
+            Stream::Module.device_log(Some("dev.rhizome.example")).unwrap(),
+            Some(("module-dev.rhizome.example.log".to_string(), "module:dev.rhizome.example".to_string()))
+        );
+        assert!(Stream::Module.device_log(None).is_err());
+        assert!(Stream::Module.device_log(Some("x'; rm -rf /; '")).is_err());
+        assert!(Stream::Module.device_log(Some("../etc")).is_err());
+        assert!(Stream::Daemon.device_log(Some("dev.x.y")).is_err());
+        assert_eq!(Stream::Daemon.device_log(None).unwrap(), Some(("daemon.log".to_string(), "daemon".to_string())));
+        assert_eq!(Stream::Host.device_log(None).unwrap(), None);
     }
 
     #[test]
