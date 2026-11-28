@@ -17,6 +17,8 @@ public final class Capabilities {
             case "performance": return "Read performance data";
             case "network": return "Inspect and change networking";
             case "kernel.interface": return "Use kernel and root-provider interfaces";
+            case "grants.manage": return "Manage which apps may use Rhizome and answer their requests";
+            case "logs.read": return "Read Rhizome's own logs";
             default: return cap;
         }
     }
@@ -29,6 +31,7 @@ public final class Capabilities {
             case "process.control":
             case "system.control":
             case "kernel.interface":
+            case "grants.manage":
                 return true;
             default:
                 return false;

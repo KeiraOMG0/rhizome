@@ -4,169 +4,150 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
-import dev.rhizome.client.Capabilities;
-import dev.rhizome.proto.Protocol.Grant;
-import dev.rhizome.proto.Protocol.GrantList;
-import dev.rhizome.proto.Protocol.HelloResponse;
-import dev.rhizome.proto.Protocol.PendingRequest;
+import java.util.function.Consumer;
 
-/** Daemon status, apps waiting for approval, and stored decisions (revoke). */
+/**
+ * The all-in-one manager: Home (daemon status, capabilities), Modules, Apps (grants) and
+ * Logs & processes, switched with a bottom bar. Every daemon call runs on Daemon's I/O thread;
+ * results for a tab that is no longer shown (or a destroyed activity) are dropped.
+ */
 public final class MainActivity extends Activity {
-    private LinearLayout content;
-    private TextView status;
+    static final int HOME = 0, MODULES = 1, APPS = 2, LOGS = 3;
+    private static final String[] NAMES = {"Home", "Modules", "Apps", "Logs"};
+
+    private FrameLayout body;
+    private final Button[] bar = new Button[NAMES.length];
+    private Tab[] tabs;
+    private int current = -1;
+    /** Bumped on every tab switch and on destroy: callbacks from before are ignored. */
+    private int gen;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(16);
-        content.setPadding(p, p, p, p);
-        scroll.addView(content);
-        setContentView(scroll);
+        LinearLayout root = Ui.vertical(this);
+        root.setFitsSystemWindows(true);
+        body = new FrameLayout(this);
+        root.addView(body, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
+        root.addView(Ui.divider(this));
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < NAMES.length; i++) {
+            final int idx = i;
+            Button b = Ui.flat(this, NAMES[i]);
+            b.setOnClickListener(v -> select(idx, true));
+            nav.addView(b, Ui.weight(1f));
+            bar[i] = b;
+        }
+        root.addView(nav, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        setContentView(root);
 
-        status = text(this, "Connecting to the daemon…", 14);
-        content.addView(status);
-        Button refresh = new Button(this);
-        refresh.setText("Refresh");
-        refresh.setOnClickListener(v -> load());
-        content.addView(refresh, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        tabs = new Tab[]{new HomeTab(this), new ModulesTab(this), new AppsTab(this), new LogsTab(this)};
+        int tab = state != null ? state.getInt("tab", HOME) : HOME;
+        select(tab >= 0 && tab < tabs.length ? tab : HOME, false); // onResume loads it
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        load();
+        tabs[current].refresh();
     }
 
-    private void load() {
-        Daemon.run(Daemon::list, new Daemon.Done<GrantList>() {
-            @Override
-            public void ok(HelloResponse h, GrantList l) {
-                String provider = h.getRootProvider() == dev.rhizome.proto.Protocol.RootProvider.ROOT_PROVIDER_KERNELSU ? "KernelSU"
-                        : h.getRootProvider().name().replace("ROOT_PROVIDER_", "").toLowerCase();
-                status.setText("Daemon " + h.getDaemonVersion() + " · " + provider
-                        + " · Android " + h.getAndroidRelease() + " (API " + h.getAndroidApi() + ")"
-                        + " · SELinux " + h.getSelinux().name().replace("SELINUX_MODE_", "").toLowerCase());
-                render(l);
-            }
-
-            @Override
-            public void failed(Exception e) {
-                status.setText(Daemon.explain(e));
-                render(GrantList.getDefaultInstance());
-            }
-        });
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", current);
     }
 
-    private void render(GrantList l) {
-        // keep status and refresh button (the action bar shows the title)
-        while (content.getChildCount() > 2) content.removeViewAt(2);
+    @Override
+    protected void onDestroy() {
+        gen++;
+        super.onDestroy();
+    }
 
-        if (l.getPendingCount() > 0) {
-            content.addView(header("Waiting for approval"));
-            for (PendingRequest r : l.getPendingList()) content.addView(pendingRow(r));
+    void select(int idx, boolean load) {
+        if (idx == current) {
+            if (load) tabs[idx].refresh();
+            return;
         }
-        content.addView(header("Apps"));
-        if (l.getGrantsCount() == 0) {
-            content.addView(text(this, "No app has asked yet. Apps appear here after you answer their request.", 14));
+        gen++;
+        current = idx;
+        body.removeAllViews();
+        body.addView(tabs[idx].view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        for (int i = 0; i < bar.length; i++) {
+            bar[i].setSelected(i == idx);
+            bar[i].setTypeface(i == idx ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            bar[i].setAlpha(i == idx ? 1f : 0.6f);
         }
-        for (Grant g : l.getGrantsList()) content.addView(grantRow(g));
+        if (load) tabs[idx].refresh();
     }
 
-    private View pendingRow(PendingRequest r) {
-        LinearLayout row = appRow(r.getPackage(), "wants: " + String.join(", ", r.getRequestedCapabilitiesList()));
-        Button allow = small("Allow");
-        Button deny = small("Deny");
-        allow.setOnClickListener(v -> act(c -> Daemon.decide(c, r.getId(), true, true)));
-        deny.setOnClickListener(v -> act(c -> Daemon.decide(c, r.getId(), false, true)));
-        row.addView(deny);
-        row.addView(allow);
-        return row;
-    }
-
-    private View grantRow(Grant g) {
-        String what = g.getDenied() ? "Denied (remembered)" : "Allowed: " + String.join(", ", g.getCapabilitiesList());
-        for (String c : g.getCapabilitiesList()) {
-            if (Capabilities.isDangerous(c)) {
-                what += "  ⚠";
-                break;
-            }
+    @Override
+    @SuppressWarnings("deprecation") // targetSdk 34 without enableOnBackInvokedCallback: still called
+    public void onBackPressed() {
+        if (tabs[current].back()) return;
+        if (current != HOME) {
+            select(HOME, true);
+            return;
         }
-        LinearLayout row = appRow(g.getPackage(), what);
-        Button revoke = small(g.getDenied() ? "Forget" : "Revoke");
-        revoke.setOnClickListener(v -> act(c -> Daemon.revoke(c, g.getPackage())));
-        row.addView(revoke);
-        return row;
+        super.onBackPressed();
     }
 
-    private void act(Daemon.Call<GrantList> call) {
-        Daemon.run(call, new Daemon.Done<GrantList>() {
-            @Override
-            public void ok(HelloResponse h, GrantList l) {
-                render(l);
-            }
-
-            @Override
-            public void failed(Exception e) {
-                status.setText(Daemon.explain(e));
-            }
-        });
+    /** Runs a daemon call off the main thread; the callback runs only if this tab is still shown. */
+    <T> void call(Daemon.Call<T> call, Daemon.Ok<T> ok, Consumer<Exception> failed) {
+        final int g = gen;
+        Daemon.run(call, Daemon.done((h, r) -> {
+            if (live(g)) ok.ok(h, r);
+        }, e -> {
+            if (live(g)) failed.accept(e);
+        }));
     }
 
-    private LinearLayout appRow(String pkg, String detail) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(8), 0, dp(8));
-        ImageView icon = new ImageView(this);
-        icon.setImageDrawable(Daemon.icon(this, pkg));
-        row.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(12), 0, dp(8), 0);
-        TextView name = text(this, Daemon.label(this, pkg).toString(), 16);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
-        texts.addView(name);
-        texts.addView(text(this, pkg, 12));
-        texts.addView(text(this, detail, 13));
-        row.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        return row;
+    boolean live(int g) {
+        return g == gen && !isFinishing() && !isDestroyed();
     }
 
-    private TextView header(String s) {
-        TextView t = text(this, s, 18);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(0, dp(20), 0, dp(4));
-        return t;
-    }
-
-    private Button small(String label) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setFilterTouchesWhenObscured(true); // no tapjacking of grant buttons
-        return b;
-    }
-
+    /** Also used by GrantPromptActivity. */
     static TextView text(Context ctx, String s, int sp) {
-        TextView t = new TextView(ctx);
-        t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        return t;
+        return Ui.text(ctx, s, sp);
     }
 
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
+    /** One section of the main screen. Its view is built once and kept across tab switches. */
+    abstract static class Tab {
+        final MainActivity a;
+        private View view;
+
+        Tab(MainActivity a) {
+            this.a = a;
+        }
+
+        final View view() {
+            if (view == null) view = build();
+            return view;
+        }
+
+        abstract View build();
+
+        /** (Re)loads the data from the daemon. */
+        abstract void refresh();
+
+        /** Handles Back inside the tab (e.g. leave a detail view); false = not handled. */
+        boolean back() {
+            return false;
+        }
+
+        <T> void call(Daemon.Call<T> call, Daemon.Ok<T> ok, Consumer<Exception> failed) {
+            a.call(call, ok, failed);
+        }
+
+        int dp(int v) {
+            return Ui.dp(a, v);
+        }
     }
 }
