@@ -37,6 +37,8 @@ Commands:
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
+- `modules`, `modules enable <pkg> [--caps ...] [--allow-root] --confirm`, `modules disable <pkg>
+  --confirm`, `mod <pkg> <op> [--payload TEXT]`: LSPosed-style modules ([MODULES](docs/MODULES.md)).
 - `logs {operations|host|daemon|crash|supervisor|device-operations|helper}`. Device logs come
   through the daemon (`logs.read`), or over adb when the daemon is down or too old.
 
@@ -45,4 +47,5 @@ On the phone: the **Rhizome** manager app shows a prompt when an app asks for ac
 
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
-[SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md)
+[SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
+[MODULES](docs/MODULES.md)

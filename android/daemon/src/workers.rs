@@ -292,6 +292,17 @@ impl Workers {
         Ok(w)
     }
 
+    /// Removes a worker. Its process is stopped once no call holds it any more (`Drop`), so a
+    /// call in progress finishes first. Returns whether it was registered.
+    pub fn unregister(&self, name: &str) -> bool {
+        let w = self.map().remove(name);
+        let found = w.is_some();
+        if let Some(w) = w {
+            info!("unregistered {}", w.spec.label);
+        }
+        found
+    }
+
     pub fn get(&self, name: &str) -> Option<Arc<Worker>> {
         self.map().get(name).cloned()
     }
@@ -640,6 +651,19 @@ mod tests {
         assert_eq!(fake.kills(), 1);
         w.call(&req("b"), T).unwrap();
         assert_eq!(fake.spawns(), 2);
+    }
+
+    #[test]
+    fn unregister_stops_the_process_and_frees_the_name() {
+        let fake = FakeSpawner::new(|_, _| Act::Reply(ok()));
+        let (ws, w) = setup(&fake);
+        w.call(&req("a"), T).unwrap();
+        drop(w);
+        assert!(ws.unregister("framework"));
+        assert!(!ws.unregister("framework"));
+        assert!(ws.get("framework").is_none());
+        assert_eq!(fake.kills(), 1);
+        assert!(ws.register(spec("framework")).is_ok());
     }
 
     #[test]

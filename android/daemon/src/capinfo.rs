@@ -13,6 +13,7 @@ pub fn backend(cap: &Capability, provider: &str) -> String {
         Capability::PackagesRead | Capability::PackagesManage => "packagemanager".into(),
         Capability::LogsRead => "logfiles".into(),
         Capability::FilesRead | Capability::FilesWrite => "fs".into(),
+        Capability::Module(m) => format!("module:{}", m.strip_prefix(rhizome_core::capability::MODULE_PREFIX).unwrap_or(m)),
         _ => provider.into(),
     }
 }
@@ -33,6 +34,7 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
         Capability::LogsRead => "daemon started without --state-dir (no log directory)",
         Capability::Provider(_) => "not implemented by this daemon",
+        Capability::Module(_) => "no root module with this package is enabled with root (see `rhizome modules`)",
     };
     s.into()
 }
@@ -49,6 +51,7 @@ mod tests {
         assert_eq!(backend(&Capability::DeviceRead, "magisk"), "magisk");
         assert_eq!(backend(&Capability::LogsRead, "kernelsu"), "logfiles");
         assert_eq!(backend(&Capability::FilesRead, "kernelsu"), "fs");
+        assert_eq!(backend(&Capability::module("dev.x.y"), "kernelsu"), "module:dev.x.y");
     }
 
     #[test]

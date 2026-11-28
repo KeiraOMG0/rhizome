@@ -88,6 +88,12 @@ pub enum Route {
     /// A streaming operation: `DeviceBackend::download` or `DeviceBackend::upload`,
     /// according to the row's [`StreamKind`].
     Stream,
+    /// `DeviceBackend::modules` (modules.list / modules.enable / modules.disable).
+    Modules,
+    /// `DeviceBackend::module_call`: a root module operation `mod.<package>.<op>`. Not a table
+    /// row: matched by [`lookup_module_op`] after the static rows, with the per-module
+    /// capability `mod.<package>` (see [`required_capability_for`]).
+    Module,
 }
 
 /// Whether (and in which direction) an operation streams bytes (A4, docs/PROTOCOL.md
@@ -163,7 +169,52 @@ static OPERATIONS: &[OperationSpec] = &[
     op("fs.stat", Some(C::FilesRead), &[B::FsStat], false, Route::Files),
     op("fs.list", Some(C::FilesRead), &[B::FsList], false, Route::Files),
     download("fs.pull", Some(C::FilesRead), &[B::FsPull]),
+    op("modules.list", Some(C::GrantsManage), &[B::ModulesList], true, Route::Modules),
+    op("modules.enable", Some(C::GrantsManage), &[B::ModuleSetEnabled], false, Route::Modules),
+    op("modules.disable", Some(C::GrantsManage), &[B::ModuleSetEnabled], false, Route::Modules),
 ];
+
+/// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
+/// per request (`mod.<package>`), so the field is `None` here; the session asks
+/// [`required_capability_for`].
+static MODULE_CALL: OperationSpec = OperationSpec {
+    name: "mod.*",
+    capability: None,
+    tier: Tier::Advanced,
+    bodies: &[B::ModuleCall],
+    allow_no_body: true,
+    route: Route::Module,
+    stream: StreamKind::None,
+};
+
+/// Splits `mod.<package>.<op>` into (package, op). `op` is `[a-z][a-z0-9_]*`, the package a
+/// valid package name. `None` for anything else.
+pub fn module_op(name: &str) -> Option<(&str, &str)> {
+    let rest = name.strip_prefix(crate::capability::MODULE_PREFIX)?;
+    let (pkg, op) = rest.rsplit_once('.')?;
+    (crate::capability::is_package_name(pkg) && is_module_op_name(op)).then_some((pkg, op))
+}
+
+/// Whether `op` is a valid module operation name: `[a-z][a-z0-9_]*`, at most 64 bytes.
+pub fn is_module_op_name(op: &str) -> bool {
+    let mut b = op.bytes();
+    op.len() <= 64 && matches!(b.next(), Some(c) if c.is_ascii_lowercase()) && b.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}
+
+/// The dynamic spec for a module operation name, if `name` is one. Static rows win: the
+/// session consults this only after [`lookup`] (and test `extra` rows) found nothing.
+pub fn lookup_module_op(name: &str) -> Option<&'static OperationSpec> {
+    module_op(name).map(|_| &MODULE_CALL)
+}
+
+/// Capability required by `spec` for the operation `name`: the row's own capability, or
+/// `mod.<package>` for a module operation.
+pub fn required_capability_for(spec: &OperationSpec, name: &str) -> Option<Capability> {
+    match spec.route {
+        Route::Module => module_op(name).map(|(pkg, _)| Capability::module(pkg)),
+        _ => spec.capability.clone(),
+    }
+}
 
 /// Every registered operation, in table order.
 pub fn operations() -> &'static [OperationSpec] {
@@ -218,8 +269,8 @@ mod tests {
             assert_eq!(spec.capability.as_ref().map(|c| c.as_str()), Some(*cap), "{name}");
             assert_eq!(spec.tier, Tier::Standard, "{name}");
         }
-        // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 5);
+        // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4), modules.* (P3).
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 8);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
         }
@@ -250,7 +301,7 @@ mod tests {
     fn body_rules_match_the_legacy_dispatch() {
         // No body: allowed only for these reads (as before), plus describe.
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
-        assert_eq!(no_body, vec!["device.info", "grants.list", "process.list", "capabilities.describe"]);
+        assert_eq!(no_body, vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"]);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
         assert!(lookup("apps.enable").unwrap().accepts(Some(&enable)));
@@ -285,6 +336,9 @@ mod tests {
             Body::FsStat(Default::default()),
             Body::FsList(Default::default()),
             Body::FsPull(Default::default()),
+            Body::ModulesList(Default::default()),
+            Body::ModuleSetEnabled(Default::default()),
+            Body::ModuleCall(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -299,6 +353,30 @@ mod tests {
         assert_eq!(operations_for(&Capability::FilesRead), vec!["fs.stat", "fs.list", "fs.pull"]);
         assert!(operations_for(&Capability::FilesWrite).is_empty());
         assert_eq!(operations_for(&Capability::LogsRead), vec!["logs.read"]);
+    }
+
+    #[test]
+    fn module_rows_and_dynamic_ops() {
+        for n in ["modules.list", "modules.enable", "modules.disable"] {
+            let o = lookup(n).unwrap();
+            assert_eq!(o.capability, Some(Capability::GrantsManage), "{n}");
+            assert_eq!(o.route, Route::Modules);
+        }
+        assert_eq!(module_op("mod.dev.rhizome.example.hello"), Some(("dev.rhizome.example", "hello")));
+        assert_eq!(module_op("mod.dev.rhizome.example.Hello"), None);
+        assert_eq!(module_op("mod.example.hello"), None, "package needs two segments");
+        assert_eq!(module_op("mod.dev.rhizome.example."), None);
+        assert_eq!(module_op("modules.list"), None);
+        assert_eq!(module_op("dev.x.hello"), None);
+        // module ops are never static rows, and static names never parse as module ops
+        assert!(lookup("mod.dev.rhizome.example.hello").is_none());
+        assert!(OPERATIONS.iter().all(|o| lookup_module_op(o.name).is_none()));
+        let spec = lookup_module_op("mod.dev.rhizome.example.hello").unwrap();
+        assert_eq!(spec.route, Route::Module);
+        assert_eq!(required_capability_for(spec, "mod.dev.rhizome.example.hello"), Some(Capability::module("dev.rhizome.example")));
+        assert!(spec.accepts(Some(&Body::ModuleCall(Default::default()))));
+        assert!(!spec.accepts(Some(&Body::DeviceInfo(Default::default()))));
+        assert!(spec.accepts(None));
     }
 
     #[test]

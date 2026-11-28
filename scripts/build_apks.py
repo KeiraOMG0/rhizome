@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build the Rhizome Android apps (manager + demo) and the root helper without Gradle.
+"""Build the Rhizome Android apps (manager + demo + example module) and the root helper without Gradle.
 
 Usage: python scripts/build_apks.py
-Output: dist/rhizome-manager-<v>.apk, dist/rhizome-demo-<v>.apk, build/apps/helper.jar,
+Output: dist/rhizome-manager-<v>.apk, dist/rhizome-demo-<v>.apk,
+        dist/rhizome-example-module-<v>.apk (docs/MODULES.md), build/apps/helper.jar,
         module/manager.cert (SHA-256 of the signing certificate; the daemon trusts only a
         manager signed with this key, so rebuild the module after the key changes).
 
@@ -186,7 +187,7 @@ def main() -> int:
     gen.mkdir(parents=True)
     run(["protoc", f"--java_out=lite:{gen}", "-I", ROOT / "proto", ROOT / "proto" / "rhizome" / "v1" / "protocol.proto"])
 
-    for app in ("manager", "demo"):
+    for app in ("manager", "demo", "example-module"):
         build_app(app, android_jar, bt, proto_jar, gen, ks, pw)
     build_helper(android_jar, bt, proto_jar, gen)
 

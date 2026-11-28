@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Example Rhizome module (docs/MODULES.md). The <meta-data> entries below are all the
+     daemon needs to discover it; the user enables it in the manager (or with the CLI:
+     rhizome modules enable dev.rhizome.example, with allow-root and confirm). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.rhizome.example">
+
+    <application
+        android:label="Rhizome Example Module"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+
+        <!-- Module API version (required). -->
+        <meta-data android:name="rhizome.module" android:value="1" />
+        <meta-data android:name="rhizome.module.name" android:value="Example module" />
+        <meta-data android:name="rhizome.module.description"
+            android:value="Reads device info as a client and says hello from a root worker." />
+        <!-- What this app wants as a normal client (the user picks a subset when enabling). -->
+        <meta-data android:name="rhizome.module.capabilities" android:value="device.read" />
+        <!-- Root worker: run as root with app_process, CLASSPATH = this APK. -->
+        <meta-data android:name="rhizome.module.worker" android:value="dev.rhizome.example.RootWorker" />
+        <!-- Callers use "mod.dev.rhizome.example.hello". -->
+        <meta-data android:name="rhizome.module.operations" android:value="hello" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

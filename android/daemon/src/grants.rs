@@ -128,7 +128,7 @@ impl Store {
 }
 
 /// tmp file + fsync + rename, mode 0600 on unix. A crash mid-write leaves the old file intact.
-fn write_atomic(path: &Path, body: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, body: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
     {
         let mut o = fs::OpenOptions::new();
@@ -382,6 +382,46 @@ impl Grants {
 
     fn store_err(op: &str, e: std::io::Error) -> ApiError {
         ApiError::new(ErrorCode::Internal, op, format!("cannot save the grant store: {e}"))
+    }
+
+    /// Stores exactly `caps` for `who` (modules.enable, modules.rs): no defaults, no prompt.
+    /// Like `grants.set`, it also answers a waiting prompt of that app.
+    pub fn set_exact(&self, op: &str, who: &AppIdentity, caps: &CapabilitySet) -> Result<(), ApiError> {
+        if who.package == MANAGER_PACKAGE {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, op, "the manager app is trusted by its certificate and is not granted").target(&who.package));
+        }
+        if let Some(c) = caps.iter().find(|c| !c.is_app_grantable()) {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, op, format!("`{c}` cannot be granted to an app")).capability(c.as_str()));
+        }
+        let rec = GrantRecord {
+            package: who.package.clone(),
+            uid: who.uid,
+            cert_sha256: who.cert_sha256.clone(),
+            capabilities: caps.to_strings(),
+            decided_at_ms: now_ms(),
+            denied: false,
+        };
+        let mut st = self.lock();
+        st.store.upsert(rec).map_err(|e| Self::store_err(op, e))?;
+        st.recent_denies.remove(&who.package);
+        for p in st.pending.iter_mut().filter(|p| p.who.package == who.package && p.decision.is_none()) {
+            p.decision = Some(Decision { allow: true, caps: caps.clone() });
+        }
+        self.cv.notify_all();
+        Ok(())
+    }
+
+    /// Removes the stored decision of `package`, if any (modules.disable). `Ok(false)` = none.
+    pub fn remove(&self, op: &str, package: &str) -> Result<bool, ApiError> {
+        let mut st = self.lock();
+        st.recent_denies.remove(package);
+        st.store.remove(package).map_err(|e| Self::store_err(op, e))
+    }
+
+    /// The stored record of `package` (tests).
+    #[cfg(test)]
+    pub fn find(&self, package: &str) -> Option<GrantRecord> {
+        self.lock().store.find(package).cloned()
     }
 
     pub fn handle(&self, op: &str, body: Option<&request::Body>) -> Result<v1::GrantList, ApiError> {

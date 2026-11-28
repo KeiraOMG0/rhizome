@@ -6,6 +6,7 @@ mod apps;
 mod caps;
 mod files;
 mod logs;
+mod modules;
 mod process;
 mod output;
 
@@ -88,6 +89,44 @@ enum Cmd {
         /// Number of trailing lines.
         #[arg(long, short = 'n', default_value_t = 50)]
         lines: usize,
+    },
+    /// Rhizome modules: list (default) / enable / disable (docs/MODULES.md).
+    Modules {
+        #[command(subcommand)]
+        cmd: Option<ModulesCmd>,
+    },
+    /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
+    Mod {
+        /// The module's package, e.g. dev.rhizome.example
+        package: String,
+        /// Operation name declared by the module, e.g. hello
+        op: String,
+        /// Payload sent to the module, as a UTF-8 string.
+        #[arg(long)]
+        payload: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ModulesCmd {
+    /// Enable a module and choose its capabilities. Needs --confirm.
+    Enable {
+        package: String,
+        /// Capabilities to grant (subset of those it requests), comma-separated.
+        /// Default: all requested non-dangerous ones.
+        #[arg(long, value_delimiter = ',')]
+        caps: Vec<String>,
+        /// Required for modules with a root worker: its code runs as root (full device control).
+        #[arg(long)]
+        allow_root: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Disable a module: revokes its grant and stops its root worker. Needs --confirm.
+    Disable {
+        package: String,
+        #[arg(long)]
+        confirm: bool,
     },
 }
 
@@ -302,6 +341,8 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Process { cmd } => process::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Fs { cmd } => files::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
+        Cmd::Modules { cmd } => modules::run(cli, &adb, cmd.as_ref(), timeout, log.as_ref()),
+        Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
             let devices = adb.devices()?;

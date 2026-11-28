@@ -147,6 +147,8 @@ message Response {
     LogsReadInfo logs_read = 50;  // metadata sent before the log's StreamChunks
     ModuleList module_list = 60;  // answer to modules.list / modules.enable / modules.disable
     ModuleResult module_result = 62;
+    // Internal: framework helper -> daemon only (operation "modules.scan", never routed for clients).
+    ModuleCandidates module_candidates = 61;
     FileStat file_stat = 70;      // answer to fs.stat
     FileList file_list = 71;      // answer to fs.list
     FilePullInfo file_pull = 72;  // metadata sent before the file's StreamChunks
@@ -535,4 +537,22 @@ message FilePullInfo {
   uint32 mode = 3;              // permission bits (st_mode & 07777)
   int64 mtime_ms = 4;
   string requested_path = 5;    // normalised request path; differs from `path` when a symlink was followed
+}
+
+// ---- Internal discovery (daemon <-> framework helper only; "modules.scan" is not a client
+// operation: the session never routes it). The helper reports raw declarations; the daemon
+// validates them (unknown capabilities, bad API version, ...) and merges them with
+// <state>/modules.json into ModuleInfo.
+message ModuleCandidate {
+  string package = 1;
+  string version_name = 2;
+  int64 version_code = 3;
+  string cert_sha256 = 4;              // current signing certificate (lowercase hex)
+  string apk_path = 5;                 // base.apk
+  map<string, string> meta_data = 6;   // every "rhizome.module*" meta-data value, as a string
+  string problem = 7;                  // set when the helper could not read the package fully
+}
+
+message ModuleCandidates {
+  repeated ModuleCandidate candidates = 1;
 }
