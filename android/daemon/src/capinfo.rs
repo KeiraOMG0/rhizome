@@ -2,7 +2,9 @@
 //! undetected one is unavailable. Mirrors the detection in `detect.rs` and `main.rs`
 //! (device.read from properties; grants.manage when root; packages.* when root and the
 //! framework helper exists; process.* when root and /proc/1/stat is readable; logs.read when
-//! the daemon was started with a state dir; files.read and files.write when root).
+//! the daemon was started with a state dir; files.read and files.write when root; network
+//! when root, served by the diagnostics source layer). device.read also covers the diag.*
+//! topics (M5) except diag.network.
 
 use rhizome_core::capability::Capability;
 
@@ -13,6 +15,7 @@ pub fn backend(cap: &Capability, provider: &str) -> String {
         Capability::PackagesRead | Capability::PackagesManage => "packagemanager".into(),
         Capability::LogsRead => "logfiles".into(),
         Capability::FilesRead | Capability::FilesWrite => "fs".into(),
+        Capability::Network => "diag".into(),
         Capability::Module(m) => format!("module:{}", m.strip_prefix(rhizome_core::capability::MODULE_PREFIX).unwrap_or(m)),
         _ => provider.into(),
     }
@@ -28,7 +31,7 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::ProcessRead | Capability::ProcessControl if !root => "requires root",
         Capability::ProcessRead | Capability::ProcessControl => "/proc/1/stat not readable",
         Capability::FilesRead | Capability::FilesWrite => "requires root",
-        Capability::Network => "not implemented yet (planned: M5)",
+        Capability::Network => "requires root",
         Capability::Performance => "not implemented yet (planned: M6)",
         Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
         Capability::LogsRead => "daemon started without --state-dir (no log directory)",
@@ -61,7 +64,8 @@ mod tests {
         assert_eq!(reason(&Capability::FilesRead, false), "requires root");
         assert_eq!(reason(&Capability::FilesWrite, false), "requires root");
         assert_eq!(backend(&Capability::FilesWrite, "kernelsu"), "fs");
-        assert_eq!(reason(&Capability::Network, true), "not implemented yet (planned: M5)");
+        assert_eq!(reason(&Capability::Network, false), "requires root");
+        assert_eq!(backend(&Capability::Network, "kernelsu"), "diag");
         assert_eq!(reason(&Capability::Performance, true), "not implemented yet (planned: M6)");
         assert_eq!(reason(&Capability::LogsRead, true), "daemon started without --state-dir (no log directory)");
         for c in Capability::core() {

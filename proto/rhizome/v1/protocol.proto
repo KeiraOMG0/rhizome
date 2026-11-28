@@ -472,6 +472,9 @@ message ModuleInfo {
   repeated string granted_capabilities = 12;
   bool root_enabled = 13;                  // root worker allowed to run
   uint32 api_version = 14;
+  // Diagnostics topics the module can serve as source "module:<package>" (M5; meta-data
+  // rhizome.module.sources, root worker op "source.<topic>").
+  repeated string sources = 15;
 }
 
 message ModuleList {

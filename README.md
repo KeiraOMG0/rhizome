@@ -23,6 +23,11 @@ Errors are structured (`{"error":"PERMISSION_DENIED","operation":...}`).
 
 Commands:
 - `devices`, `device info`
+- `device security`, `device props [prefix]`, `device mounts`, `device services [filter]`,
+  `device battery`, `device thermal`, `device display`, `device storage`, `device network`:
+  diagnostics, each with `--source <name>`; the footer says which source answered.
+  `device sources`, `device sources set <topic> <a,b,...>`, `device sources reset <topic>`:
+  which source answers each topic ([DIAGNOSTICS](docs/DIAGNOSTICS.md)).
 - `apps list [--system]`, `apps info <pkg>`
 - `apps install <file.apk>`, `apps uninstall <pkg> [--keep-data]`, `apps enable <pkg>`,
   `apps disable <pkg>`. These change the device, so each needs `--confirm`.
@@ -55,4 +60,4 @@ On the phone: the **Rhizome** manager app shows a prompt when an app asks for ac
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md)

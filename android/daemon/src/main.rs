@@ -21,6 +21,7 @@ mod apps;
 mod capinfo;
 mod config;
 mod crash;
+mod diag;
 mod fsops;
 mod fswrite;
 #[cfg(unix)]
@@ -129,8 +130,11 @@ mod unix_main {
         fs: crate::fsops::Fs,
         /// fs.push / fs.mkdir / fs.remove / fs.rename / fs.chmod (M4 writes).
         fsw: crate::fswrite::FsWrite,
-        /// Modules (P3): discovery, modules.json, root module workers.
-        modules: crate::modules::Modules,
+        /// Modules (P3): discovery, modules.json, root module workers. Shared with the
+        /// diagnostics source layer (module sources).
+        modules: Arc<crate::modules::Modules>,
+        /// Diagnostics (M5): the source layer behind diag.*.
+        diag: crate::diag::Diag,
     }
 
     impl DeviceBackend for Backend {
@@ -245,6 +249,15 @@ mod unix_main {
             let r = self.modules.call(req);
             if let Err(e) = &r {
                 warn!("{} failed: {} {}", req.operation, e.code.as_str(), e.reason);
+            }
+            r
+        }
+        fn diag(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
+            let r = self.diag.handle(req, peer_class);
+            match &r {
+                Ok(_) if req.operation == "diag.sources.set" => info!("diag.sources.set done"),
+                Ok(_) => {}
+                Err(e) => info!("{} failed: {} {}", req.operation, e.code.as_str(), e.reason),
             }
             r
         }
@@ -371,6 +384,9 @@ mod unix_main {
                 snap.detected.insert(Capability::ProcessRead);
                 snap.detected.insert(Capability::ProcessControl);
             }
+            // diag.network (M5): interfaces/addresses from sysfs + getifaddrs, the rest from
+            // the framework helper when it is installed.
+            snap.detected.insert(Capability::Network);
         }
         if log_dir.is_some() {
             snap.detected.insert(Capability::LogsRead);
@@ -446,11 +462,31 @@ mod unix_main {
         for p in problems.iter().chain(modules.restore().iter()) {
             info!("modules: {p}");
         }
+        let modules = Arc::new(modules);
+        let (diag, problems) = crate::diag::Diag::new(crate::diag::DiagConfig {
+            sources: vec![
+                Box::new(crate::diag::adapters::AndroidSource { workers: workers.clone() }),
+                Box::new(crate::diag::sysfs::SysfsSource::default()),
+                Box::new(crate::diag::props::PropsSource {
+                    reader: Box::new(crate::diag::props::Bionic),
+                    selinux: Box::new(detect::selinux_mode),
+                    kernel_release: detect::kernel_release(),
+                    root_provider: prov.name().to_string(),
+                }),
+                Box::new(crate::diag::dumpsys::DumpsysSource::default()),
+            ],
+            modules: Some(Box::new(modules.clone())),
+            config_chains: cfg.source_chains.clone(),
+            store_path: args.state_dir.as_ref().map(|d| d.join("sources.json")),
+        });
+        for p in &problems {
+            warn!("diag: {p}");
+        }
         let logs = log_dir.clone().map(crate::logread::LogDir::new);
         if cfg.files_allow_protected {
             warn!("files.allow_protected = true: fs writes may change /data/adb, /data/system and /data/misc");
         }
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

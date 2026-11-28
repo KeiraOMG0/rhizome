@@ -49,6 +49,10 @@ pub const KEY_DESCRIPTION: &str = "rhizome.module.description";
 pub const KEY_CAPABILITIES: &str = "rhizome.module.capabilities";
 pub const KEY_WORKER: &str = "rhizome.module.worker";
 pub const KEY_OPERATIONS: &str = "rhizome.module.operations";
+/// Diagnostics topics the module serves as a source (M5, docs/DIAGNOSTICS.md).
+pub const KEY_SOURCES: &str = "rhizome.module.sources";
+/// Worker operation prefix for module sources: `source.<topic>`.
+pub const SOURCE_OP_PREFIX: &str = "source.";
 /// Internal helper operation (daemon -> framework helper only).
 pub const SCAN_OP: &str = "modules.scan";
 
@@ -86,6 +90,9 @@ pub struct ModuleRecord {
     pub apk_path: String,
     #[serde(default)]
     pub enabled_at_ms: u64,
+    /// Diagnostics topics declared in rhizome.module.sources as of enabling.
+    #[serde(default)]
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -230,16 +237,27 @@ pub fn validate(c: &v1::ModuleCandidate) -> Declared {
             operations.push(op.clone());
         }
     }
+    let mut sources: Vec<String> = Vec::new();
+    for t in split_list(meta.get(KEY_SOURCES)) {
+        if crate::diag::Topic::parse(&t).is_none() {
+            problems.push(format!("unknown diagnostics topic `{t}` in {KEY_SOURCES}"));
+        } else if !sources.contains(&t) {
+            sources.push(t);
+        }
+    }
     if worker_class.is_empty() {
         if !ops.is_empty() {
             problems.push(format!("{KEY_OPERATIONS} is set but {KEY_WORKER} is not"));
+        }
+        if !sources.is_empty() {
+            problems.push(format!("{KEY_SOURCES} is set but {KEY_WORKER} is not"));
         }
     } else {
         if !is_class_name(&worker_class) {
             problems.push(format!("`{worker_class}` is not a valid class name"));
         }
-        if ops.is_empty() {
-            problems.push(format!("{KEY_WORKER} is set but {KEY_OPERATIONS} lists no operation"));
+        if ops.is_empty() && sources.is_empty() {
+            problems.push(format!("{KEY_WORKER} is set but {KEY_OPERATIONS} lists no operation (and {KEY_SOURCES} no topic)"));
         }
         if c.apk_path.is_empty() {
             problems.push("the module's base.apk path is unknown".into());
@@ -265,6 +283,7 @@ pub fn validate(c: &v1::ModuleCandidate) -> Declared {
         granted_capabilities: vec![],
         root_enabled: false,
         api_version,
+        sources,
     };
     Declared { info, worker_class, apk_path: c.apk_path.clone() }
 }
@@ -518,6 +537,7 @@ impl Modules {
             operations: d.info.operations.clone(),
             apk_path: apk.to_string_lossy().into_owned(),
             enabled_at_ms: now_ms(),
+            sources: d.info.sources.clone(),
         };
         {
             let mut st = self.lock();
@@ -558,7 +578,7 @@ impl Modules {
         let Some((pkg, op)) = module_op(name) else {
             return Err(ApiError::new(ErrorCode::UnsupportedOperation, name, "not a module operation"));
         };
-        let worker = self.worker_for(name, pkg, op)?;
+        let worker = self.worker_for(name, pkg, Want::Op(op))?;
         let mut fwd = req.clone();
         fwd.operation = op.to_string();
         match worker.call(&fwd, worker.spec().default_call_timeout) {
@@ -571,7 +591,41 @@ impl Modules {
         }
     }
 
-    fn worker_for(&self, name: &str, pkg: &str, op: &str) -> Result<Arc<Worker>, ApiError> {
+    /// Serves a module source (M5): forwards `source.<topic>` with `payload` (a serialized
+    /// DiagRequest) to the module's root worker and returns its ModuleResult payload. Same
+    /// checks as [`Modules::call`]; the topic must be declared in rhizome.module.sources.
+    pub fn source_call(&self, pkg: &str, topic: &str, payload: Vec<u8>) -> Result<Vec<u8>, ApiError> {
+        let op = format!("{SOURCE_OP_PREFIX}{topic}");
+        let name = format!("diag.{topic}");
+        let worker = self.worker_for(&name, pkg, Want::Source(topic))?;
+        let req = v1::Request {
+            request_id: rhizome_core::request_id::new_request_id(),
+            operation: op,
+            device: String::new(),
+            body: Some(request::Body::ModuleCall(v1::ModuleCall { payload })),
+        };
+        match worker.call(&req, worker.spec().default_call_timeout) {
+            Ok(response::Result::ModuleResult(r)) => Ok(r.payload),
+            Ok(_) => Err(ApiError::new(ErrorCode::Internal, &name, "the module's worker answered with a result other than ModuleResult").target(pkg).backend(BACKEND)),
+            Err(mut e) => {
+                e.operation = name;
+                Err(e)
+            }
+        }
+    }
+
+    /// Enabled root modules (pinned signer intact) with the topics they serve as sources.
+    pub fn declared_sources(&self) -> Vec<(String, Vec<String>)> {
+        let st = self.lock();
+        st.store
+            .records()
+            .iter()
+            .filter(|r| r.enabled && r.root_enabled && !r.sources.is_empty() && !st.signer_changed.contains(&r.package))
+            .map(|r| (r.package.clone(), r.sources.clone()))
+            .collect()
+    }
+
+    fn worker_for(&self, name: &str, pkg: &str, want: Want<'_>) -> Result<Arc<Worker>, ApiError> {
         let mut st = self.lock();
         let Some(rec) = st.store.find(pkg).filter(|r| r.enabled && r.root_enabled).cloned() else {
             return Err(ApiError::new(ErrorCode::PermissionDenied, name, "the module is not enabled with root").target(pkg).backend(BACKEND));
@@ -593,17 +647,51 @@ impl Modules {
             })?;
             rec.worker_class = d.worker_class.clone();
             rec.operations = d.info.operations.clone();
+            rec.sources = d.info.sources.clone();
             rec.apk_path = apk_str;
             st.store.upsert(rec.clone()).map_err(|e| store_err(name, e))?;
             self.unroute(&mut st, pkg);
         }
-        if !rec.operations.iter().any(|o| o == op) {
-            return Err(ApiError::new(ErrorCode::UnsupportedOperation, name, format!("the module does not declare the operation `{op}`")).target(pkg).backend(BACKEND));
+        match want {
+            Want::Op(op) if !rec.operations.iter().any(|o| o == op) => {
+                return Err(ApiError::new(ErrorCode::UnsupportedOperation, name, format!("the module does not declare the operation `{op}`")).target(pkg).backend(BACKEND));
+            }
+            Want::Source(t) if !rec.sources.iter().any(|s| s == t) => {
+                return Err(ApiError::new(ErrorCode::UnsupportedOperation, name, format!("the module does not declare the diagnostics topic `{t}` ({KEY_SOURCES})")).target(pkg).backend(BACKEND));
+            }
+            _ => {}
         }
         if st.routes.get(pkg) != Some(&apk) {
             self.route(&mut st, pkg, &rec.worker_class, &apk)?;
         }
         self.workers.get(&worker_name(pkg)).ok_or_else(|| ApiError::new(ErrorCode::Internal, name, "module worker vanished").backend(BACKEND))
+    }
+}
+
+/// What a worker lookup is for: a module operation or a diagnostics source topic.
+#[derive(Clone, Copy)]
+enum Want<'a> {
+    Op(&'a str),
+    Source(&'a str),
+}
+
+/// Root modules as diagnostics sources (`module:<package>`).
+impl crate::diag::ModuleSources for Modules {
+    fn declared(&self) -> Vec<(String, Vec<crate::diag::Topic>)> {
+        self.declared_sources().into_iter().map(|(p, t)| (p, t.iter().filter_map(|t| crate::diag::Topic::parse(t)).collect())).collect()
+    }
+    fn call_source(&self, package: &str, topic: crate::diag::Topic, payload: Vec<u8>) -> Result<Vec<u8>, ApiError> {
+        self.source_call(package, topic.name(), payload)
+    }
+}
+
+/// Lets the daemon share one `Modules` between the backend and the source layer.
+impl crate::diag::ModuleSources for Arc<Modules> {
+    fn declared(&self) -> Vec<(String, Vec<crate::diag::Topic>)> {
+        crate::diag::ModuleSources::declared(self.as_ref())
+    }
+    fn call_source(&self, package: &str, topic: crate::diag::Topic, payload: Vec<u8>) -> Result<Vec<u8>, ApiError> {
+        self.as_ref().call_source(package, topic, payload)
     }
 }
 
@@ -696,7 +784,7 @@ mod tests {
         assert!(validate(&x).info.problem.contains("helper: cannot read"));
         // invalid stays invalid whatever the store says
         let d = validate(&cand(PKG, &c, &[(KEY_API, "7")]));
-        let rec = ModuleRecord { package: PKG.into(), enabled: true, cert_sha256: c.clone(), capabilities: vec![], root_enabled: false, worker_class: String::new(), operations: vec![], apk_path: String::new(), enabled_at_ms: 0 };
+        let rec = ModuleRecord { package: PKG.into(), enabled: true, cert_sha256: c.clone(), capabilities: vec![], root_enabled: false, worker_class: String::new(), operations: vec![], apk_path: String::new(), enabled_at_ms: 0, sources: vec![] };
         assert_eq!(merge(&d, Some(&rec)).state, STATE_INVALID);
     }
 
@@ -721,7 +809,7 @@ mod tests {
         let p = dir.join("modules.json");
         let (mut s, w) = Store::load(Some(p.clone()));
         assert!(w.is_empty() && s.records().is_empty());
-        let rec = ModuleRecord { package: PKG.into(), enabled: true, cert_sha256: "ab".into(), capabilities: vec!["device.read".into()], root_enabled: true, worker_class: "a.B".into(), operations: vec!["hello".into()], apk_path: "/x/base.apk".into(), enabled_at_ms: 5 };
+        let rec = ModuleRecord { package: PKG.into(), enabled: true, cert_sha256: "ab".into(), capabilities: vec!["device.read".into()], root_enabled: true, worker_class: "a.B".into(), operations: vec!["hello".into()], apk_path: "/x/base.apk".into(), enabled_at_ms: 5, sources: vec!["battery".into()] };
         s.upsert(rec.clone()).unwrap();
         let (s2, _) = Store::load(Some(p.clone()));
         assert_eq!(s2.find(PKG), Some(&rec));
@@ -765,6 +853,7 @@ mod tests {
                 let result = match (&r.operation[..], &r.body) {
                     ("hello", Some(request::Body::ModuleCall(m))) => response::Result::ModuleResult(v1::ModuleResult { payload: [b"hi:".as_slice(), &m.payload].concat() }),
                     ("echo", _) => response::Result::DeviceInfo(v1::DeviceInfo::default()),
+                    ("source.battery", Some(request::Body::ModuleCall(m))) => response::Result::ModuleResult(v1::ModuleResult { payload: m.payload.clone() }),
                     _ => response::Result::Error(ApiError::new(ErrorCode::UnsupportedOperation, &r.operation, "fake").into()),
                 };
                 let _ = self.tx.send(Ok(Frame { kind: Some(frame::Kind::Response(v1::Response { request_id: r.request_id, result: Some(result) })) }));
@@ -874,6 +963,52 @@ mod tests {
 
     fn mod_req(op: &str, payload: &[u8]) -> v1::Request {
         v1::Request { request_id: "r1".into(), operation: op.into(), device: String::new(), body: Some(request::Body::ModuleCall(v1::ModuleCall { payload: payload.to_vec() })) }
+    }
+
+    #[test]
+    fn source_declarations() {
+        let c = cert_hex(b"C");
+        let mut pairs = root_meta();
+        pairs.push((KEY_SOURCES, "battery, thermal,battery"));
+        let d = validate(&cand(PKG, &c, &pairs));
+        assert!(d.is_valid(), "{}", d.info.problem);
+        assert_eq!(d.info.sources, vec!["battery", "thermal"]);
+        // A worker serving only sources is fine.
+        let d = validate(&cand(PKG, &c, &[(KEY_API, "1"), (KEY_WORKER, "a.B"), (KEY_SOURCES, "network")]));
+        assert!(d.is_valid(), "{}", d.info.problem);
+        assert!(d.info.operations.is_empty());
+        let bad = |pairs: &[(&str, &str)], want: &str| {
+            let d = validate(&cand(PKG, &c, pairs));
+            assert_eq!(d.info.state, STATE_INVALID, "{pairs:?}");
+            assert!(d.info.problem.contains(want), "{pairs:?}: {}", d.info.problem);
+        };
+        bad(&[(KEY_API, "1"), (KEY_WORKER, "a.B"), (KEY_SOURCES, "battery,weather")], "unknown diagnostics topic `weather`");
+        bad(&[(KEY_API, "1"), (KEY_SOURCES, "battery")], "rhizome.module.sources is set but rhizome.module.worker is not");
+        bad(&[(KEY_API, "1"), (KEY_WORKER, "a.B"), (KEY_SOURCES, "sources")], "unknown diagnostics topic `sources`");
+    }
+
+    #[test]
+    fn enabled_root_module_serves_its_declared_topics() {
+        use crate::diag::ModuleSources;
+        let dev = Dev::new("source");
+        let mut pairs = root_meta();
+        pairs.push((KEY_SOURCES, "battery"));
+        dev.install(PKG, "a", b"MODCERT", pairs);
+        let (m, g) = (dev.modules(), dev.grants());
+        assert!(m.declared_sources().is_empty(), "disabled modules are no source");
+        assert_eq!(m.source_call(PKG, "battery", vec![1]).unwrap_err().code, ErrorCode::PermissionDenied);
+        let l = m.handle("modules.enable", Some(&set(PKG, &[], true)), &g).unwrap();
+        assert_eq!(state(&l, PKG).sources, vec!["battery"]);
+        assert_eq!(m.declared_sources(), vec![(PKG.to_string(), vec!["battery".to_string()])]);
+        assert_eq!(ModuleSources::declared(&m), vec![(PKG.to_string(), vec![crate::diag::Topic::Battery])]);
+        assert_eq!(m.source_call(PKG, "battery", vec![7, 8, 9]).unwrap(), vec![7, 8, 9]);
+        assert!(dev.spawner.seen_ops.lock().unwrap().contains(&"source.battery".to_string()));
+        let e = m.source_call(PKG, "thermal", vec![]).unwrap_err();
+        assert_eq!((e.code, e.operation.as_str()), (ErrorCode::UnsupportedOperation, "diag.thermal"));
+        // persisted with the record
+        assert_eq!(dev.modules().declared_sources().len(), 1);
+        m.handle("modules.disable", Some(&set(PKG, &[], false)), &g).unwrap();
+        assert!(m.declared_sources().is_empty());
     }
 
     #[test]
