@@ -46,6 +46,12 @@ Commands:
   `/`, /system and the other partitions, /proc, /sys, /dev, /metadata, /data/adb, /data/system,
   /data/misc, mount points and pseudo filesystems are refused; symlinks are never written
   through; setuid/setgid modes are refused. See docs/SECURITY.md.
+- `perf [--top N]`: one performance snapshot (CPU total and per core with frequencies, memory,
+  GPU, disks, network, power, hottest thermal zones, busiest processes); `perf watch
+  [--interval 1s] [--count N]`: live view (`--json`: one object per line); `perf trace
+  [--duration 10s] [--preset default|cpu|memory|power] [--config file.pbtxt] [-o out.perfetto-trace]
+  [--force]`: records a system trace with the device's Perfetto, to open at
+  https://ui.perfetto.dev ([PERFORMANCE](docs/PERFORMANCE.md)).
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
@@ -60,4 +66,4 @@ On the phone: the **Rhizome** manager app shows a prompt when an app asks for ac
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md)

@@ -291,6 +291,23 @@ power_supply, statvfs, /sys/class/net + getifaddrs), `dumpsys` (last resort, 5 s
 and redaction for app peers happen in the layer after the source answered, so all sources are
 treated alike. The chain logic is pure and unit-tested with fake sources.
 
+## 2f. Performance (M6)
+
+Details in [PERFORMANCE](PERFORMANCE.md). Code: `android/daemon/src/perf/`. Metrics come from
+procfs/sysfs only (pure parsers in `perf/parse.rs`, a sampler with configurable roots in
+`perf/sample.rs`, battery and thermal through the diagnostics `sysfs` source so the battery
+sign normalisation is shared). `perf.snapshot` (route `Perf`) samples twice `window_ms` apart.
+`perf.stream` is a **live download**: `core::stream::Download::live` makes the session forward
+each read as its own chunk, and the daemon's `perf::SampleStream` is a `Read` that sleeps until
+the next sample is due, so samples go out as they are taken; it ends after `count`, at a
+deadline, or when a write fails (client gone). The connection socket got a send timeout (300 s,
+`server.rs`) so a client that stops reading cannot pin a thread. `perf.trace` runs the
+platform's `/system/bin/perfetto --txt -c - -o <file>` (Rhizome implements no tracing), with
+generated preset configs or a checked custom config whose duration the daemon caps; the file
+lives in `<state>/tmp` (fallback `/data/misc/perfetto-traces`), is unlinked before it is
+streamed, and only one trace runs at a time. Shared limits and the length-delimited framing
+are in `core::perf`.
+
 ## 3. Daemon lifecycle — DECISION
 
 - **Persistent**, started from `service.sh` (KernelSU's late_start service stage, which doesn't block boot), fully backgrounded.
@@ -414,6 +431,7 @@ falling back to adb `exec:`. Wire rules: [PROTOCOL.md, Streaming](PROTOCOL.md#st
 - Socket mode on the **KernelSU** phone with the `ksu_file` label (mechanics proven on the emulator with a different label), and a real app connecting.
 - Module install through the KernelSU manager, start at boot, survives reboot, boot with killed daemon / corrupt config on a real provider, stock adb still works.
 - Upstream KernelSU and Magisk on a live device.
+- M6 performance: host tests only so far (parsers on fixture text, fixture /proc + /sys trees, stream framing, perfetto config generation and capping, session routing); the `#[cfg(unix)]` tests (live /proc snapshot, fake-perfetto end to end) and a real `perfetto` run under the root provider's domain still need the emulator / phone.
 
 ## 9. Risks
 
