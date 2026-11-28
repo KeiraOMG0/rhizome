@@ -9,6 +9,7 @@ pub fn provider_name(p: RootProvider) -> &'static str {
     match p {
         RootProvider::Kernelsu => "KernelSU",
         RootProvider::Magisk => "Magisk",
+        RootProvider::Apatch => "APatch",
         RootProvider::None => "none",
         RootProvider::Unknown => "unknown",
         RootProvider::Unspecified => "unspecified",
