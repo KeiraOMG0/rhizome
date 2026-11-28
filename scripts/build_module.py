@@ -8,9 +8,11 @@ One zip installs on KernelSU, Magisk and APatch (docs/PROVIDERS.md):
     APatch ignore it; the Magisk app installs without it);
   * sepolicy.rule: Magisk and APatch load it; customize.sh deletes it on KernelSU.
 
-Usage: python scripts/build_module.py [--skip-build]
+Usage: python scripts/build_module.py [--skip-build] [--abi x86_64]
        python scripts/build_module.py --check ZIP   (verify an existing zip's layout only)
 Output: dist/rhizome-module-<version>.zip, verified with the same check before it is reported.
+--abi x86_64 makes a TEST zip for the x86_64 emulator (dist/rhizome-module-<version>-x86_64.zip,
+with bin/ARCH=x64 so customize.sh accepts it); see docs/TESTING_MAGISK_EMULATOR.md.
 Requires: cargo-ndk, an Android NDK (ANDROID_NDK_HOME or the SDK's ndk/ dir), protoc.
 Standard library only; no installs needed.
 """
@@ -23,7 +25,8 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MODULE = ROOT / "module"
-BIN = ROOT / "target" / "aarch64-linux-android" / "release" / "rhizome-daemon"
+# cargo-ndk ABI -> (Rust target dir, Magisk/KernelSU/APatch $ARCH name)
+ABIS = {"arm64-v8a": ("aarch64-linux-android", "arm64"), "x86_64": ("x86_64-linux-android", "x64")}
 HELPER = ROOT / "build" / "apps" / "helper.jar"  # from scripts/build_apks.py
 MIN_API = "29"  # Android 10; bionic property callback API needs >= 26
 
@@ -67,7 +70,7 @@ def add(z: zipfile.ZipFile, name: str, data: bytes) -> None:
     z.writestr(info, data)
 
 
-def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: bytes) -> None:
+def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: bytes, arch: str = "arm64") -> None:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(module.rglob("*")):
             if f.is_dir() or f.name == ".gitkeep":
@@ -75,6 +78,8 @@ def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: by
             add(z, f.relative_to(module).as_posix(), f.read_bytes())
         add(z, "bin/rhizome-daemon", daemon)
         add(z, "bin/helper.jar", helper)
+        if arch != "arm64":
+            add(z, "bin/ARCH", (arch + "\n").encode())
 
 
 def check_zip(path: pathlib.Path) -> list:
@@ -111,6 +116,8 @@ def check_zip(path: pathlib.Path) -> list:
                 line = line.strip()
                 if line and not line.startswith("#") and not line.startswith("allow "):
                     problems.append(f"sepolicy.rule: only allow statements are expected: {line!r}")
+        if "bin/ARCH" in infos and z.read("bin/ARCH").strip() not in (b"arm64", b"x64"):
+            problems.append("bin/ARCH must be arm64 or x64")
         if "customize.sh" in infos and b'rm -f "$MODPATH/sepolicy.rule"' not in z.read("customize.sh"):
             problems.append("customize.sh must delete sepolicy.rule on KernelSU")
     return problems
@@ -132,6 +139,7 @@ def check_prop(text: str) -> list:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-build", action="store_true")
+    ap.add_argument("--abi", choices=sorted(ABIS), default="arm64-v8a", help="x86_64 = emulator test build")
     ap.add_argument("--check", metavar="ZIP", type=pathlib.Path, help="only verify an existing module zip")
     args = ap.parse_args()
 
@@ -143,12 +151,14 @@ def main() -> int:
         return 1 if problems else 0
 
     if not args.skip_build:
-        cmd = ["cargo", "ndk", "-t", "arm64-v8a", "-P", MIN_API, "build", "-p", "rhizome-daemon", "--release"]
+        cmd = ["cargo", "ndk", "-t", args.abi, "-P", MIN_API, "build", "-p", "rhizome-daemon", "--release"]
         print("+", " ".join(cmd))
         if subprocess.call(cmd, cwd=ROOT) != 0:
             return 1
-    if not BIN.is_file():
-        print(f"missing {BIN}; build first", file=sys.stderr)
+    triple, arch = ABIS[args.abi]
+    bin_path = ROOT / "target" / triple / "release" / "rhizome-daemon"
+    if not bin_path.is_file():
+        print(f"missing {bin_path}; build first", file=sys.stderr)
         return 1
 
     if not HELPER.is_file():
@@ -159,15 +169,18 @@ def main() -> int:
     version = re.search(r"^version=(.+)$", prop, re.M).group(1).strip()
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
-    out = dist / f"rhizome-module-{version}.zip"
+    suffix = "" if arch == "arm64" else f"-{args.abi}"
+    out = dist / f"rhizome-module-{version}{suffix}.zip"
 
-    build_zip(out, MODULE, BIN.read_bytes(), HELPER.read_bytes())
+    build_zip(out, MODULE, bin_path.read_bytes(), HELPER.read_bytes(), arch)
     problems = check_zip(out)
     for p in problems:
         print(f"FAIL: {p}", file=sys.stderr)
     if problems:
         return 1
     print(f"wrote {out} ({out.stat().st_size} bytes); layout OK for KernelSU / Magisk / APatch")
+    if arch != "arm64":
+        print(f"NOTE: {args.abi} test build for the emulator; do not distribute")
     return 0
 
 

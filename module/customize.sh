@@ -4,7 +4,11 @@
 # set_perm_recursive. KernelSU also sets KSU=true, APatch sets APATCH=true; Magisk sets neither
 # (KernelSU and APatch also export MAGISK_VER_CODE for compatibility, so it identifies nothing).
 
-[ "$ARCH" = "arm64" ] || abort "! Rhizome supports arm64 only (this device: $ARCH)"
+# Release zips are arm64. A test build for the x86_64 emulator (build_module.py --abi x86_64)
+# carries bin/ARCH=x64 (docs/TESTING_MAGISK_EMULATOR.md).
+WANT_ARCH=arm64
+[ -f "$MODPATH/bin/ARCH" ] && WANT_ARCH=$(cat "$MODPATH/bin/ARCH")
+[ "$ARCH" = "$WANT_ARCH" ] || abort "! This Rhizome build is for $WANT_ARCH only (this device: $ARCH)"
 
 STATE=/data/adb/rhizome
 
