@@ -5,14 +5,14 @@
 use std::io::{self, PipeReader, PipeWriter, Read, Write};
 use std::thread;
 
-use adb_ultimate_core::capability::CapabilitySet;
-use adb_ultimate_core::client::Client;
-use adb_ultimate_core::oplog::{JsonLinesLog, NullLog};
-use adb_ultimate_core::peer::PeerClass;
-use adb_ultimate_core::session::{serve, AppAccess, DeviceBackend, DeviceFacts, SessionEnd};
-use adb_ultimate_core::{ApiError, ErrorCode};
-use adb_ultimate_protocol::v1::{self, frame, Frame};
-use adb_ultimate_protocol::{read_frame, write_frame};
+use rhizome_core::capability::CapabilitySet;
+use rhizome_core::client::Client;
+use rhizome_core::oplog::{JsonLinesLog, NullLog};
+use rhizome_core::peer::PeerClass;
+use rhizome_core::session::{serve, AppAccess, DeviceBackend, DeviceFacts, SessionEnd};
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1::{self, frame, Frame};
+use rhizome_protocol::{read_frame, write_frame};
 
 struct Duplex {
     r: PipeReader,
@@ -112,7 +112,7 @@ fn host_handshake_and_device_info() {
     let mut c = Client::handshake(s, "SER1", &[]).unwrap();
     let hello = c.hello().clone();
     assert_eq!(hello.protocol_version, 1);
-    assert_eq!(hello.daemon_name, "ADB Ultimate");
+    assert_eq!(hello.daemon_name, "Rhizome");
     assert_eq!(hello.android_api, 36);
     assert_eq!(hello.android_release, "16");
     assert_eq!(hello.peer_class, "host");

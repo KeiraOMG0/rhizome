@@ -1,6 +1,6 @@
 [package]
-name = "adb-ultimate-daemon"
-description = "On-device ADB Ultimate daemon (root, Android aarch64)"
+name = "rhizome-daemon"
+description = "On-device Rhizome daemon (root, Android aarch64)"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -8,12 +8,12 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "adb-ultimate-daemon"
+name = "rhizome-daemon"
 path = "src/main.rs"
 
 [dependencies]
-adb-ultimate-core.workspace = true
-adb-ultimate-protocol.workspace = true
+rhizome-core.workspace = true
+rhizome-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

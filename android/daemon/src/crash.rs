@@ -58,8 +58,8 @@ fn report(info: &PanicHookInfo<'_>) -> String {
 
 pub fn format_report(ts_ms: u128, thread: &str, location: &str, msg: &str, backtrace: &str) -> String {
     format!(
-        "=== PANIC ts={ts_ms} adb-ultimate-daemon {} pid={} thread={thread}\n{location}: {msg}\nbacktrace:\n{backtrace}\n",
-        adb_ultimate_core::VERSION,
+        "=== PANIC ts={ts_ms} rhizome-daemon {} pid={} thread={thread}\n{location}: {msg}\nbacktrace:\n{backtrace}\n",
+        rhizome_core::VERSION,
         std::process::id(),
     )
 }
@@ -76,7 +76,7 @@ mod tests {
     fn report_has_the_essentials() {
         let r = format_report(42, "conn", "src/x.rs:7", "boom", "  0: frame");
         let first: Vec<&str> = r.lines().collect();
-        assert!(first[0].starts_with("=== PANIC ts=42 adb-ultimate-daemon "));
+        assert!(first[0].starts_with("=== PANIC ts=42 rhizome-daemon "));
         assert!(first[0].ends_with("thread=conn"));
         assert_eq!(first[1], "src/x.rs:7: boom");
         assert!(r.contains("  0: frame"));

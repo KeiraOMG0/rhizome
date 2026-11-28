@@ -1,4 +1,4 @@
-package dev.adbultimate.client;
+package dev.rhizome.client;
 
 /** Human descriptions of capability names (docs/CAPABILITIES.md), for prompts and lists. */
 public final class Capabilities {

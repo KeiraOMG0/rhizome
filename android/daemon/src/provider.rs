@@ -4,7 +4,7 @@
 //! `detect::gather_evidence`) and combined here; the result records which signals
 //! agreed so the host can see why a decision was made.
 
-use adb_ultimate_protocol::v1::RootProvider as WireProvider;
+use rhizome_protocol::v1::RootProvider as WireProvider;
 
 /// What we observed about our own process and the filesystem.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

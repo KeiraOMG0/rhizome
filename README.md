@@ -1,4 +1,4 @@
-# ADB Ultimate
+# Rhizome
 
 Root-first Android device administration, layered **on top of** stock ADB. A native
 on-device daemon (Rust, root) exposes typed, capability-gated operations over a versioned
@@ -9,13 +9,13 @@ packages, processes), running on a Pixel 8 Pro with KernelSU Next. Design:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Author: KeiraOMG0.
 
 ```
-$ adb-ultimate devices
+$ rhizome devices
 ID                Model         Android   Backend    State
 127.0.0.1:15555   Pixel 8 Pro   16        KernelSU   Online
 
-$ adb-ultimate device info
+$ rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.3.0
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.4.0
 ```
 
 Every command accepts `--json`, `--device SERIAL` (or `$ANDROID_SERIAL`) and `--timeout SECS`.
@@ -33,8 +33,8 @@ Commands:
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
 - `logs {operations|host|daemon|crash|supervisor|device-operations}`
 
-On the phone: the **ADB Ultimate** manager app shows a prompt when an app asks for access. The
-**ADB Ultimate Demo** app is an example client.
+On the phone: the **Rhizome** manager app shows a prompt when an app asks for access. The
+**Rhizome Demo** app is an example client.
 
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·

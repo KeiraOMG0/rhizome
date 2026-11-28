@@ -1,13 +1,13 @@
-//! `adb-ultimate apps ...`: package management through the daemon (M2).
+//! `rhizome apps ...`: package management through the daemon (M2).
 
 use std::time::Duration;
 
-use adb_ultimate_core::adb::AdbServer;
-use adb_ultimate_core::connect::select_device;
-use adb_ultimate_core::oplog::OperationLog;
-use adb_ultimate_core::request_id::new_request_id;
-use adb_ultimate_core::{ApiError, ErrorCode};
-use adb_ultimate_protocol::v1::{self, request::Body, response};
+use rhizome_core::adb::AdbServer;
+use rhizome_core::connect::select_device;
+use rhizome_core::oplog::OperationLog;
+use rhizome_core::request_id::new_request_id;
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1::{self, request::Body, response};
 
 use crate::{connect, output, AppsCmd, Cli};
 
@@ -70,7 +70,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &AppsCmd, timeout: Duration, log: &d
         AppsCmd::Install { apk, downgrade, .. } => {
             // Upload with adb's sync protocol, then install from the device path; the helper
             // deletes the upload afterwards (also on failure).
-            let remote = format!("/data/local/tmp/adb-ultimate-{}.apk", new_request_id());
+            let remote = format!("/data/local/tmp/rhizome-{}.apk", new_request_id());
             let mut f = std::fs::File::open(apk).map_err(|e| ApiError::new(ErrorCode::Internal, op, e.to_string()).target(apk.display().to_string()))?;
             adb.push(&dev.serial, &mut f, &remote, 0o644)?;
             Body::AppInstall(v1::AppInstallRequest { path: remote, allow_downgrade: *downgrade, delete_after: true })

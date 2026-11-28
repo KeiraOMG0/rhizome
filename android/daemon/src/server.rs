@@ -19,12 +19,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use adb_ultimate_core::oplog::OperationLog;
-use adb_ultimate_core::peer::{classify, PeerCred};
-use adb_ultimate_core::session::{serve, DeviceBackend, SessionEnd};
-use adb_ultimate_core::{ApiError, ErrorCode};
-use adb_ultimate_protocol::v1::{frame, Frame};
-use adb_ultimate_protocol::write_frame;
+use rhizome_core::oplog::OperationLog;
+use rhizome_core::peer::{classify, PeerCred};
+use rhizome_core::session::{serve, DeviceBackend, SessionEnd};
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1::{frame, Frame};
+use rhizome_protocol::write_frame;
 
 use crate::{debug, error, info, warn};
 

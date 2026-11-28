@@ -1,4 +1,4 @@
-package dev.adbultimate.helper;
+package dev.rhizome.helper;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -10,15 +10,15 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 
-import dev.adbultimate.proto.Protocol.Error;
-import dev.adbultimate.proto.Protocol.ErrorCode;
-import dev.adbultimate.proto.Protocol.Frame;
-import dev.adbultimate.proto.Protocol.Request;
-import dev.adbultimate.proto.Protocol.Response;
+import dev.rhizome.proto.Protocol.Error;
+import dev.rhizome.proto.Protocol.ErrorCode;
+import dev.rhizome.proto.Protocol.Frame;
+import dev.rhizome.proto.Protocol.Request;
+import dev.rhizome.proto.Protocol.Response;
 
 /**
- * ADB Ultimate framework helper. Started by the root daemon as
- * {@code CLASSPATH=<module>/bin/helper.jar app_process /system/bin dev.adbultimate.helper.Main}
+ * Rhizome framework helper. Started by the root daemon as
+ * {@code CLASSPATH=<module>/bin/helper.jar app_process /system/bin dev.rhizome.helper.Main}
  * and spoken to over stdin/stdout with the daemon's own framing (u32 big-endian length +
  * protobuf Frame). The daemon has already checked capabilities; this process only performs
  * apps.* operations with the typed framework APIs. stdout carries frames only: anything else

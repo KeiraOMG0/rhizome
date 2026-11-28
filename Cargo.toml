@@ -8,15 +8,15 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.87"
 authors = ["KeiraOMG0"]
 
 [workspace.dependencies]
-adb-ultimate-protocol = { path = "crates/protocol" }
-adb-ultimate-core = { path = "crates/core" }
+rhizome-protocol = { path = "crates/protocol" }
+rhizome-core = { path = "crates/core" }
 prost = "0.13"
 prost-build = "0.13"
 thiserror = "2"

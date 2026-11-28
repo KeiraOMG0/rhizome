@@ -14,8 +14,8 @@ Secondary test bed: Android 16 / API 36 `google_apis` x86_64 emulator (stock adb
 
 | # | Question | Proposal |
 |---|---|---|
-| 1 | Host↔daemon channel | **Persistent daemon on a filesystem UNIX socket** `/dev/adb_ultimate/daemon.sock`, reached from the host through the stock adb server (`host:transport:<serial>` + `localfilesystem:` service). Apps on the phone connect to the same socket. Every connection is authorized from kernel credentials (`SO_PEERCRED` + `SO_PEERSEC`). Fallback: on-demand `--stdio` over adb `exec:`. |
-| 1b | App access (KernelSU/Shizuku-style) | Apps are **denied by default**. The user grants them per app (package + signing cert), either in the manager app's prompt or with `adb-ultimate grant`. **Implemented (M1.5)**, see §1.4. |
+| 1 | Host↔daemon channel | **Persistent daemon on a filesystem UNIX socket** `/dev/rhizome/daemon.sock`, reached from the host through the stock adb server (`host:transport:<serial>` + `localfilesystem:` service). Apps on the phone connect to the same socket. Every connection is authorized from kernel credentials (`SO_PEERCRED` + `SO_PEERSEC`). Fallback: on-demand `--stdio` over adb `exec:`. |
+| 1b | App access (KernelSU/Shizuku-style) | Apps are **denied by default**. The user grants them per app (package + signing cert), either in the manager app's prompt or with `rhizome grant`. **Implemented (M1.5)**, see §1.4. |
 | 1c | Socket label | Currently the provider's own file type (`ksu_file`). **Option:** our own type via module `sepolicy.rule` (tighter, needed on Magisk anyway). See §1.1. |
 | 2 | Framework APIs from Rust | **`app_process` Java helper** (dex shipped in the module), spawned on demand by the daemon, protobuf over a socketpair. Starts in M2. M1 does not need it. |
 | 3 | Lifecycle | **Persistent**, started from `service.sh` (non-blocking) under a crash-loop-limited supervisor. Idle cost: one thread blocked in `accept()`. |
@@ -71,14 +71,14 @@ Live checks:
 
 | Option | Verdict | Why |
 |---|---|---|
-| **A. Filesystem socket `/dev/adb_ultimate/daemon.sock`** (dir root 0711, label `ksu_file`; socket 0666) | **Proposed** | Reachable by adbd and apps (table above). Only root can create entries in the dir, so the path **can't be squatted**. `/dev` is tmpfs, so no stale state survives a reboot. adbd natively supports `localfilesystem:` both for direct transport streams and for `adb forward tcp:N localfilesystem:…`. |
-| B. Abstract socket `@adb-ultimate` | Rejected | The abstract namespace has no permissions: any app can bind the name before the daemon starts (e.g. while the daemon restarts) and impersonate it to the host and to other apps. |
+| **A. Filesystem socket `/dev/rhizome/daemon.sock`** (dir root 0711, label `ksu_file`; socket 0666) | **Proposed** | Reachable by adbd and apps (table above). Only root can create entries in the dir, so the path **can't be squatted**. `/dev` is tmpfs, so no stale state survives a reboot. adbd natively supports `localfilesystem:` both for direct transport streams and for `adb forward tcp:N localfilesystem:…`. |
+| B. Abstract socket `@rhizome` | Rejected | The abstract namespace has no permissions: any app can bind the name before the daemon starts (e.g. while the daemon restarts) and impersonate it to the host and to other apps. |
 | C. `adb shell su -c 'daemon --stdio'` only | Kept as **fallback**, not primary | Nothing persistent, minimal attack surface, but apps can't use it (they can't spawn root), which fails the requested KernelSU/Shizuku-style model. It's implemented (`--stdio`) and used for dev testing over adb `exec:` (raw, no PTY, binary-safe). |
 | D. Binder service | Deferred | `ksu` may add a `default_android_service`, but apps may not *find* that type. It would need a sepolicy rule plus `libbinder_ndk` from Rust, or Shizuku-style binder hand-off through an app component. Revisit if an on-device APK becomes central. |
 | E. Socket under `/data/adb/…` or `/data/local/tmp` | Rejected | adbd and apps are denied search/write there (table above). |
 
 **Host side:** the core library talks the adb server's host protocol directly
-(`host:transport:<serial>`, then `localfilesystem:/dev/adb_ultimate/daemon.sock`). No host
+(`host:transport:<serial>`, then `localfilesystem:/dev/rhizome/daemon.sock`). No host
 TCP port is opened. This is better than `adb forward`, which creates a localhost listener
 that any local user process could reach.
 
@@ -118,7 +118,7 @@ This is a change from the earlier proposal, which waited for M2's `app_process` 
 These are files PackageManager maintains for native consumers, not command output. The
 helper is still the plan for M2's package operations.
 
-**Store.** `/data/adb/adb-ultimate/grants.json` (0600, written atomically) holds
+**Store.** `/data/adb/rhizome/grants.json` (0600, written atomically) holds
 `{package, uid, cert_sha256, capabilities[], decided_at_ms, denied}`. A different app that
 later reuses the package name or uid doesn't match the certificate pin, so it gets nothing. A
 corrupt store is moved aside, and the daemon starts with no grants (fails closed).
@@ -134,9 +134,9 @@ corrupt store is moved aside, and the daemon starts with no grants (fails closed
    Back counts as deny-once. The buttons ignore taps when another window covers them, and the
    window is `FLAG_SECURE`.
 5. Without the manager installed, the app is refused at once with `waiting for approval`, and
-   `adb-ultimate grant <package>` approves it.
+   `rhizome grant <package>` approves it.
 
-**Manager trust.** The manager (`dev.adbultimate.manager`) is accepted only if its signing
+**Manager trust.** The manager (`dev.rhizome.manager`) is accepted only if its signing
 certificate matches `module/manager.cert`, which `scripts/build_apks.py` writes and the module
 passes to the daemon (`--manager-cert`). The manager gets `grants.manage` + `device.read` and
 is reported as peer class `manager`.
@@ -147,8 +147,8 @@ is reported as peer class `manager`.
 - A deny-once blocks re-prompts for 60 s.
 - At most 32 pending requests, each kept for 10 min.
 
-**Host commands.** `adb-ultimate grants`, `adb-ultimate grant <package> [--caps a,b]`,
-`adb-ultimate revoke <package>`.
+**Host commands.** `rhizome grants`, `rhizome grant <package> [--caps a,b]`,
+`rhizome revoke <package>`.
 
 Verified on the emulator (Android 16, SELinux permissive): prompt → Allow → the app gets
 device info; the repeat request has no prompt; revoke re-prompts; a remembered deny is
@@ -162,14 +162,14 @@ refused instantly; host grant works; the manager list works. On the phone's live
 
 | Option | Verdict |
 |---|---|
-| **`app_process` helper**: a small Java/Kotlin dex in the module, started by the daemon as `CLASSPATH=…/helper.dex app_process / dev.adbultimate.Helper`, talking protobuf over an inherited socketpair. Runs as root in `ksu`. | **Proposed.** Uses the real typed framework APIs (`IPackageManager`, `PackageInfo`, `SigningInfo`), the same mechanism scrcpy and Shizuku's server use. Survives Android upgrades far better than hand-written binder parcels. Spawned on demand, so no permanent JVM. The daemon stays pure Rust and doesn't depend on any APK. |
+| **`app_process` helper**: a small Java/Kotlin dex in the module, started by the daemon as `CLASSPATH=…/helper.dex app_process / dev.rhizome.Helper`, talking protobuf over an inherited socketpair. Runs as root in `ksu`. | **Proposed.** Uses the real typed framework APIs (`IPackageManager`, `PackageInfo`, `SigningInfo`), the same mechanism scrcpy and Shizuku's server use. Survives Android upgrades far better than hand-written binder parcels. Spawned on demand, so no permanent JVM. The daemon stays pure Rust and doesn't depend on any APK. |
 | Raw binder transactions from Rust (`libbinder_ndk` + hand-encoded AIDL) | Rejected. Transaction codes and parcel layouts of framework AIDL change between releases. That is "assume old-Android behavior" by design. |
 | `cmd package …` / `pm` output | Rejected as primary. Text output is exactly what the rules forbid parsing. Allowed only as a last-resort fallback with a capability limitation flag. |
 
 **Implemented (M2).**
 - `android/helper` (Java, ~400 KB with protobuf-lite) ships as `bin/helper.jar`. The daemon
   starts it with `CLASSPATH=bin/helper.jar /system/bin/app_process /system/bin
-  dev.adbultimate.helper.Main` on the first apps.* call. It talks the normal frame protocol over
+  dev.rhizome.helper.Main` on the first apps.* call. It talks the normal frame protocol over
   stdin/stdout, and its stderr goes to `logs/helper.log`.
 - One helper process is shared by all connections, and calls are serialized. It stops after
   2 min idle and restarts if it dies. Each call has a timeout (install: 330 s, others: 60 s);
@@ -228,12 +228,12 @@ Verified on the emulator:
 - **Persistent**, started from `service.sh` (KernelSU's late_start service stage, which doesn't block boot), fully backgrounded.
 - The daemon starts only after `sys.boot_completed=1` (waits up to 5 min), so it never runs during boot.
 - A supervisor loop restarts on failure with backoff (2/4/8/16 s) and **gives up after 5 failures** until the next boot. A run of 10+ min resets the count. Exit code 0 (disabled, or `autostart=false`) and 2 (bad arguments) never restart. Each exit is logged with its meaning: 101 = panic, 128+N = signal N.
-- Reboot-loop guard: a counter in `/data/adb/adb-ultimate/boot_guard` goes up when the daemon starts and is reset after 3 min of uptime. When it reaches 3, the supervisor creates `/data/adb/adb-ultimate/disable` (the kill switch) and stops starting the daemon.
+- Reboot-loop guard: a counter in `/data/adb/rhizome/boot_guard` goes up when the daemon starts and is reset after 3 min of uptime. When it reaches 3, the supervisor creates `/data/adb/rhizome/disable` (the kill switch) and stops starting the daemon.
 - Crash handling: `panic = "unwind"`. A panic in a connection thread is caught (`catch_unwind`); that client gets `INTERNAL` and the daemon keeps serving. A panic on the main thread exits with 101. Every panic writes a report with a backtrace to `logs/crash.log`. Native crashes go to debuggerd tombstones.
-- All device logs are size-capped with one `.1` backup each (about 9 MiB total at most), so a crash or connection storm cannot fill `/data`. The host reads them over adb `exec:` (`adb-ultimate logs crash|supervisor|daemon|device-operations`), which works while the daemon is down.
+- All device logs are size-capped with one `.1` backup each (about 9 MiB total at most), so a crash or connection storm cannot fill `/data`. The host reads them over adb `exec:` (`rhizome logs crash|supervisor|daemon|device-operations`), which works while the daemon is down.
 - Idle cost: one thread blocked in `accept()` and no timers, so no wakeups and negligible battery use. Connection threads have a 300 s idle timeout, capped by `daemon.max_connections`.
 - Boot safety: nothing runs in `post-fs-data` (the blocking stage). There is no `system/` overlay, so the module doesn't depend on the metamodule mount. A missing binary, corrupt config, or crash can't affect boot.
-- Rescue paths: `touch /data/adb/adb-ultimate/disable`; disable or remove the module in the KernelSU manager; set `daemon.enabled = false` in `/data/adb/adb-ultimate/config`; KernelSU's own safe mode disables all modules.
+- Rescue paths: `touch /data/adb/rhizome/disable`; disable or remove the module in the KernelSU manager; set `daemon.enabled = false` in `/data/adb/rhizome/config`; KernelSU's own safe mode disables all modules.
 - Also supported: `--stdio` on-demand sessions (no listener), which the host can use when the module is not installed.
 
 ## 4. Root provider detection — implemented
@@ -282,28 +282,28 @@ capability could compare against kernel-side sources.
 ```
 module/
 ├── META-INF/com/google/android/{update-binary,updater-script}   Magisk installer stub
-├── module.prop          id=adb_ultimate
-├── customize.sh         arm64 check, perms, first-install config → /data/adb/adb-ultimate/config
+├── module.prop          id=rhizome
+├── customize.sh         arm64 check, perms, first-install config → /data/adb/rhizome/config
 ├── service.sh           backgrounded supervisor (see §3)
-├── uninstall.sh         removes /data/adb/adb-ultimate and /dev/adb_ultimate
+├── uninstall.sh         removes /data/adb/rhizome and /dev/rhizome
 ├── config/daemon.conf   default config
-└── bin/adb-ultimate-daemon   (added by scripts/build_module.py)
+└── bin/rhizome-daemon   (added by scripts/build_module.py)
 ```
 
 - Not used in M1: `post-fs-data.sh`, `boot-completed.sh`, `action.sh`, `webroot/`, `system/`, init `.rc`. KernelSU Next's `ksud` has an `initrc` subcommand, but it's unnecessary here and unverified.
 - `META-INF/com/google/android/update-binary` (the standard Magisk `module_installer.sh` stub) and `updater-script` (`#MAGISK`) are included. KernelSU doesn't need them: its `installer.sh` unzips with `-x 'META-INF/*'`. Magisk's local install path (`FlashZip`) does.
-- State lives outside the module dir (`/data/adb/adb-ultimate`), so module updates keep config and logs.
+- State lives outside the module dir (`/data/adb/rhizome`), so module updates keep config and logs.
 
 ## 7. Layout and crates
 
 ```
 Cargo.toml (workspace)
-proto/adb_ultimate/v1/protocol.proto   wire protocol (prost)
+proto/rhizome/v1/protocol.proto   wire protocol (prost)
 crates/protocol   generated types + length-prefixed framing (u32 BE, 16 MiB cap)
 crates/core       capabilities, structured errors, peer policy, session (daemon side),
                   client (host side), adb host-protocol client, device selection, op log
-crates/cli        adb-ultimate binary (thin)
-android/daemon    adb-ultimate-daemon (Android; pure modules also build on host for tests)
+crates/cli        rhizome binary (thin)
+android/daemon    rhizome-daemon (Android; pure modules also build on host for tests)
 module/           KernelSU/Magisk module skeleton
 scripts/build_module.py
 ```
@@ -321,7 +321,7 @@ the daemon runs.
 - Cross-compiled with `cargo ndk` for arm64-v8a (442 KB stripped) and x86_64. Clippy clean on host and Android targets; MSRV 1.87.
 - **Reference phone**, from `/data/local/tmp`, nothing installed: `--check` reported correct facts. Full CLI → adb server → `exec:` → daemon `--stdio` session produced the exact acceptance-test output for `devices` and `device info [--json]`, and the operation log was written. Config cases on the real binary: garbage, `enabled=false`, `autostart=false` with `--boot`, missing file. `sh -n` on all module scripts using the phone's shell. Stdio daemons exit ~0.4 s after the session closes.
 - **Emulator (Android 16, stock adbd), 2026-11-27:** socket mode end to end (see §1.1 live checks). `service.sh` supervisor: a crash-looping daemon is restarted 5 times then stops; `service.sh` itself returns in 0 s; a missing binary is logged and nothing starts; corrupt config → daemon runs with warnings; `kill -9` → restarted; `daemon.enabled=false` → clean exit, no restart.
-- `adb-ultimate devices` against the real adb server, with the structured `DAEMON_UNAVAILABLE` error when no daemon is present.
+- `rhizome devices` against the real adb server, with the structured `DAEMON_UNAVAILABLE` error when no daemon is present.
 
 **Untested (requires approval to install / reboot)**
 - Socket mode on the **KernelSU** phone with the `ksu_file` label (mechanics proven on the emulator with a different label), and a real app connecting.
@@ -335,6 +335,6 @@ the daemon runs.
 | KernelSU changes its blanket `connectto ksu` rule | Detect at runtime: the host falls back to `--stdio`. Option 1c (own `sepolicy.rule`) removes the dependency. Add a self-test capability that reports reachability. |
 | Magisk denies adbd → magisk connectto | Known from source; M7 ships a `sepolicy.rule` or uses `--stdio`. |
 | A peer-classification bug exposes root to apps | Classification is a pure, unit-tested function. Deny by default for apps. Dangerous capabilities are opt-in. |
-| `/dev/adb_ultimate` collides with something | Bind refuses if the path exists and is not a socket or dir. Logged; boot unaffected. |
+| `/dev/rhizome` collides with something | Bind refuses if the path exists and is not a socket or dir. Logged; boot unaffected. |
 | Spoofed props mislead diagnostics | Fields are documented as "as reported". |
 | One thread per connection | Bounded by `max_connections` (default 8). |

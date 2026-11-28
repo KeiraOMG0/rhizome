@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the ADB Ultimate Android apps (manager + demo) and the root helper without Gradle.
+"""Build the Rhizome Android apps (manager + demo) and the root helper without Gradle.
 
 Usage: python scripts/build_apks.py
-Output: dist/adb-ultimate-manager-<v>.apk, dist/adb-ultimate-demo-<v>.apk, build/apps/helper.jar,
+Output: dist/rhizome-manager-<v>.apk, dist/rhizome-demo-<v>.apk, build/apps/helper.jar,
         module/manager.cert (SHA-256 of the signing certificate; the daemon trusts only a
         manager signed with this key, so rebuild the module after the key changes).
 
@@ -10,7 +10,7 @@ Pipeline per app: protoc (Java lite) -> javac -> d8 -> aapt2 link -> add dex -> 
 -> apksigner. Uses the Android SDK (ANDROID_HOME), a JDK (javac/keytool on PATH) and protoc.
 Downloads protobuf-javalite once into build/deps (SHA-1 checked against Maven Central).
 
-Signing key: keys/adb-ultimate.jks, created on first run with a random password stored in
+Signing key: keys/rhizome.jks, created on first run with a random password stored in
 keys/keystore.properties. KEEP BOTH: an app update must be signed with the same key.
 Standard library only.
 """
@@ -29,8 +29,8 @@ APPS = ROOT / "android" / "apps"
 BUILD = ROOT / "build" / "apps"
 DIST = ROOT / "dist"
 KEYS = ROOT / "keys"
-VERSION = "0.3.0"
-VERSION_CODE = "3"
+VERSION = "0.4.0"
+VERSION_CODE = "4"
 MIN_SDK = "29"
 TARGET_SDK = "34"
 PROTOBUF = "4.36.0"  # must match the protoc major/minor (protoc 36.x -> java 4.36.x)
@@ -105,12 +105,12 @@ def fetch_protobuf() -> pathlib.Path:
 
 def keystore():
     KEYS.mkdir(exist_ok=True)
-    ks, props = KEYS / "adb-ultimate.jks", KEYS / "keystore.properties"
+    ks, props = KEYS / "rhizome.jks", KEYS / "keystore.properties"
     if not ks.is_file():
         pw = secrets.token_urlsafe(24)
         run([jdk("keytool"), "-genkeypair", "-keystore", ks, "-storetype", "PKCS12", "-alias", ALIAS,
              "-keyalg", "EC", "-groupname", "secp256r1", "-sigalg", "SHA256withECDSA", "-validity", "10000",
-             "-dname", "CN=ADB Ultimate", "-storepass", pw, "-keypass", pw])
+             "-dname", "CN=Rhizome", "-storepass", pw, "-keypass", pw])
         props.write_text(f"storePassword={pw}\n", encoding="utf-8")
         print(f"created signing key {ks}; back up {ks.name} and {props.name}")
     pw = props.read_text(encoding="utf-8").split("=", 1)[1].strip()
@@ -166,7 +166,7 @@ def build_app(name, android_jar, bt, proto_jar, gen, ks, pw):
     aligned = work / "aligned.apk"
     run([tool(bt, "zipalign"), "-p", "-f", "4", unsigned, aligned])
     DIST.mkdir(exist_ok=True)
-    out = DIST / f"adb-ultimate-{name}-v{VERSION}.apk"
+    out = DIST / f"rhizome-{name}-v{VERSION}.apk"
     run([tool(bt, "apksigner"), "sign", "--ks", ks, "--ks-key-alias", ALIAS, "--ks-pass", f"pass:{pw}",
          "--key-pass", f"pass:{pw}", "--v4-signing-enabled", "false", "--out", out, aligned])
     print(f"wrote {out} ({out.stat().st_size} bytes)")
@@ -184,7 +184,7 @@ def main() -> int:
     gen = BUILD / "gen"
     shutil.rmtree(gen, ignore_errors=True)
     gen.mkdir(parents=True)
-    run(["protoc", f"--java_out=lite:{gen}", "-I", ROOT / "proto", ROOT / "proto" / "adb_ultimate" / "v1" / "protocol.proto"])
+    run(["protoc", f"--java_out=lite:{gen}", "-I", ROOT / "proto", ROOT / "proto" / "rhizome" / "v1" / "protocol.proto"])
 
     for app in ("manager", "demo"):
         build_app(app, android_jar, bt, proto_jar, gen, ks, pw)

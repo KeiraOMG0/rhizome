@@ -1,4 +1,4 @@
-package dev.adbultimate.helper;
+package dev.rhizome.helper;
 
 import android.content.Context;
 import android.content.Intent;

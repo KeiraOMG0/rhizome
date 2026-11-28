@@ -1,4 +1,4 @@
-package dev.adbultimate.demo;
+package dev.rhizome.demo;
 
 import android.app.Activity;
 import android.graphics.Typeface;
@@ -12,10 +12,10 @@ import android.widget.TextView;
 
 import java.util.Collections;
 
-import dev.adbultimate.client.DaemonClient;
-import dev.adbultimate.proto.Protocol.DeviceInfo;
-import dev.adbultimate.proto.Protocol.DeviceInfoRequest;
-import dev.adbultimate.proto.Protocol.Request;
+import dev.rhizome.client.DaemonClient;
+import dev.rhizome.proto.Protocol.DeviceInfo;
+import dev.rhizome.proto.Protocol.DeviceInfoRequest;
+import dev.rhizome.proto.Protocol.Request;
 
 /**
  * Example third-party app: asks the daemon for device.read and shows device info.
@@ -39,8 +39,8 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
 
         TextView about = new TextView(this);
-        about.setText("A test client. It asks the ADB Ultimate daemon for permission to read device "
-                + "information. The first time, ADB Ultimate asks you to allow or deny it.");
+        about.setText("A test client. It asks the Rhizome daemon for permission to read device "
+                + "information. The first time, Rhizome asks you to allow or deny it.");
         box.addView(about);
 
         go = new Button(this);
@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
         out.setText("Connecting… (answer the prompt if one appears)");
         new Thread(() -> {
             String text;
-            try (DaemonClient c = DaemonClient.connect("ADB Ultimate demo", "0.3.0",
+            try (DaemonClient c = DaemonClient.connect("Rhizome demo", "0.4.0",
                     Collections.singletonList("device.read"), 60_000)) {
                 DeviceInfo d = c.call("device.info", Request.newBuilder().setDeviceInfo(DeviceInfoRequest.getDefaultInstance())).getDeviceInfo();
                 text = "Granted: " + c.hello().getGrantedCapabilitiesList()

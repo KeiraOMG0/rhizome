@@ -1,4 +1,4 @@
-package dev.adbultimate.helper;
+package dev.rhizome.helper;
 
 import android.app.ActivityManager;
 import android.app.usage.StorageStats;
@@ -30,18 +30,18 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import dev.adbultimate.helper.Main.HelperException;
-import dev.adbultimate.proto.Protocol.AppDetail;
-import dev.adbultimate.proto.Protocol.AppInstallRequest;
-import dev.adbultimate.proto.Protocol.AppList;
-import dev.adbultimate.proto.Protocol.AppOpResult;
-import dev.adbultimate.proto.Protocol.AppPermission;
-import dev.adbultimate.proto.Protocol.AppPermissionSetRequest;
-import dev.adbultimate.proto.Protocol.AppStorage;
-import dev.adbultimate.proto.Protocol.AppSummary;
-import dev.adbultimate.proto.Protocol.AppUninstallRequest;
-import dev.adbultimate.proto.Protocol.AppsListRequest;
-import dev.adbultimate.proto.Protocol.ErrorCode;
+import dev.rhizome.helper.Main.HelperException;
+import dev.rhizome.proto.Protocol.AppDetail;
+import dev.rhizome.proto.Protocol.AppInstallRequest;
+import dev.rhizome.proto.Protocol.AppList;
+import dev.rhizome.proto.Protocol.AppOpResult;
+import dev.rhizome.proto.Protocol.AppPermission;
+import dev.rhizome.proto.Protocol.AppPermissionSetRequest;
+import dev.rhizome.proto.Protocol.AppStorage;
+import dev.rhizome.proto.Protocol.AppSummary;
+import dev.rhizome.proto.Protocol.AppUninstallRequest;
+import dev.rhizome.proto.Protocol.AppsListRequest;
+import dev.rhizome.proto.Protocol.ErrorCode;
 
 /** apps.* operations on PackageManager / PackageInstaller (user 0). */
 @SuppressWarnings("deprecation") // int-flag overloads: still supported, and needed for API 29-32

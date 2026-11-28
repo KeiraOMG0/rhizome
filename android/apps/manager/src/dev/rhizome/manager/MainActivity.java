@@ -1,4 +1,4 @@
-package dev.adbultimate.manager;
+package dev.rhizome.manager;
 
 import android.app.Activity;
 import android.content.Context;
@@ -13,11 +13,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import dev.adbultimate.client.Capabilities;
-import dev.adbultimate.proto.Protocol.Grant;
-import dev.adbultimate.proto.Protocol.GrantList;
-import dev.adbultimate.proto.Protocol.HelloResponse;
-import dev.adbultimate.proto.Protocol.PendingRequest;
+import dev.rhizome.client.Capabilities;
+import dev.rhizome.proto.Protocol.Grant;
+import dev.rhizome.proto.Protocol.GrantList;
+import dev.rhizome.proto.Protocol.HelloResponse;
+import dev.rhizome.proto.Protocol.PendingRequest;
 
 /** Daemon status, apps waiting for approval, and stored decisions (revoke). */
 public final class MainActivity extends Activity {
@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
         Daemon.run(Daemon::list, new Daemon.Done<GrantList>() {
             @Override
             public void ok(HelloResponse h, GrantList l) {
-                String provider = h.getRootProvider() == dev.adbultimate.proto.Protocol.RootProvider.ROOT_PROVIDER_KERNELSU ? "KernelSU"
+                String provider = h.getRootProvider() == dev.rhizome.proto.Protocol.RootProvider.ROOT_PROVIDER_KERNELSU ? "KernelSU"
                         : h.getRootProvider().name().replace("ROOT_PROVIDER_", "").toLowerCase();
                 status.setText("Daemon " + h.getDaemonVersion() + " · " + provider
                         + " · Android " + h.getAndroidRelease() + " (API " + h.getAndroidApi() + ")"

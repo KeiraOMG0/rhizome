@@ -1,4 +1,4 @@
-package dev.adbultimate.client;
+package dev.rhizome.client;
 
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
@@ -10,15 +10,15 @@ import java.io.IOException;
 import java.security.SecureRandom;
 import java.util.List;
 
-import dev.adbultimate.proto.Protocol.Error;
-import dev.adbultimate.proto.Protocol.Frame;
-import dev.adbultimate.proto.Protocol.Hello;
-import dev.adbultimate.proto.Protocol.HelloResponse;
-import dev.adbultimate.proto.Protocol.Request;
-import dev.adbultimate.proto.Protocol.Response;
+import dev.rhizome.proto.Protocol.Error;
+import dev.rhizome.proto.Protocol.Frame;
+import dev.rhizome.proto.Protocol.Hello;
+import dev.rhizome.proto.Protocol.HelloResponse;
+import dev.rhizome.proto.Protocol.Request;
+import dev.rhizome.proto.Protocol.Response;
 
 /**
- * Minimal client for the ADB Ultimate daemon socket, for apps on the device.
+ * Minimal client for the Rhizome daemon socket, for apps on the device.
  *
  * Wire format (docs/PROTOCOL.md): every message is one {@code Frame}, prefixed by its length as
  * an unsigned 32-bit big-endian integer. The first exchange is Hello / HelloResponse; an app the
@@ -27,7 +27,7 @@ import dev.adbultimate.proto.Protocol.Response;
  * Blocking I/O: call from a background thread.
  */
 public final class DaemonClient implements Closeable {
-    public static final String SOCKET = "/dev/adb_ultimate/daemon.sock";
+    public static final String SOCKET = "/dev/rhizome/daemon.sock";
     public static final int PROTOCOL_VERSION = 1;
     private static final int MAX_FRAME = 16 * 1024 * 1024;
     private static final SecureRandom RANDOM = new SecureRandom();

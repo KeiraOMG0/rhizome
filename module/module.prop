@@ -1,6 +1,6 @@
-id=adb_ultimate
-name=ADB Ultimate
-version=v0.3.0
-versionCode=3
+id=rhizome
+name=Rhizome
+version=v0.4.0
+versionCode=4
 author=KeiraOMG0
-description=Root daemon for ADB Ultimate. UNIX socket only, no network listener; apps need your approval (ADB Ultimate manager app). Disable this module to stop it.
+description=Rhizome: modular root framework (daemon, manager, modules) on top of KernelSU / Magisk / APatch. UNIX socket only, no network listener; apps need your approval in the Rhizome app.

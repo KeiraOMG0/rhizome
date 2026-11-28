@@ -2,7 +2,7 @@
 """Build the daemon for arm64 Android and package the KernelSU/Magisk module zip.
 
 Usage: python scripts/build_module.py [--skip-build]
-Output: dist/adb-ultimate-module-<version>.zip
+Output: dist/rhizome-module-<version>.zip
 Requires: cargo-ndk, an Android NDK (ANDROID_NDK_HOME or the SDK's ndk/ dir), protoc.
 Standard library only; no installs needed.
 """
@@ -15,7 +15,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MODULE = ROOT / "module"
-BIN = ROOT / "target" / "aarch64-linux-android" / "release" / "adb-ultimate-daemon"
+BIN = ROOT / "target" / "aarch64-linux-android" / "release" / "rhizome-daemon"
 HELPER = ROOT / "build" / "apps" / "helper.jar"  # from scripts/build_apks.py
 MIN_API = "29"  # Android 10; bionic property callback API needs >= 26
 
@@ -26,7 +26,7 @@ def main() -> int:
     args = ap.parse_args()
 
     if not args.skip_build:
-        cmd = ["cargo", "ndk", "-t", "arm64-v8a", "-P", MIN_API, "build", "-p", "adb-ultimate-daemon", "--release"]
+        cmd = ["cargo", "ndk", "-t", "arm64-v8a", "-P", MIN_API, "build", "-p", "rhizome-daemon", "--release"]
         print("+", " ".join(cmd))
         if subprocess.call(cmd, cwd=ROOT) != 0:
             return 1
@@ -42,7 +42,7 @@ def main() -> int:
     version = re.search(r"^version=(.+)$", prop, re.M).group(1).strip()
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
-    out = dist / f"adb-ultimate-module-{version}.zip"
+    out = dist / f"rhizome-module-{version}.zip"
 
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(MODULE.rglob("*")):
@@ -57,7 +57,7 @@ def main() -> int:
             info.external_attr = (0o755 if is_script else 0o644) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, data)
-        info = zipfile.ZipInfo("bin/adb-ultimate-daemon")
+        info = zipfile.ZipInfo("bin/rhizome-daemon")
         info.external_attr = 0o755 << 16
         info.compress_type = zipfile.ZIP_DEFLATED
         z.writestr(info, BIN.read_bytes())

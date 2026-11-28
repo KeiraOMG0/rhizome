@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.adbultimate.demo">
+    package="dev.rhizome.demo">
 
     <!-- Harmless runtime permission, used to test `apps perm-grant` / `apps perm-revoke`. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:label="ADB Ultimate Demo"
+        android:label="Rhizome Demo"
         android:icon="@android:drawable/sym_def_app_icon"
         android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">

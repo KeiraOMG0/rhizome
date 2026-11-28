@@ -8,9 +8,9 @@
 use std::fs;
 use std::path::Path;
 
-use adb_ultimate_core::capability::{Capability, CapabilitySet};
-use adb_ultimate_core::session::DeviceFacts;
-use adb_ultimate_protocol::v1::{self, SelinuxMode};
+use rhizome_core::capability::{Capability, CapabilitySet};
+use rhizome_core::session::DeviceFacts;
+use rhizome_protocol::v1::{self, SelinuxMode};
 
 use crate::provider::{self, Detection, Evidence};
 
@@ -98,7 +98,7 @@ pub fn kernel_release() -> String {
 pub fn gather_evidence() -> Evidence {
     // SAFETY: geteuid cannot fail.
     let euid = unsafe { libc::geteuid() };
-    let own_domain = own_selinux_context().and_then(|c| adb_ultimate_core::peer::selinux_domain(&c).map(String::from));
+    let own_domain = own_selinux_context().and_then(|c| rhizome_core::peer::selinux_domain(&c).map(String::from));
     Evidence {
         euid,
         own_domain,

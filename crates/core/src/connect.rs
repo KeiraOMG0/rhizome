@@ -45,7 +45,7 @@ pub fn connect_daemon(adb: &AdbServer, serial: &str, requested: &[&str], timeout
 /// Development / fallback transport: runs `command` on the device through adb's raw
 /// `exec:` service (no PTY, binary-safe) and speaks the protocol over its stdin/stdout.
 /// `command` must start the daemon in `--stdio` mode, e.g.
-/// `su -c '/data/adb/modules/adb_ultimate/bin/adb-ultimate-daemon --stdio'`.
+/// `su -c '/data/adb/modules/rhizome/bin/rhizome-daemon --stdio'`.
 /// Nothing listens on the device; the daemon exits when the session ends.
 pub fn connect_daemon_exec(adb: &AdbServer, serial: &str, command: &str, requested: &[&str], timeout: Duration) -> Result<Client<TcpStream>, ApiError> {
     let stream = adb.open_service(serial, &format!("exec:{command}")).map_err(|e| {

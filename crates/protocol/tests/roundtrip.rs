@@ -1,5 +1,5 @@
-use adb_ultimate_protocol::v1::{frame, request, response, *};
-use adb_ultimate_protocol::{read_frame, write_frame, FrameError, MAX_FRAME_LEN, PROTOCOL_VERSION};
+use rhizome_protocol::v1::{frame, request, response, *};
+use rhizome_protocol::{read_frame, write_frame, FrameError, MAX_FRAME_LEN, PROTOCOL_VERSION};
 use std::io::Cursor;
 
 fn roundtrip(f: Frame) -> Frame {

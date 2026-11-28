@@ -1,10 +1,10 @@
-//! ADB Ultimate wire protocol: generated protobuf types plus length-prefixed framing.
+//! Rhizome wire protocol: generated protobuf types plus length-prefixed framing.
 
 pub mod framing;
 
 /// Generated messages for protocol v1.
 pub mod v1 {
-    include!(concat!(env!("OUT_DIR"), "/adb_ultimate.v1.rs"));
+    include!(concat!(env!("OUT_DIR"), "/rhizome.v1.rs"));
 }
 
 /// Protocol version spoken by this build. Bump on breaking wire changes.

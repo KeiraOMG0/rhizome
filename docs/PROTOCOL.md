@@ -1,6 +1,6 @@
 # Protocol (v1)
 
-Source of truth: [`proto/adb_ultimate/v1/protocol.proto`](../proto/adb_ultimate/v1/protocol.proto).
+Source of truth: [`proto/rhizome/v1/protocol.proto`](../proto/rhizome/v1/protocol.proto).
 
 ## Framing
 Each message is one `Frame`, prefixed by its encoded length as a **u32 big-endian**.
@@ -57,15 +57,15 @@ built on `process.list` (`monitor` samples it and computes CPU% from the `cpu_ms
 
 `apps.install` installs a file that is already on the device. The CLI uploads it first with
 adb's own sync protocol (`sync:` service, as `adb push` does) to
-`/data/local/tmp/adb-ultimate-<id>.apk` and sets `delete_after`. Package data is user 0 only.
+`/data/local/tmp/rhizome-<id>.apk` and sets `delete_after`. Package data is user 0 only.
 
 App handshakes may **block** while the user answers the manager's prompt (default up to 30 s,
 `grants.prompt_timeout`). App clients should use a read timeout of about 60 s on connect. An
 unanswered prompt ends the handshake with `TIMEOUT`; the request stays pending for 10 min.
-On-device Java client: `android/apps/common/src/dev/adbultimate/client/DaemonClient.java`.
+On-device Java client: `android/apps/common/src/dev/rhizome/client/DaemonClient.java`.
 
 ## Transports
-- **Socket (proposed default):** `/dev/adb_ultimate/daemon.sock`, reached via the adb
+- **Socket (proposed default):** `/dev/rhizome/daemon.sock`, reached via the adb
   server: `host:transport:<serial>` then `localfilesystem:<path>`.
 - **Stdio (fallback/dev):** the daemon runs with `--stdio`, launched over adb's raw `exec:` service.
 

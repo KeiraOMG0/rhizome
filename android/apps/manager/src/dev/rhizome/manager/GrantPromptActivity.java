@@ -1,4 +1,4 @@
-package dev.adbultimate.manager;
+package dev.rhizome.manager;
 
 import android.app.Activity;
 import android.content.res.Configuration;
@@ -14,13 +14,13 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import dev.adbultimate.client.Capabilities;
-import dev.adbultimate.proto.Protocol.GrantList;
-import dev.adbultimate.proto.Protocol.HelloResponse;
-import dev.adbultimate.proto.Protocol.PendingRequest;
+import dev.rhizome.client.Capabilities;
+import dev.rhizome.proto.Protocol.GrantList;
+import dev.rhizome.proto.Protocol.HelloResponse;
+import dev.rhizome.proto.Protocol.PendingRequest;
 
 /**
- * The "app X wants to use ADB Ultimate" prompt. Started by the root daemon only (not exported).
+ * The "app X wants to use Rhizome" prompt. Started by the root daemon only (not exported).
  * What it shows comes from the daemon's pending list, not from the intent, and the answer goes
  * back over the socket, where the daemon checks this app's signing certificate.
  */
@@ -92,7 +92,7 @@ public final class GrantPromptActivity extends Activity {
         head.addView(names);
         box.addView(head);
 
-        TextView ask = MainActivity.text(this, "wants to use ADB Ultimate (root) to:", 15);
+        TextView ask = MainActivity.text(this, "wants to use Rhizome (root) to:", 15);
         ask.setPadding(0, dp(16), 0, dp(4));
         box.addView(ask);
         for (String cap : r.getRequestedCapabilitiesList()) {

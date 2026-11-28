@@ -7,8 +7,8 @@
 use std::io::{Read, Write};
 use std::time::Instant;
 
-use adb_ultimate_protocol::v1::{self, frame, request, response, Frame};
-use adb_ultimate_protocol::{read_frame, write_frame, FrameError, PROTOCOL_VERSION};
+use rhizome_protocol::v1::{self, frame, request, response, Frame};
+use rhizome_protocol::{read_frame, write_frame, FrameError, PROTOCOL_VERSION};
 
 use crate::capability::{negotiate, Capability, CapabilitySet};
 use crate::error::{ApiError, ErrorCode};

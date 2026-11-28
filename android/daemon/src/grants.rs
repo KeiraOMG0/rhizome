@@ -6,7 +6,7 @@
 //! - no decision   -> a pending request is recorded and, if the manager app is installed, the
 //!   manager's prompt is launched and the connection waits (up to `prompt_timeout`) for the
 //!   answer, like a su prompt. Without the manager the app is refused at once, and the host
-//!   can approve it with `adb-ultimate grant <package>`.
+//!   can approve it with `rhizome grant <package>`.
 //!
 //! Abuse limits: one waiting connection per uid and `max_waiting` in total, so prompts cannot
 //! use up the daemon's connection slots; a "deny once" suppresses new prompts from that app
@@ -23,15 +23,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use adb_ultimate_core::capability::{Capability, CapabilitySet};
-use adb_ultimate_core::session::AppAccess;
-use adb_ultimate_core::{ApiError, ErrorCode};
-use adb_ultimate_protocol::v1::{self, request};
+use rhizome_core::capability::{Capability, CapabilitySet};
+use rhizome_core::session::AppAccess;
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1::{self, request};
 use serde::{Deserialize, Serialize};
 
 use crate::apps::{AppIdentity, Resolver};
 
-pub const MANAGER_PACKAGE: &str = "dev.adbultimate.manager";
+pub const MANAGER_PACKAGE: &str = "dev.rhizome.manager";
 const DENY_COOLDOWN: Duration = Duration::from_secs(60);
 const PENDING_TTL: Duration = Duration::from_secs(600);
 const MAX_PENDING: usize = 32;
@@ -322,7 +322,7 @@ impl Grants {
         let prompted = (self.prompter)(&PromptInfo { id: &id, package: &who.package, uid, capabilities: &caps });
         if !prompted {
             return Err(denied(
-                format!("waiting for approval: approve with `adb-ultimate grant {}` or install the manager app", who.package),
+                format!("waiting for approval: approve with `rhizome grant {}` or install the manager app", who.package),
                 &target,
                 &self.backend,
             ));
@@ -371,7 +371,7 @@ impl Grants {
     fn parse_caps(&self, op: &str, names: &[String], fallback: &CapabilitySet) -> Result<CapabilitySet, ApiError> {
         let mut set = CapabilitySet::new();
         for n in names {
-            let c: Capability = n.parse().map_err(|e: adb_ultimate_core::capability::UnknownCapability| ApiError::new(ErrorCode::InvalidRequest, op, e.to_string()))?;
+            let c: Capability = n.parse().map_err(|e: rhizome_core::capability::UnknownCapability| ApiError::new(ErrorCode::InvalidRequest, op, e.to_string()))?;
             if !c.is_app_grantable() {
                 return Err(ApiError::new(ErrorCode::InvalidRequest, op, format!("`{c}` cannot be granted to an app")).capability(c.as_str()));
             }
@@ -470,7 +470,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
-    const LIST: &str = "com.example.app 10234 0 /d default 3003\ndev.adbultimate.manager 10300 0 /d default 3003\ncom.other 10400 0 /d default 3003\n";
+    const LIST: &str = "com.example.app 10234 0 /d default 3003\ndev.rhizome.manager 10300 0 /d default 3003\ncom.other 10400 0 /d default 3003\n";
 
     struct Env {
         root: PathBuf,
@@ -488,7 +488,7 @@ mod tests {
     fn env(name: &str) -> (Env, Resolver, PathBuf) {
         let root = std::env::temp_dir().join(format!("au-grants-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        for (pkg, cert) in [("com.example.app", &b"APPCERT"[..]), ("dev.adbultimate.manager", b"MGRCERT"), ("com.other", b"OTHER")] {
+        for (pkg, cert) in [("com.example.app", &b"APPCERT"[..]), ("dev.rhizome.manager", b"MGRCERT"), ("com.other", b"OTHER")] {
             let d = root.join(format!("app/~~x/{pkg}-y"));
             fs::create_dir_all(&d).unwrap();
             fs::write(d.join("base.apk"), crate::apksig::tests::fake_apk(0x7109_871a, cert, b"")).unwrap();
@@ -554,7 +554,7 @@ mod tests {
         let g = grants(r, None, no_prompt(), 10);
         let e = g.app_access(10234, &CapabilitySet::new(), "demo").unwrap_err();
         assert_eq!(e.code, ErrorCode::PermissionDenied);
-        assert!(e.reason.contains("adb-ultimate grant com.example.app"), "{}", e.reason);
+        assert!(e.reason.contains("rhizome grant com.example.app"), "{}", e.reason);
         let l = g.list();
         assert_eq!(l.pending.len(), 1);
         assert_eq!(l.pending[0].package, "com.example.app");
@@ -587,7 +587,7 @@ mod tests {
         let g = grants(r, None, no_prompt(), 10);
         let err = g.handle("grants.set", Some(&set("com.example.app", &["grants.manage"]))).unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidRequest);
-        assert_eq!(g.handle("grants.set", Some(&set("dev.adbultimate.manager", &[]))).unwrap_err().code, ErrorCode::InvalidRequest);
+        assert_eq!(g.handle("grants.set", Some(&set("dev.rhizome.manager", &[]))).unwrap_err().code, ErrorCode::InvalidRequest);
         assert_eq!(g.handle("grants.set", Some(&set("not.installed", &[]))).unwrap_err().code, ErrorCode::NotFound);
     }
 

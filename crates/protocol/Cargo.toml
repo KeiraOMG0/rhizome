@@ -1,6 +1,6 @@
 [package]
-name = "adb-ultimate-protocol"
-description = "Wire protocol (protobuf messages + framing) for ADB Ultimate"
+name = "rhizome-protocol"
+description = "Wire protocol (protobuf messages + framing) for Rhizome"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

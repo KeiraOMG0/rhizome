@@ -22,7 +22,7 @@ from `SO_PEERCRED` + `SO_PEERSEC`:
 Dangerous capabilities need an explicit request in the handshake **and** an explicit CLI flag.
 
 ## Socket placement
-`/dev/adb_ultimate/` is root-owned (0711), so no other process can pre-create or squat
+`/dev/rhizome/` is root-owned (0711), so no other process can pre-create or squat
 the socket path. That's why an abstract socket was rejected. The socket is 0666 because
 authorization is done per peer, not by file mode.
 
@@ -39,5 +39,5 @@ guard (5 crashes / 60 s → stop until next boot). The module never modifies `/s
 via the root manager, `daemon.enabled = false`, or the provider's safe mode.
 
 ## Planned
-`adb-ultimate trust / trusted-hosts / revoke`, app grants with signing-cert pinning, and
+`rhizome trust / trusted-hosts / revoke`, app grants with signing-cert pinning, and
 per-operation audit records.

@@ -1,5 +1,9 @@
 # Ultimate Root: ecosystem architecture proposal
 
+> **The project has been renamed to Rhizome** (owner decision #9). This document keeps the
+> names "ADB Ultimate" and "Ultimate Root" as they were when it was written. Read "ADB Ultimate"
+> as Rhizome's standard tier and "Ultimate Root" as its advanced tier.
+
 **Status:** proposal, awaiting approval. No implementation. This file is the only repository
 change made for this task.
 **Date:** 2026-11-27. **Author of the brief:** KeiraOMG0 (`ultimate_root.md`).
@@ -16,6 +20,18 @@ Claim labels: **[verified: source]** = checked against this repository's code/te
 source cloned locally, official docs, or an on-device test; **[assumption]** = not verified.
 
 ---
+
+## 0. Owner decisions (2026-11-27)
+
+| # | Decision | Owner answer |
+|---|---|---|
+| 1, 2, 4, 6, 7 | Unified project on top of root providers; standard + advanced tiers; third-party apps never get root; A1 registry; A2 workers + A4 streaming | accepted (no objection) |
+| 3 | Extension trust | **LSPosed-style, open:** anyone can install a module (an APK). The manager discovers it, shows it disabled, and the user enables it and sees and chooses its permissions. Two kinds: *normal modules* (clients with chosen capabilities) and *root modules* (ship a worker run as root, enabled with an explicit "runs as root" warning). Pinned to the signing certificate at enable time; a signer change disables the module. **Replaces** the owner-key signing model in §12–§13. |
+| 5 | Version control | local git, **no GitHub for now** (initialised: baseline commit) |
+| 8 | Next work | done by **agents**. Diagnostics report **what Android reports, as-is**: no spoof detection, by design. Rooted users are assumed to spoof props; the values are labelled "as reported" (the R1 "boot-state evidence" item is dropped) |
+| 9 | Name | **full rename → Rhizome** (done in v0.4.0) |
+| 10 | Root providers | design for **all three: KernelSU, Magisk, APatch**; **only KernelSU is tested** by the owner. Magisk/APatch are left to community testing and labelled "untested" until someone reports results. APatch needs its own provider entry [assumption: details unverified] |
+| 11 | Manager app | **all-in-one, Magisk-like**: the manager is the main app (status, grants, modules, logs, tiers); the CLI stays for the PC |
 
 ## 1. Executive summary
 

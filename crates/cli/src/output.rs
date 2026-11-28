@@ -1,8 +1,8 @@
 //! Rendering: human tables or `--json`. Keeps formatting out of the core library.
 
-use adb_ultimate_core::adb::AdbDevice;
-use adb_ultimate_core::ApiError;
-use adb_ultimate_protocol::v1::{self, RootProvider, SelinuxMode};
+use rhizome_core::adb::AdbDevice;
+use rhizome_core::ApiError;
+use rhizome_protocol::v1::{self, RootProvider, SelinuxMode};
 use serde::Serialize;
 
 pub fn provider_name(p: RootProvider) -> &'static str {
@@ -212,7 +212,7 @@ pub fn print_grants(l: &v1::GrantList, json: bool) {
     }
     if !pending.is_empty() {
         println!();
-        println!("Waiting for approval (approve with `adb-ultimate grant <package>`):");
+        println!("Waiting for approval (approve with `rhizome grant <package>`):");
         for p in &pending {
             println!("  {:<40} uid {:<7} wants {}", p.package, p.uid, p.requested_capabilities.join(","));
         }

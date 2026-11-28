@@ -1,4 +1,4 @@
-package dev.adbultimate.manager;
+package dev.rhizome.manager;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
@@ -11,17 +11,17 @@ import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import dev.adbultimate.client.DaemonClient;
-import dev.adbultimate.proto.Protocol.GrantDecideRequest;
-import dev.adbultimate.proto.Protocol.GrantList;
-import dev.adbultimate.proto.Protocol.GrantRevokeRequest;
-import dev.adbultimate.proto.Protocol.GrantsListRequest;
-import dev.adbultimate.proto.Protocol.HelloResponse;
-import dev.adbultimate.proto.Protocol.Request;
+import dev.rhizome.client.DaemonClient;
+import dev.rhizome.proto.Protocol.GrantDecideRequest;
+import dev.rhizome.proto.Protocol.GrantList;
+import dev.rhizome.proto.Protocol.GrantRevokeRequest;
+import dev.rhizome.proto.Protocol.GrantsListRequest;
+import dev.rhizome.proto.Protocol.HelloResponse;
+import dev.rhizome.proto.Protocol.Request;
 
 /** Manager-side calls to the daemon, run off the main thread with results posted back. */
 final class Daemon {
-    static final String VERSION = "0.3.0";
+    static final String VERSION = "0.4.0";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -38,7 +38,7 @@ final class Daemon {
     /** Opens a manager session (asks for grants.manage), runs {@code call}, closes. */
     static <T> void run(Call<T> call, Done<T> done) {
         IO.execute(() -> {
-            try (DaemonClient c = DaemonClient.connect("ADB Ultimate manager", VERSION,
+            try (DaemonClient c = DaemonClient.connect("Rhizome manager", VERSION,
                     Arrays.asList("device.read", "grants.manage"), 10_000)) {
                 T r = call.run(c);
                 HelloResponse h = c.hello();
@@ -73,7 +73,7 @@ final class Daemon {
             return d.code + ": " + d.reason;
         }
         if (e instanceof java.io.IOException) {
-            return "Cannot reach the daemon (" + e.getMessage() + ").\nIs the ADB Ultimate module installed and running?";
+            return "Cannot reach the daemon (" + e.getMessage() + ").\nIs the Rhizome module installed and running?";
         }
         return e.toString();
     }

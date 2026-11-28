@@ -17,16 +17,16 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use adb_ultimate_core::{ApiError, ErrorCode};
-use adb_ultimate_protocol::v1::{self, frame, response, Frame};
-use adb_ultimate_protocol::{read_frame, write_frame, FrameError};
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1::{self, frame, response, Frame};
+use rhizome_protocol::{read_frame, write_frame, FrameError};
 
 use crate::rotate::RotatingFile;
 use crate::{info, warn};
 
 const IDLE: Duration = Duration::from_secs(120);
 const HELPER_LOG_MAX: u64 = 512 * 1024;
-const MAIN_CLASS: &str = "dev.adbultimate.helper.Main";
+const MAIN_CLASS: &str = "dev.rhizome.helper.Main";
 const APP_PROCESS: &str = "/system/bin/app_process";
 
 struct Running {

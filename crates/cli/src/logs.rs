@@ -1,9 +1,9 @@
-//! Host-side log locations and `adb-ultimate logs`.
+//! Host-side log locations and `rhizome logs`.
 //!
-//! Host operation log: `<state dir>/adb-ultimate/logs/operations.jsonl`, where the state
+//! Host operation log: `<state dir>/rhizome/logs/operations.jsonl`, where the state
 //! dir is %LOCALAPPDATA% on Windows, $XDG_STATE_HOME or ~/.local/state elsewhere.
 //!
-//! Device logs live in `/data/adb/adb-ultimate/logs/` and are read over adb's `exec:`
+//! Device logs live in `/data/adb/rhizome/logs/` and are read over adb's `exec:`
 //! service (directly when adbd is root, else via `su`). They do not need the daemon to be
 //! running, which matters most when it has crashed.
 
@@ -12,10 +12,10 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use adb_ultimate_core::adb::AdbServer;
+use rhizome_core::adb::AdbServer;
 
-use adb_ultimate_core::oplog::{JsonLinesLog, NullLog, OperationLog};
-use adb_ultimate_core::{ApiError, ErrorCode};
+use rhizome_core::oplog::{JsonLinesLog, NullLog, OperationLog};
+use rhizome_core::{ApiError, ErrorCode};
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub enum Stream {
@@ -33,7 +33,7 @@ pub enum Stream {
     DeviceOperations,
 }
 
-pub const DEVICE_LOG_DIR: &str = "/data/adb/adb-ultimate/logs";
+pub const DEVICE_LOG_DIR: &str = "/data/adb/rhizome/logs";
 
 impl Stream {
     /// The device-side file name, for streams that live on the device.
@@ -89,7 +89,7 @@ pub fn log_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
     }?;
-    Some(base.join("adb-ultimate").join("logs"))
+    Some(base.join("rhizome").join("logs"))
 }
 
 fn file_for(s: Stream) -> Option<PathBuf> {

@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# ADB Ultimate supervisor. Boot safety rules:
+# Rhizome supervisor. Boot safety rules:
 #  - Runs in the late_start service stage, which never blocks boot, and returns at once
 #    (everything is in a background subshell).
 #  - The daemon starts only after sys.boot_completed=1, so it never runs during boot.
@@ -7,16 +7,16 @@
 #    boot. A run longer than 10 minutes counts as healthy and resets the count.
 #  - Reboot-loop guard: if 3 boots in a row end within 3 minutes of the daemon starting,
 #    the daemon auto-disables (creates $STATE/disable) and stays off until the file is removed.
-#  - Kill switch: `touch /data/adb/adb-ultimate/disable` (also stops a running supervisor
+#  - Kill switch: `touch /data/adb/rhizome/disable` (also stops a running supervisor
 #    before its next restart).
 #  - Logs are size-capped so a crash loop cannot fill /data.
 # This module has no post-fs-data.sh, no system/ overlay, no sepolicy.rule and no
 # system.prop, which are the parts of a module that can actually break boot.
 MODDIR=${0%/*}
-STATE=/data/adb/adb-ultimate
+STATE=/data/adb/rhizome
 LOGS="$STATE/logs"
 LOG="$LOGS/supervisor.log"
-BIN="$MODDIR/bin/adb-ultimate-daemon"
+BIN="$MODDIR/bin/rhizome-daemon"
 GUARD="$STATE/boot_guard"
 DISABLE="$STATE/disable"
 

@@ -1,4 +1,4 @@
-# ADB Ultimate — CLAUDE.md
+# Rhizome — CLAUDE.md
 
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
@@ -62,12 +62,12 @@ Every milestone must: compile · install · run · have a clear test · not regr
 ## Architecture
 
 ```
-PC: adb-ultimate CLI (/ GUI later)
+PC: rhizome CLI (/ GUI later)
         │  core lib → RPC client
         ▼
    ADB transport (stock adb server / adbd)
         ▼
-On device: adb-ultimate-daemon (Rust, root)
+On device: rhizome-daemon (Rust, root)
         ├── RPC server
         ├── capability detector
         ├── device / packages / process / fs / logging / diagnostics / perf
@@ -108,7 +108,7 @@ The rest of the code talks to a generic privilege/capability interface. Provider
 ## Repo layout (starting point; change it if there is a technically better option, and explain why)
 
 ```
-adb-ultimate/
+rhizome/
 ├── Cargo.toml            # workspace
 ├── crates/
 │   ├── core/  protocol/  adb/  transport/  device/
@@ -126,14 +126,14 @@ adb-ultimate/
 ```
 module/
 ├── module.prop
-├── bin/adb-ultimate-daemon
+├── bin/rhizome-daemon
 ├── service.sh            # start daemon, backgrounded, non-blocking
 ├── boot-completed.sh     # verify Magisk support before relying on it
 ├── action.sh
 ├── webroot/              # KernelSU WebUI, later
 └── config/
 ```
-The spec originally listed `initrc/adb-ultimate.rc`. Verify whether either root provider actually loads custom `.rc` files from a module before using one. Prefer systemless mechanisms. Never modify `/system`.
+The spec originally listed `initrc/rhizome.rc`. Verify whether either root provider actually loads custom `.rc` files from a module before using one. Prefer systemless mechanisms. Never modify `/system`.
 
 ---
 
@@ -147,7 +147,7 @@ The spec originally listed `initrc/adb-ultimate.rc`. Verify whether either root 
 
 ```json
 {
-  "protocol": 1, "daemon": "ADB Ultimate", "version": "0.1.0",
+  "protocol": 1, "daemon": "Rhizome", "version": "0.1.0",
   "android_api": 36, "architecture": "arm64-v8a",
   "root": true, "root_provider": "kernelsu",
   "selinux": "enforcing", "verified_boot": "green",
@@ -179,7 +179,7 @@ Never return a bare `Error`, `SecurityException`, or `Command failed`.
 - Trust and transport come from ADB initially (adb host auth = trust boundary)
 - The daemon is reachable only via the ADB channel. No public listener.
 - Host↔device capability negotiation happens on every connection
-- Later: `adb-ultimate trust`, `trusted-hosts`, `revoke`, plus operation-level permissions
+- Later: `rhizome trust`, `trusted-hosts`, `revoke`, plus operation-level permissions
 - Dangerous operations require an explicit flag **and** the matching capability
 - Boot safety: if the daemon crashes, has an invalid config, or fails to start, Android still boots. The module can be disabled; provide a rescue/disable path.
 - Conservative defaults. Config is separate from code, and secrets are never stored in plaintext config.
@@ -190,7 +190,7 @@ Config keys (initial): `daemon.enabled`, `daemon.autostart`, `daemon.log_level`,
 
 Three separate streams: **host**, **daemon**, **operation**.
 Each operation record holds: timestamp · request_id · device · operation · duration · result.
-CLI: `adb-ultimate logs {daemon|host|operations}`
+CLI: `rhizome logs {daemon|host|operations}`
 
 ---
 
@@ -199,8 +199,8 @@ CLI: `adb-ultimate logs {daemon|host|operations}`
 Research and answer these, then record the answers in `docs/ARCHITECTURE.md`:
 
 1. **Host↔daemon channel over unmodified ADB.** Candidates:
-   - `adb forward tcp:N localabstract:adb-ultimate` → daemon listens on an abstract UNIX socket
-   - `adb shell su -c 'adb-ultimate-daemon --stdio'` → RPC over the shell stream (spawn per session, no persistent listener)
+   - `adb forward tcp:N localabstract:rhizome` → daemon listens on an abstract UNIX socket
+   - `adb shell su -c 'rhizome-daemon --stdio'` → RPC over the shell stream (spawn per session, no persistent listener)
    - `adb forward` to a filesystem UNIX socket
 
    Check that adbd (shell domain) is allowed **under SELinux enforcing** to connect to a socket created by the root daemon's domain (KernelSU `su` domain vs Magisk `magisk` domain differ). Weigh auth implications: an abstract socket is reachable by any local app.
@@ -226,7 +226,7 @@ Research and answer these, then record the answers in `docs/ARCHITECTURE.md`:
 - [ ] `proto/` with `Hello`/`HelloResponse`, `Request`/`Response` envelope, and `Error`
 - [ ] Daemon: start up, then report version, API level, ABI, root, root provider, SELinux, capabilities. Minimal RPC endpoint.
 - [ ] KernelSU module: installs, starts the daemon, survives reboot, boots normally if the daemon fails
-- [ ] CLI: `adb-ultimate devices`, `adb-ultimate device info [--json]`, with `--device SERIAL` support
+- [ ] CLI: `rhizome devices`, `rhizome device info [--json]`, with `--device SERIAL` support
 - [ ] Tests: protocol round-trip, handshake, capability negotiation, error serialization
 - [ ] Docs: README, ARCHITECTURE, PROTOCOL, CAPABILITIES, DEVELOPMENT, SECURITY, TROUBLESHOOTING
 
@@ -234,11 +234,11 @@ Research and answer these, then record the answers in `docs/ARCHITECTURE.md`:
 
 **Acceptance test:**
 ```
-$ adb-ultimate devices
+$ rhizome devices
 ID       Model         Android  Backend   State
 ABC123   Pixel 8 Pro   16       KernelSU  Online
 
-$ adb-ultimate device info
+$ rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
 Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.1.0
 ```

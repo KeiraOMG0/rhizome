@@ -11,8 +11,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use adb_ultimate_core::{ApiError, ErrorCode};
-use adb_ultimate_protocol::v1;
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1;
 
 /// First app uid (Process.FIRST_APPLICATION_UID).
 pub const FIRST_APP_UID: u32 = 10_000;
@@ -173,7 +173,7 @@ pub fn check_signal_target(p: &v1::Process, self_pid: i32) -> Result<(), String>
         return Err("refusing to signal a kernel thread".into());
     }
     if p.pid == self_pid {
-        return Err("refusing to signal the ADB Ultimate daemon itself".into());
+        return Err("refusing to signal the Rhizome daemon itself".into());
     }
     if p.uid < FIRST_APP_UID {
         return Err(format!(

@@ -1,14 +1,14 @@
-//! `adb-ultimate process ...` (M3): list / info / tree / monitor / signal.
+//! `rhizome process ...` (M3): list / info / tree / monitor / signal.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use adb_ultimate_core::adb::AdbServer;
-use adb_ultimate_core::client::Client;
-use adb_ultimate_core::connect::select_device;
-use adb_ultimate_core::oplog::OperationLog;
-use adb_ultimate_core::{ApiError, ErrorCode};
-use adb_ultimate_protocol::v1::{self, request::Body, response};
+use rhizome_core::adb::AdbServer;
+use rhizome_core::client::Client;
+use rhizome_core::connect::select_device;
+use rhizome_core::oplog::OperationLog;
+use rhizome_core::{ApiError, ErrorCode};
+use rhizome_protocol::v1::{self, request::Body, response};
 use serde::Serialize;
 
 use crate::{connect, Cli, ProcessCmd, SortKey};

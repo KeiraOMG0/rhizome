@@ -1,4 +1,4 @@
-//! `adb-ultimate` CLI: a thin front-end over adb-ultimate-core.
+//! `rhizome` CLI: a thin front-end over rhizome-core.
 
 #![allow(clippy::result_large_err)] // see crates/core/src/lib.rs
 
@@ -10,16 +10,16 @@ mod output;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use adb_ultimate_core::adb::AdbServer;
-use adb_ultimate_core::client::Client;
-use adb_ultimate_core::connect::{connect_daemon, connect_daemon_exec, select_device};
-use adb_ultimate_core::ApiError;
+use rhizome_core::adb::AdbServer;
+use rhizome_core::client::Client;
+use rhizome_core::connect::{connect_daemon, connect_daemon_exec, select_device};
+use rhizome_core::ApiError;
 use clap::{Parser, Subcommand};
 
 use output::{DeviceInfoView, DeviceRow};
 
 #[derive(Parser)]
-#[command(name = "adb-ultimate", version, about = "Root-first Android device administration on top of stock ADB")]
+#[command(name = "rhizome", version, about = "Root-first Android device administration on top of stock ADB")]
 struct Cli {
     /// Emit machine-readable JSON (results on stdout, errors as structured JSON on stdout).
     #[arg(long, global = true)]
@@ -262,7 +262,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Apps { cmd } => apps::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Process { cmd } => process::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
-            use adb_ultimate_protocol::v1;
+            use rhizome_protocol::v1;
             let devices = adb.devices()?;
             let dev = select_device(&devices, cli.device.as_deref())?;
             let mut client = connect(cli, &adb, &dev.serial, &["grants.manage"], timeout)?;

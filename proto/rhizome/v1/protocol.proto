@@ -1,4 +1,4 @@
-// ADB Ultimate host <-> daemon protocol, version 1.
+// Rhizome host <-> daemon protocol, version 1.
 //
 // Wire format: each message is one `Frame`, prefixed by its length as an
 // unsigned 32-bit big-endian integer. Max frame size: 16 MiB.
@@ -11,10 +11,10 @@
 // new oneof arms only. Breaking changes bump PROTOCOL_VERSION.
 syntax = "proto3";
 
-package adb_ultimate.v1;
+package rhizome.v1;
 
 // Java (lite) code for the Android apps is generated from this same file.
-option java_package = "dev.adbultimate.proto";
+option java_package = "dev.rhizome.proto";
 option java_outer_classname = "Protocol";
 
 message Frame {

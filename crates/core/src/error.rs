@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use adb_ultimate_protocol::v1;
+use rhizome_protocol::v1;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

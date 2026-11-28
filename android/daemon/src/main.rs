@@ -1,4 +1,4 @@
-//! adb-ultimate-daemon: on-device root daemon.
+//! rhizome-daemon: on-device root daemon.
 //!
 //! Modes:
 //!   --socket PATH   listen on a UNIX socket (default; started by the module's service.sh)
@@ -34,7 +34,7 @@ mod server;
 
 #[cfg(not(unix))]
 fn main() {
-    eprintln!("adb-ultimate-daemon only runs on Android (build with: cargo ndk -t arm64-v8a build -p adb-ultimate-daemon)");
+    eprintln!("rhizome-daemon only runs on Android (build with: cargo ndk -t arm64-v8a build -p rhizome-daemon)");
     std::process::exit(2);
 }
 
@@ -49,19 +49,19 @@ mod unix_main {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use adb_ultimate_core::capability::CapabilitySet;
-    use adb_ultimate_core::oplog::{JsonLinesLog, NullLog, OperationLog};
-    use adb_ultimate_core::peer::PeerClass;
-    use adb_ultimate_core::capability::Capability;
-    use adb_ultimate_core::session::{serve, AppAccess, DeviceBackend, DeviceFacts};
-    use adb_ultimate_core::{ApiError, DAEMON_SOCKET};
-    use adb_ultimate_protocol::v1;
+    use rhizome_core::capability::CapabilitySet;
+    use rhizome_core::oplog::{JsonLinesLog, NullLog, OperationLog};
+    use rhizome_core::peer::PeerClass;
+    use rhizome_core::capability::Capability;
+    use rhizome_core::session::{serve, AppAccess, DeviceBackend, DeviceFacts};
+    use rhizome_core::{ApiError, DAEMON_SOCKET};
+    use rhizome_protocol::v1;
 
     use crate::config::{self, Config};
     use crate::detect::{self, Snapshot};
     use std::time::Duration;
 
-    use adb_ultimate_core::ErrorCode;
+    use rhizome_core::ErrorCode;
 
     use crate::apps::Resolver;
     use crate::helper::Helper;
@@ -104,7 +104,7 @@ mod unix_main {
                 // DEV/TEST: act as a client: connect to --socket, handshake, print the result, exit.
                 "--probe" => a.probe = true,
                 "--version" => {
-                    println!("adb-ultimate-daemon {}", adb_ultimate_core::VERSION);
+                    println!("rhizome-daemon {}", rhizome_core::VERSION);
                     std::process::exit(0);
                 }
                 other => return Err(format!("unknown argument `{other}`")),
@@ -192,7 +192,7 @@ mod unix_main {
                 Ok(m) if m.cert_sha256 == pin => {}
                 _ => return false,
             }
-            let user = (p.uid / adb_ultimate_core::peer::PER_USER_RANGE).to_string();
+            let user = (p.uid / rhizome_core::peer::PER_USER_RANGE).to_string();
             let uid = p.uid.to_string();
             let caps = p.capabilities.join(",");
             let component = format!("{MANAGER_PACKAGE}/.GrantPromptActivity");
@@ -231,7 +231,7 @@ mod unix_main {
         let args = match parse_args() {
             Ok(a) => a,
             Err(e) => {
-                let _ = writeln!(std::io::stderr(), "adb-ultimate-daemon: {e}");
+                let _ = writeln!(std::io::stderr(), "rhizome-daemon: {e}");
                 return 2;
             }
         };
@@ -273,8 +273,8 @@ mod unix_main {
         }
         let det = &snap.detection;
         info!(
-            "adb-ultimate-daemon {} starting: provider={:?} confidence={:?} signals={:?} api={} abi={} selinux={:?}",
-            adb_ultimate_core::VERSION,
+            "rhizome-daemon {} starting: provider={:?} confidence={:?} signals={:?} api={} abi={} selinux={:?}",
+            rhizome_core::VERSION,
             det.provider,
             det.confidence,
             det.signals,
@@ -310,7 +310,7 @@ mod unix_main {
             }
         });
         if manager_cert.is_none() {
-            info!("no manager certificate configured; app grants only via `adb-ultimate grant`");
+            info!("no manager certificate configured; app grants only via `rhizome grant`");
         }
         let (grants, problems) = Grants::new(GrantsConfig {
             store_path: args.state_dir.as_ref().map(|d| d.join("grants.json")),
@@ -369,7 +369,7 @@ mod unix_main {
                 return 1;
             }
         };
-        match adb_ultimate_core::client::Client::handshake(stream, "local", &[]) {
+        match rhizome_core::client::Client::handshake(stream, "local", &[]) {
             Ok(c) => {
                 let h = c.hello();
                 println!("probe: OK peer_class={} granted={:?} provider={:?}", h.peer_class, h.granted_capabilities, h.root_provider());

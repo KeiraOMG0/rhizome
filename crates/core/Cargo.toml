@@ -1,6 +1,6 @@
 [package]
-name = "adb-ultimate-core"
-description = "Core library for ADB Ultimate: capabilities, errors, RPC client/session, adb server client"
+name = "rhizome-core"
+description = "Core library for Rhizome: capabilities, errors, RPC client/session, adb server client"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-adb-ultimate-protocol.workspace = true
+rhizome-protocol.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true

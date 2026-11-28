@@ -1,4 +1,4 @@
-//! ADB Ultimate core library. The CLI (and later the GUI) are thin front-ends over this.
+//! Rhizome core library. The CLI (and later the GUI) are thin front-ends over this.
 
 // ApiError is deliberately rich (spec-mandated fields) and only built on failure paths.
 #![allow(clippy::result_large_err)]
@@ -17,10 +17,10 @@ pub use capability::{Capability, CapabilitySet};
 pub use error::{ApiError, ErrorCode};
 
 /// Daemon display name, as reported in `HelloResponse.daemon_name`.
-pub const DAEMON_NAME: &str = "ADB Ultimate";
+pub const DAEMON_NAME: &str = "Rhizome";
 /// Version of this build (shared by host and daemon; they are built from one workspace).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Device-side socket the daemon listens on.
 /// PROPOSAL (docs/ARCHITECTURE.md §1) — not final until the architecture is approved.
-pub const DAEMON_SOCKET: &str = "/dev/adb_ultimate/daemon.sock";
+pub const DAEMON_SOCKET: &str = "/dev/rhizome/daemon.sock";

@@ -3,8 +3,8 @@
 use std::io::{Read, Write};
 use std::time::Instant;
 
-use adb_ultimate_protocol::v1::{self, frame, request, response, Frame};
-use adb_ultimate_protocol::{read_frame, write_frame, FrameError, PROTOCOL_VERSION};
+use rhizome_protocol::v1::{self, frame, request, response, Frame};
+use rhizome_protocol::{read_frame, write_frame, FrameError, PROTOCOL_VERSION};
 
 use crate::error::{ApiError, ErrorCode};
 use crate::oplog::{OperationLog, OperationRecord};
@@ -29,7 +29,7 @@ impl<S: Read + Write> Client<S> {
     pub fn handshake(mut stream: S, device: &str, requested: &[&str]) -> Result<Self, ApiError> {
         let hello = v1::Hello {
             protocol_version: PROTOCOL_VERSION,
-            client_name: "adb-ultimate".into(),
+            client_name: "rhizome".into(),
             client_version: crate::VERSION.into(),
             requested_capabilities: requested.iter().map(|s| s.to_string()).collect(),
         };

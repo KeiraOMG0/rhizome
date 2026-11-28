@@ -1,6 +1,6 @@
 [package]
-name = "adb-ultimate-cli"
-description = "adb-ultimate command-line front-end"
+name = "rhizome-cli"
+description = "rhizome command-line front-end"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -8,12 +8,12 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "adb-ultimate"
+name = "rhizome"
 path = "src/main.rs"
 
 [dependencies]
-adb-ultimate-core.workspace = true
-adb-ultimate-protocol.workspace = true
+rhizome-core.workspace = true
+rhizome-protocol.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -12,7 +12,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use adb_ultimate_core::peer::PER_USER_RANGE;
+use rhizome_core::peer::PER_USER_RANGE;
 
 pub const PACKAGES_LIST: &str = "/data/system/packages.list";
 pub const DATA_APP: &str = "/data/app";
@@ -142,7 +142,7 @@ com.example.app 10234 0 /data/user/0/com.example.app default:targetSdkVersion=34
 com.android.shared1 10050 0 /data/user/0/a platform none 0 1
 com.android.shared2 10050 0 /data/user/0/b platform none 0 1
 broken-line
-dev.adbultimate.manager 10300 0 /data/user/0/dev.adbultimate.manager default 3003 0 1
+dev.rhizome.manager 10300 0 /data/user/0/dev.rhizome.manager default 3003 0 1
 ";
 
     #[test]
@@ -162,7 +162,7 @@ dev.adbultimate.manager 10300 0 /data/user/0/dev.adbultimate.manager default 300
         let app = root.join("app/~~r4nd==/com.example.app-xyz==");
         fs::create_dir_all(&app).unwrap();
         fs::write(app.join("base.apk"), crate::apksig::tests::fake_apk(0x7109_871a, b"CERT", b"")).unwrap();
-        let old = root.join("app/dev.adbultimate.manager-1");
+        let old = root.join("app/dev.rhizome.manager-1");
         fs::create_dir_all(&old).unwrap();
         fs::write(old.join("base.apk"), crate::apksig::tests::fake_apk(0x7109_871a, b"MGR", b"")).unwrap();
         fs::write(root.join("packages.list"), LIST).unwrap();
@@ -176,7 +176,7 @@ dev.adbultimate.manager 10300 0 /data/user/0/dev.adbultimate.manager default 300
         let id = r.by_uid(10234).unwrap();
         assert_eq!(id.package, "com.example.app");
         assert_eq!(id.cert_sha256, crate::apksig::hex(&<sha2::Sha256 as sha2::Digest>::digest(b"CERT")));
-        assert_eq!(r.by_package("dev.adbultimate.manager").unwrap().uid, 10300);
+        assert_eq!(r.by_package("dev.rhizome.manager").unwrap().uid, 10300);
         assert_eq!(r.by_uid(10050), Err(ResolveError::SharedUid(10050, "com.android.shared1,com.android.shared2".into())));
         assert_eq!(r.by_uid(10999), Err(ResolveError::UnknownUid(10999)));
         assert_eq!(r.by_package("nope"), Err(ResolveError::UnknownPackage("nope".into())));

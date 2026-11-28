@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.adbultimate.manager">
+    package="dev.rhizome.manager">
 
     <!-- To show the names and icons of apps that ask for access. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
-        android:label="ADB Ultimate"
+        android:label="Rhizome"
         android:icon="@android:drawable/sym_def_app_icon"
         android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
