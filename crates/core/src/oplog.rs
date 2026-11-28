@@ -1,5 +1,6 @@
 //! Operation log: one JSON line per operation, on both host and daemon.
-//! Fields: timestamp · request_id · device · operation · duration · result.
+//! Fields: timestamp · request_id · device · operation · duration · result, plus the peer class
+//! (daemon) and the target path(s) of filesystem operations (`target`, e.g. `/a -> /b`).
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -18,6 +19,9 @@ pub struct OperationRecord {
     pub result: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub peer: String,
+    /// What the operation acted on, when it names a path (fs.*): `path`, or `from -> to`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub target: String,
 }
 
 impl OperationRecord {
@@ -30,7 +34,14 @@ impl OperationRecord {
             duration_ms: took.as_millis() as u64,
             result: result.into(),
             peer: peer.into(),
+            target: String::new(),
         }
+    }
+
+    /// Sets [`OperationRecord::target`].
+    pub fn with_target(mut self, target: impl Into<String>) -> Self {
+        self.target = target.into();
+        self
     }
 }
 
@@ -85,5 +96,10 @@ mod tests {
         assert_eq!(v["duration_ms"], 3);
         assert_eq!(v["result"], "ok");
         assert!(serde_json::from_str::<serde_json::Value>(lines[1]).unwrap().get("peer").is_none());
+        assert!(v.get("target").is_none(), "empty target is omitted");
+        let log = JsonLinesLog::new(Vec::new());
+        log.record(&OperationRecord::now("r3", "SER", "fs.rename", Duration::ZERO, "ok", "host").with_target("/a -> /b"));
+        let v: serde_json::Value = serde_json::from_str(String::from_utf8(log.into_inner()).unwrap().trim()).unwrap();
+        assert_eq!(v["target"], "/a -> /b");
     }
 }

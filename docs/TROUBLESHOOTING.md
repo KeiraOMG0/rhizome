@@ -25,6 +25,21 @@
 | `fs pull` gives `is a directory` / `is a char` / `is a fifo` / `kernel pseudo filesystem` | Only regular files on real filesystems can be pulled. Devices, FIFOs, sockets and files under /proc, /sys, debugfs etc. are refused because reading them can block or have side effects. |
 | `fs pull` gives `local file already exists` | Add `--force`, or give another local path. A failed pull leaves no partial file (it writes `<name>.rhizome-part` and renames at the end). |
 | `fs ls` shows `(showing the first 10000 of N entries by name)` | Listings are capped at 10 000 entries; the rest is not sent. List a narrower directory. |
+| `fs push/mkdir/rm/mv/chmod` gives `PERMISSION_DENIED ... capability was not granted` (`files.write`) | Old CLI, or an app without a `files.write` grant. The CLI requests it for write commands; apps need an explicit grant (`rhizome grant <pkg> --caps files.write`). |
+| `fs ...` gives `CAPABILITY_UNAVAILABLE ... files.write` | The daemon is not running as root, or is older than M4 writes. Check `rhizome capabilities`. |
+| `PERMISSION_DENIED ... refused: /data/adb is protected` (or `/data/system`, `/data/misc`) | Deliberate: a mistake there can stop the phone from booting. Only if you really must: `files.allow_protected = true` in `/data/adb/rhizome/config`, restart the daemon, and turn it off again afterwards. |
+| `PERMISSION_DENIED ... refused: /system is protected` (or `/`, `/proc`, `/sys`, `/dev`, `/vendor`, `/apex`, `/metadata`, ...) | Always refused, no override. Use a root module (overlay) to change system files. |
+| `PERMISSION_DENIED ... the path resolves to ...` | A symlink in a parent directory points into a protected area; the real location is checked too. |
+| `PERMISSION_DENIED ... is a mount point` / `kernel pseudo filesystem` / `another filesystem is mounted here` | Mount points are never removed, renamed or replaced, recursive remove never crosses into another mount, and nothing on proc/sysfs/... is written. Unmount first, or work inside the mount. |
+| `fs push` gives `already exists; set overwrite` | Add `--force` to replace it (owner, mode and SELinux label of the old file are kept). |
+| `fs push` / `fs chmod` gives `is a symbolic link` | Symlinks are never written through or chmod'ed. Use the target path (`fs stat` shows it). `fs rm` removes the link itself. |
+| `fs push` gives `not enough free space` | The destination needs the file size plus 1 MiB free. |
+| `fs push` gives `received N bytes, expected exactly M` | The local file changed size during the upload. Nothing was written; retry. |
+| `fs rm` gives `add --confirm` / `directory is not empty` | `rm` needs `--confirm`; non-empty directories need `-r`. |
+| `fs rm -r` gives `more than 100000 entries` | Refused up front (nothing removed). Remove subdirectories one by one. |
+| `fs mv` gives `different filesystems` | `mv` only renames within one filesystem; pull and push (then rm) instead. |
+| `mode ... sets setuid/setgid` | setuid/setgid bits (04000/02000) are refused by design. |
+| An app breaks after `fs push` into its data directory | Push copies the parent's owner and SELinux context for new files; where Android labels files differently from their directory, run `restorecon -R <dir>` as root. |
 | `PROTOCOL_VERSION_MISMATCH` | Host CLI and daemon from different releases; update both. |
 | `TRANSPORT: frame of N bytes exceeds ...` | Something other than the daemon wrote to the stream (e.g. a shell error). On Git Bash, set `MSYS_NO_PATHCONV=1` (paths got rewritten). |
 | `NOT_FOUND ... device.select` | Serial not in `adb devices`. |

@@ -232,7 +232,7 @@ Verified on the emulator:
 - M2 extras: permission grant and revoke (refusing non-runtime and unrequested permissions),
   storage stats, force-stop.
 
-## 2c. Filesystem, read-only (M4)
+## 2c. Filesystem (M4): read-only, then writes
 
 **Source: syscalls in the daemon** (`android/daemon/src/fsops.rs`): `lstat`, `readdir`,
 `readlink`, `lgetxattr(security.selinux)`, `open`/`fstat`, bionic `getpwuid_r`/`getgrgid_r`
@@ -246,6 +246,20 @@ refuses everything but regular files *before opening* (no FIFOs, sockets, device
 proc/sysfs/debugfs/...), refuses a final symlink unless `follow_symlinks` (then reports the
 resolved target), opens with `O_NOFOLLOW|O_NONBLOCK` and re-checks device+inode with `fstat`.
 Pull uses the A4 download stream. Details: PROTOCOL.md (`fs.*`).
+
+**Writes** (`android/daemon/src/fswrite.rs`, capability `files.write`, dangerous): `fs.push`
+(A4 upload stream), `fs.mkdir`, `fs.remove`, `fs.rename`, `fs.chmod`, all syscalls
+(`openat`/`mkdirat`/`unlinkat`/`renameat`/raw `renameat2`, `fchown`/`fchmod`/`fsetxattr`,
+`fsync`, `fstatvfs`). Each target is "prepared" once: normalise, protected-path rules on the
+requested path, open the parent directory, read its real path from `/proc/self/fd`, rules
+again on the real location, refuse mount points and pseudo filesystems (mountinfo + `st_dev`),
+lstat the final component; the operation then runs relative to the open parent. Push writes a
+temporary file next to the target, copies owner/mode/label (from the replaced file, or the
+parent directory for a new one), fsyncs and renames atomically; the temporary file is deleted
+on any failure (the upload sink's `Drop`). Recursive remove checks the whole tree before
+deleting anything. The session calls `DeviceBackend::audit` for every `files.write` request;
+the daemon logs it to daemon.log, and `operations.jsonl` gets the path as `target`. Rules and
+limitations: SECURITY.md ("Filesystem writes"); wire details: PROTOCOL.md.
 
 ## 2d. Modules (P3)
 

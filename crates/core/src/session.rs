@@ -90,6 +90,10 @@ pub trait DeviceBackend {
     fn module_call(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no module support"))
     }
+    /// Audit hook, called after every request for a `files.write` operation (served, refused
+    /// or failed) with the peer and the outcome ("ok" or the error code). The daemon writes it
+    /// to daemon.log; the default does nothing.
+    fn audit(&self, _peer: &PeerClass, _req: &v1::Request, _outcome: &str) {}
     /// Capabilities that exist only while some runtime state holds, e.g. `mod.<package>` for
     /// each root module enabled with root. Added to [`DeviceBackend::detected`] for the
     /// handshake and checked again (fresh) for every module call.
@@ -104,6 +108,24 @@ pub trait DeviceBackend {
     fn capability_backend(&self, _cap: &Capability) -> String {
         self.backend_name().into()
     }
+}
+
+/// The path(s) a filesystem request names, for logs: `path`, or `from -> to` for fs.rename.
+/// Empty for every other request.
+pub fn request_target(req: &v1::Request) -> String {
+    use request::Body as B;
+    match &req.body {
+        Some(B::FsStat(r)) => r.path.clone(),
+        Some(B::FsList(r)) => r.path.clone(),
+        Some(B::FsPull(r)) => r.path.clone(),
+        Some(B::FsPush(r)) => r.path.clone(),
+        Some(B::FsMkdir(r)) => r.path.clone(),
+        Some(B::FsRemove(r)) => r.path.clone(),
+        Some(B::FsChmod(r)) => r.path.clone(),
+        Some(B::FsRename(r)) => format!("{} -> {}", r.from, r.to),
+        _ => String::new(),
+    }
+    .replace('\0', "\\0")
 }
 
 /// Operation name -> capability it requires (a registry lookup). `None` for operations that
@@ -241,7 +263,10 @@ where
                 (outcome, end)
             }
         };
-        log.record(&OperationRecord::now(&req.request_id, &req.device, &req.operation, start.elapsed(), &outcome, class_name));
+        if registry::lookup(&req.operation).is_some_and(|o| o.capability == Some(Capability::FilesWrite)) {
+            backend.audit(peer, &req, &outcome);
+        }
+        log.record(&OperationRecord::now(&req.request_id, &req.device, &req.operation, start.elapsed(), &outcome, class_name).with_target(request_target(&req)));
         if let Some(end) = end {
             return end;
         }

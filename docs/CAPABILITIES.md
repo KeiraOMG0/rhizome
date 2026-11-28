@@ -9,8 +9,8 @@ Nothing is inferred from Android version or root provider.
 | `device.read` | no | device identity, build, root/SELinux facts | **implemented** (detected when model + API props are readable) |
 | `packages.read` | no | list/inspect packages (`apps list`, `apps info`) | **implemented (M2)**: detected when root and the framework helper is installed |
 | `packages.manage` | **yes** | install/uninstall/enable/disable | **implemented (M2)**: same detection; CLI needs `--confirm`; system apps are refused |
-| `files.read` | no | list/stat/pull (`fs.stat`, `fs.list`, `fs.pull`) | **implemented (M4, read-only)**: detected when the daemon runs as root; backend `fs`; syscalls only, regular files only for pull, no write operations |
-| `files.write` | **yes** | push/modify | M4, after the read-only part (not detected: `not implemented yet (planned: M4, after the read-only part)`) |
+| `files.read` | no | list/stat/pull (`fs.stat`, `fs.list`, `fs.pull`) | **implemented (M4, read-only)**: detected when the daemon runs as root; backend `fs`; syscalls only, regular files only for pull |
+| `files.write` | **yes** | push/mkdir/remove/rename/chmod (`fs.push`, `fs.mkdir`, `fs.remove`, `fs.rename`, `fs.chmod`) | **implemented (M4 writes)**: detected when the daemon runs as root (`requires root` otherwise); backend `fs`; never granted by an empty request; protected paths (`/`, /proc, /sys, /dev, the system partitions, /metadata, /data/adb, /data/system, /data/misc), pseudo filesystems and mount points refused; final symlinks never followed; no special files; setuid/setgid refused; every request audited ([SECURITY](SECURITY.md#filesystem-writes-m4)); CLI `rm` needs `--confirm` |
 | `process.read` | no | process list/info/tree/monitor | **implemented (M3)**: from /proc; detected when /proc is readable as root |
 | `process.control` | **yes** | signal/kill, app force-stop | **implemented (M3)**: app processes only (uid >= 10000); CLI needs `--confirm` |
 | `system.control` | **yes** | settings, reboot, ... | later |

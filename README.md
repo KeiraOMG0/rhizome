@@ -33,7 +33,14 @@ Commands:
 - `fs ls <path> [-a]`, `fs stat <path>`, `fs pull <device-path> [<local>] [--force] [-L]`:
   read-only device filesystem (mode, owner, SELinux context, times, mount point and fs type).
   Pull copies regular files only, keeps the modification time, and does not overwrite a local
-  file without `--force`. No write commands yet.
+  file without `--force`.
+- `fs push <local> <device-path> [--force] [--mode 0644] [-p]`, `fs mkdir <path> [-p] [--mode 0755]`,
+  `fs rm <path> [-r] --confirm`, `fs mv <from> <to> [--force]`, `fs chmod <mode> <path>`:
+  device filesystem writes (capability `files.write`, requested explicitly). Push is atomic
+  (temporary file + rename) and keeps a replaced file's owner, mode and SELinux label.
+  `/`, /system and the other partitions, /proc, /sys, /dev, /metadata, /data/adb, /data/system,
+  /data/misc, mount points and pseudo filesystems are refused; symlinks are never written
+  through; setuid/setgid modes are refused. See docs/SECURITY.md.
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.

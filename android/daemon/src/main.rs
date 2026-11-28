@@ -22,6 +22,7 @@ mod capinfo;
 mod config;
 mod crash;
 mod fsops;
+mod fswrite;
 #[cfg(unix)]
 mod detect;
 mod grants;
@@ -126,6 +127,8 @@ mod unix_main {
         logs: Option<crate::logread::LogDir>,
         /// fs.stat / fs.list / fs.pull (M4, read-only).
         fs: crate::fsops::Fs,
+        /// fs.push / fs.mkdir / fs.remove / fs.rename / fs.chmod (M4 writes).
+        fsw: crate::fswrite::FsWrite,
         /// Modules (P3): discovery, modules.json, root module workers.
         modules: crate::modules::Modules,
     }
@@ -188,6 +191,10 @@ mod unix_main {
             match &req.body {
                 Some(Body::FsStat(r)) => self.fs.stat(r).map(R::FileStat),
                 Some(Body::FsList(r)) => self.fs.list(r).map(R::FileList),
+                Some(Body::FsMkdir(r)) => self.fsw.mkdir(r).map(R::FsWrite),
+                Some(Body::FsRemove(r)) => self.fsw.remove(r).map(R::FsWrite),
+                Some(Body::FsRename(r)) => self.fsw.rename(r).map(R::FsWrite),
+                Some(Body::FsChmod(r)) => self.fsw.chmod(r).map(R::FsWrite),
                 _ => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "request body does not match the operation")),
             }
         }
@@ -211,6 +218,19 @@ mod unix_main {
                 }
                 _ => Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "no download backend for the operation").backend(self.name)),
             }
+        }
+        fn upload(&self, req: &v1::Request) -> Result<Box<dyn rhizome_core::stream::UploadSink + '_>, ApiError> {
+            match &req.body {
+                Some(v1::request::Body::FsPush(r)) => self.fsw.push(r),
+                _ => Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "no upload backend for the operation").backend(self.name)),
+            }
+        }
+        fn audit(&self, peer: &PeerClass, req: &v1::Request, outcome: &str) {
+            let who = match peer {
+                PeerClass::App { uid } => format!("app uid={uid}"),
+                other => other.as_str().to_string(),
+            };
+            info!("audit {} {} peer={who} result={outcome}", req.operation, crate::fswrite::audit_details(req));
         }
         fn modules(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::ModuleList, ApiError> {
             let r = self.modules.handle(operation, body, &self.grants);
@@ -340,6 +360,9 @@ mod unix_main {
             snap.detected.insert(Capability::GrantsManage);
             // Read-only filesystem access (M4): root can lstat/readdir/open anything SELinux allows.
             snap.detected.insert(Capability::FilesRead);
+            // Filesystem writes (M4): dangerous, so only granted when requested explicitly
+            // (host/root) or granted to an app by the user.
+            snap.detected.insert(Capability::FilesWrite);
             if helper_jar.is_some() {
                 snap.detected.insert(Capability::PackagesRead);
                 snap.detected.insert(Capability::PackagesManage);
@@ -424,7 +447,10 @@ mod unix_main {
             info!("modules: {p}");
         }
         let logs = log_dir.clone().map(crate::logread::LogDir::new);
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), modules });
+        if cfg.files_allow_protected {
+            warn!("files.allow_protected = true: fs writes may change /data/adb, /data/system and /data/misc");
+        }
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.
