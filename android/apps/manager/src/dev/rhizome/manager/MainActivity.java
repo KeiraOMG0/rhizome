@@ -13,7 +13,8 @@ import android.widget.TextView;
 import java.util.function.Consumer;
 
 /**
- * The all-in-one manager: Home (daemon status, capabilities), Device (diagnostics), Modules,
+ * The all-in-one manager: Home (daemon status, capabilities), Device (live performance and
+ * diagnostics), Modules,
  * Apps (grants) and
  * Logs & processes, switched with a bottom bar. Every daemon call runs on Daemon's I/O thread;
  * results for a tab that is no longer shown (or a destroyed activity) are dropped.
@@ -28,6 +29,8 @@ public final class MainActivity extends Activity {
     private int current = -1;
     /** Bumped on every tab switch and on destroy: callbacks from before are ignored. */
     private int gen;
+    /** Between onResume and onPause (live views poll only then). */
+    private boolean resumed;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -57,7 +60,19 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         tabs[current].refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    /** Whether {@code t} is the tab on screen right now (activity resumed, tab selected). */
+    boolean showing(Tab t) {
+        return resumed && current >= 0 && tabs[current] == t && !isFinishing() && !isDestroyed();
     }
 
     @Override
