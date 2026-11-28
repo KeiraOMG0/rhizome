@@ -31,6 +31,9 @@ pub enum BodyKind {
     ProcessSignal,
     CapabilitiesDescribe,
     LogsRead,
+    ModulesList,
+    ModuleSetEnabled,
+    ModuleCall,
 }
 
 impl BodyKind {
@@ -54,6 +57,9 @@ impl BodyKind {
             Body::ProcessSignal(_) => BodyKind::ProcessSignal,
             Body::CapabilitiesDescribe(_) => BodyKind::CapabilitiesDescribe,
             Body::LogsRead(_) => BodyKind::LogsRead,
+            Body::ModulesList(_) => BodyKind::ModulesList,
+            Body::ModuleSetEnabled(_) => BodyKind::ModuleSetEnabled,
+            Body::ModuleCall(_) => BodyKind::ModuleCall,
         }
     }
 }
