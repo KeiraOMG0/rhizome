@@ -16,6 +16,7 @@ import dev.rhizome.proto.Protocol.Hello;
 import dev.rhizome.proto.Protocol.HelloResponse;
 import dev.rhizome.proto.Protocol.Request;
 import dev.rhizome.proto.Protocol.Response;
+import dev.rhizome.proto.Protocol.StreamChunk;
 
 /**
  * Minimal client for the Rhizome daemon socket, for apps on the device.
@@ -30,12 +31,16 @@ public final class DaemonClient implements Closeable {
     public static final String SOCKET = "/dev/rhizome/daemon.sock";
     public static final int PROTOCOL_VERSION = 1;
     private static final int MAX_FRAME = 16 * 1024 * 1024;
+    /** Largest {@code data} a StreamChunk may carry (docs/PROTOCOL.md "Streaming"). */
+    public static final int MAX_CHUNK_DATA = 1024 * 1024;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final LocalSocket socket;
     private final DataInputStream in;
     private final DataOutputStream out;
     private final HelloResponse hello;
+    /** Set after a protocol violation: the connection is out of sync and refuses further calls. */
+    private boolean broken;
 
     private DaemonClient(LocalSocket socket, HelloResponse hello) throws IOException {
         this.socket = socket;
@@ -97,24 +102,95 @@ public final class DaemonClient implements Closeable {
      * Throws {@link DaemonException} for an error result.
      */
     public Response call(String operation, Request.Builder body) throws IOException, DaemonException {
+        String id = send(operation, body);
+        return readResponse(operation, id);
+    }
+
+    /** Receives the data of a download stream, chunk by chunk, in order. */
+    public interface ChunkConsumer {
+        void accept(byte[] data) throws IOException;
+    }
+
+    /**
+     * Sends one request for a <b>download</b> streaming operation (e.g. {@code logs.read}) and
+     * receives its data (docs/PROTOCOL.md "Streaming"): the daemon first answers with a
+     * Response; an error there is final and is thrown. Otherwise StreamChunk frames follow,
+     * with this request's id and {@code seq} 0, 1, 2, ..., until the one with {@code last};
+     * each chunk's data is passed to {@code sink}. A second Response carrying an error instead
+     * of a chunk ends the stream with that error (thrown; the session stays usable, data
+     * already passed to {@code sink} is not retracted).
+     *
+     * @return the first Response (the operation's metadata, e.g. LogsReadInfo)
+     */
+    public Response callDownload(String operation, Request.Builder body, ChunkConsumer sink)
+            throws IOException, DaemonException {
+        String id = send(operation, body);
+        Response meta = readResponse(operation, id); // throws for an error: no chunks follow
+        long seq = 0;
+        while (true) {
+            Frame f = readFrame(in);
+            switch (f.getKindCase()) {
+                case STREAM_CHUNK: {
+                    StreamChunk c = f.getStreamChunk();
+                    if (!id.equals(c.getRequestId())) throw violation(operation, "stream chunk for another request");
+                    if (c.getSeq() != seq) throw violation(operation, "stream chunk " + c.getSeq() + " where " + seq + " was expected");
+                    if (c.getData().size() > MAX_CHUNK_DATA) throw violation(operation, "stream chunk is too large");
+                    seq++;
+                    try {
+                        sink.accept(c.getData().toByteArray());
+                    } catch (IOException | RuntimeException e) {
+                        broken = true; // the rest of the stream was not read
+                        throw e;
+                    }
+                    if (c.getLast()) return meta;
+                    break;
+                }
+                case RESPONSE: {
+                    Response r = f.getResponse();
+                    if (id.equals(r.getRequestId()) && r.getResultCase() == Response.ResultCase.ERROR) {
+                        throw DaemonException.from(r.getError()); // mid-stream failure; session in sync
+                    }
+                    throw violation(operation, "unexpected response in the middle of a stream");
+                }
+                case ERROR:
+                    broken = true;
+                    throw DaemonException.from(f.getError());
+                default:
+                    throw violation(operation, "unexpected frame in a stream");
+            }
+        }
+    }
+
+    private String send(String operation, Request.Builder body) throws IOException, DaemonException {
+        if (broken) throw new DaemonException("TRANSPORT", operation, "the connection is out of sync after an earlier error");
         String id = newRequestId();
         Request req = body.setRequestId(id).setOperation(operation).setDevice("local").build();
         writeFrame(out, Frame.newBuilder().setRequest(req).build());
+        return id;
+    }
+
+    private Response readResponse(String operation, String id) throws IOException, DaemonException {
         Frame f = readFrame(in);
         if (f.getKindCase() == Frame.KindCase.ERROR) {
+            broken = true; // session-level error: the daemon closes
             throw DaemonException.from(f.getError());
         }
         if (f.getKindCase() != Frame.KindCase.RESPONSE) {
-            throw new DaemonException("TRANSPORT", operation, "unexpected frame from the daemon");
+            throw violation(operation, "unexpected frame from the daemon");
         }
         Response r = f.getResponse();
         if (!id.equals(r.getRequestId())) {
-            throw new DaemonException("TRANSPORT", operation, "response id does not match the request");
+            throw violation(operation, "response id does not match the request");
         }
         if (r.getResultCase() == Response.ResultCase.ERROR) {
             throw DaemonException.from(r.getError());
         }
         return r;
+    }
+
+    private DaemonException violation(String operation, String reason) {
+        broken = true;
+        return new DaemonException("TRANSPORT", operation, reason);
     }
 
     @Override
@@ -142,6 +218,7 @@ public final class DaemonClient implements Closeable {
 
     private static Frame readFrame(DataInputStream i) throws IOException {
         int len = i.readInt();
+        // (a negative value is a length above 2 GiB as unsigned: also too large)
         if (len < 0 || len > MAX_FRAME) throw new IOException("frame of " + len + " bytes is too large");
         byte[] body = new byte[len];
         i.readFully(body);
@@ -150,16 +227,17 @@ public final class DaemonClient implements Closeable {
 
     /** A structured daemon error: code (e.g. PERMISSION_DENIED), operation, reason, target. */
     public static final class DaemonException extends Exception {
+        private static final long serialVersionUID = 1L;
         public final String code;
         public final String operation;
         public final String reason;
         public final String target;
 
-        DaemonException(String code, String operation, String reason) {
+        public DaemonException(String code, String operation, String reason) {
             this(code, operation, reason, "");
         }
 
-        DaemonException(String code, String operation, String reason, String target) {
+        public DaemonException(String code, String operation, String reason, String target) {
             super(code + ": " + reason + (target.isEmpty() ? "" : " (" + target + ")"));
             this.code = code;
             this.operation = operation;
