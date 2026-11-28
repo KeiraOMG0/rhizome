@@ -18,6 +18,13 @@ cargo ndk -t arm64-v8a -P 29 build -p rhizome-daemon --release
 python scripts/build_module.py  # -> dist/rhizome-module-v0.5.0.zip
 ```
 
+## Install the CLI on your PATH
+```
+python scripts/build_cli.py     # -> dist/bin/rhizome.exe
+```
+Add `<repo>\distin` to your user PATH once; every build then updates the `rhizome` command.
+Don't delete `dist/bin` when cleaning build outputs.
+
 ## Build the Android apps (manager + demo)
 ```
 python scripts/build_apks.py    # -> dist/rhizome-{manager,demo}-v0.5.0.apk, build/apps/helper.jar, module/manager.cert
