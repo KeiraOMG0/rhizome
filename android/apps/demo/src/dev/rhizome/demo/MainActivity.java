@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
         out.setText("Connecting… (answer the prompt if one appears)");
         new Thread(() -> {
             String text;
-            try (DaemonClient c = DaemonClient.connect("Rhizome demo", "0.8.0",
+            try (DaemonClient c = DaemonClient.connect("Rhizome demo", "0.9.0",
                     Collections.singletonList("device.read"), 60_000)) {
                 DeviceInfo d = c.call("device.info", Request.newBuilder().setDeviceInfo(DeviceInfoRequest.getDefaultInstance())).getDeviceInfo();
                 text = "Granted: " + c.hello().getGrantedCapabilitiesList()

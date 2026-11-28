@@ -17,7 +17,7 @@ ID                Model         Android   Backend    State
 
 $ rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.8.0
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.9.0
 ```
 
 Every command accepts `--json`, `--device SERIAL` (or `$ANDROID_SERIAL`) and `--timeout SECS`.
