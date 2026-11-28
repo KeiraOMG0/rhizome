@@ -1,0 +1,62 @@
+# Troubleshooting
+
+| Symptom | Meaning / fix |
+|---|---|
+| `DAEMON_UNAVAILABLE ... cannot reach the adb server` | Start it: `adb start-server`. Honors `ANDROID_ADB_SERVER_ADDRESS/PORT`. |
+| `DAEMON_UNAVAILABLE ... cannot reach the daemon socket` | Module not installed, daemon not running, or disabled. Check `/data/adb/adb-ultimate/logs/supervisor.log` and `daemon.log`. Dev alternative: `--stdio-daemon` (DEVELOPMENT.md). |
+| `devices` shows `Backend: adb` | adb works but the daemon did not answer; same checks as above. |
+| `PERMISSION_DENIED ... handshake` with `target: uid N` | An app connected without a grant. Expected until it is granted (M1.5). |
+| App gets `PERMISSION_DENIED ... waiting for approval` | No manager app (or not the matching build) is installed to show a prompt. Approve with `adb-ultimate grant <package>`, or install the manager from the same build as the module. |
+| App gets `TIMEOUT ... no answer from the user in time` | The prompt wasn't answered within `grants.prompt_timeout`. The request stays in `adb-ultimate grants` for 10 min. |
+| App gets `... denied by the user (remembered)` | Run `adb-ultimate revoke <package>` (or tap Forget in the manager) to be asked again. |
+| App gets `cannot identify the app` | It uses a shared uid, is a system app, or is signed only with v1 (JAR). Not supported yet. |
+| Manager says "The daemon does not trust this app" | The manager APK and the module come from different builds or signing keys. Reinstall both from the same build. |
+| `apps ...` gives `PERMISSION_DENIED ... add --confirm` | Commands that change the device need `--confirm`. |
+| `refusing to disable/uninstall a system app` | Deliberate in this version: removing or disabling preinstalled apps can break the OS. |
+| `CAPABILITY_UNAVAILABLE ... framework helper is not installed` | `bin/helper.jar` is missing next to the daemon; reinstall the module. |
+| `apps ...` gives `INTERNAL ... helper exited` / `TIMEOUT` | See `/data/adb/adb-ultimate/logs/helper.log` (Java stack traces). The helper restarts on the next call. |
+| `INSTALL_FAILED_...` | Android's own install error, passed through unchanged (e.g. `UPDATE_INCOMPATIBLE` = different signing key; uninstall first). |
+| `process kill` gives `refusing to signal a system process` | Deliberate: only app processes (uid >= 10000) can be signalled in this version. |
+| `apps perm-grant` gives `not a changeable permission type` | Only runtime ("dangerous") permissions can be granted or revoked; install-time ones are fixed by Android. |
+| `PROTOCOL_VERSION_MISMATCH` | Host CLI and daemon from different releases; update both. |
+| `TRANSPORT: frame of N bytes exceeds ...` | Something other than the daemon wrote to the stream (e.g. a shell error). On Git Bash, set `MSYS_NO_PATHCONV=1` (paths got rewritten). |
+| `NOT_FOUND ... device.select` | Serial not in `adb devices`. |
+| `more than one device online` | Pass `--device SERIAL` or set `ANDROID_SERIAL`. |
+| Daemon keeps restarting | The supervisor retries with backoff (2, 4, 8, 16 s) and gives up after 5 failures (a run of 10+ min resets the count); see `adb-ultimate logs supervisor`. |
+| `supervisor.log`: `rc=101 ... panic` | A Rust panic on the main thread. The report with a backtrace is in `adb-ultimate logs crash`. |
+| `supervisor.log`: `killed by signal N` | A native crash (11 = SIGSEGV, 6 = SIGABRT) or a kill (9). Native crashes leave a tombstone in `/data/tombstones` and in `adb logcat -b crash`. |
+| `INTERNAL ... see crash.log` from a command | One connection's handler panicked. That connection was dropped; the daemon kept running. The report is in `adb-ultimate logs crash`. |
+| `reboot-loop guard ... auto-disabled` | 3 boots in a row ended within 3 min of the daemon starting, so it turned itself off. Read the logs, then `rm /data/adb/adb-ultimate/disable`. Quick manual reboots in a row can trigger this too. |
+| Bad config | Logged as `warn config: ...`; defaults are used. Boot is never affected. |
+
+## Boot safety: why this module cannot bootloop the phone
+- The parts of a module that can break boot are `post-fs-data.sh` (blocks boot), a `system/`
+  overlay, `sepolicy.rule` and `system.prop`. This module has none of them.
+- `service.sh` runs in the non-blocking late_start stage and returns at once. The daemon waits for
+  `sys.boot_completed=1`, so it never runs while the phone is booting.
+- A crashing daemon is retried at most 5 times per boot, with backoff.
+- If the phone reboots within 3 min of the daemon starting on 3 boots in a row, the daemon
+  disables itself (reboot-loop guard).
+- All logs are size-capped: daemon.log 1 MiB, operations.jsonl 2 MiB, crash.log 256 KiB,
+  supervisor.log 256 KiB, each plus one `.1` copy (about 9 MiB at most), so a crash loop cannot fill /data.
+
+## Rescue (strongest last)
+- `touch /data/adb/adb-ultimate/disable`: kill switch, checked at boot and before every restart.
+- Set `daemon.enabled = false` in `/data/adb/adb-ultimate/config`.
+- Disable the module in the KernelSU/Magisk manager, or `touch /data/adb/modules/adb_ultimate/disable`.
+- Provider safe mode (KernelSU: press volume-down repeatedly during boot) disables all modules.
+
+## Logs
+- Host: `adb-ultimate logs operations` (`%LOCALAPPDATA%\adb-ultimate\logs\operations.jsonl`).
+- Device: `/data/adb/adb-ultimate/logs/`. These are read over adb even when the daemon is down:
+
+| Command | File | Contents |
+|---|---|---|
+| `adb-ultimate logs crash` | `crash.log` | Panic reports: time, version, pid, thread, source line, message, backtrace |
+| `adb-ultimate logs supervisor` | `supervisor.log` | Each boot, daemon exit codes and signals, crash-loop and reboot-loop decisions, early stderr |
+| `adb-ultimate logs daemon` | `daemon.log` | Daemon log (startup facts, connections, warnings) |
+| `adb-ultimate logs device-operations` | `operations.jsonl` | One JSON line per operation |
+| (on device) | `helper.log` | Framework helper output and Java stack traces |
+
+Native crashes: `/data/tombstones/` and `adb logcat -b crash`. Uninstalling the module deletes
+`/data/adb/adb-ultimate`, logs included, so pull the logs first if you need them.

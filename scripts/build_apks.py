@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Build the ADB Ultimate Android apps (manager + demo) and the root helper without Gradle.
+
+Usage: python scripts/build_apks.py
+Output: dist/adb-ultimate-manager-<v>.apk, dist/adb-ultimate-demo-<v>.apk, build/apps/helper.jar,
+        module/manager.cert (SHA-256 of the signing certificate; the daemon trusts only a
+        manager signed with this key, so rebuild the module after the key changes).
+
+Pipeline per app: protoc (Java lite) -> javac -> d8 -> aapt2 link -> add dex -> zipalign
+-> apksigner. Uses the Android SDK (ANDROID_HOME), a JDK (javac/keytool on PATH) and protoc.
+Downloads protobuf-javalite once into build/deps (SHA-1 checked against Maven Central).
+
+Signing key: keys/adb-ultimate.jks, created on first run with a random password stored in
+keys/keystore.properties. KEEP BOTH: an app update must be signed with the same key.
+Standard library only.
+"""
+import hashlib
+import os
+import pathlib
+import secrets
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+APPS = ROOT / "android" / "apps"
+BUILD = ROOT / "build" / "apps"
+DIST = ROOT / "dist"
+KEYS = ROOT / "keys"
+VERSION = "0.3.0"
+VERSION_CODE = "3"
+MIN_SDK = "29"
+TARGET_SDK = "34"
+PROTOBUF = "4.36.0"  # must match the protoc major/minor (protoc 36.x -> java 4.36.x)
+MAVEN = "https://repo1.maven.org/maven2/com/google/protobuf/protobuf-javalite"
+ALIAS = "adbultimate"
+
+
+def sdk() -> pathlib.Path:
+    for v in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        if os.environ.get(v):
+            return pathlib.Path(os.environ[v])
+    return pathlib.Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk"
+
+
+def newest(d: pathlib.Path) -> pathlib.Path:
+    def key(p):
+        return [int(x) if x.isdigit() else 0 for x in p.name.replace("-", ".").split(".")]
+    dirs = sorted((p for p in d.iterdir() if p.is_dir() and p.name[0].isdigit()), key=key)
+    if not dirs:
+        sys.exit(f"nothing in {d}")
+    return dirs[-1]
+
+
+def jdk(name: str) -> str:
+    """javac/keytool from JAVA_HOME, else from the JDK that runs `java`."""
+    homes = [os.environ.get("JAVA_HOME", "")]
+    try:
+        props = subprocess.run(["java", "-XshowSettings:properties", "-version"], capture_output=True, text=True).stderr
+        homes += [l.split("=", 1)[1].strip() for l in props.splitlines() if l.strip().startswith("java.home")]
+    except OSError:
+        pass
+    for h in homes:
+        for ext in ("", ".exe"):
+            p = pathlib.Path(h) / "bin" / (name + ext)
+            if h and p.is_file():
+                return str(p)
+    found = shutil.which(name)
+    if not found:
+        sys.exit(f"cannot find {name}; set JAVA_HOME to a JDK")
+    return found
+
+
+def tool(bt: pathlib.Path, name: str) -> str:
+    for ext in ("", ".exe", ".bat"):
+        p = bt / (name + ext)
+        if p.is_file():
+            return str(p)
+    sys.exit(f"missing {name} in {bt}")
+
+
+def run(cmd, **kw):
+    print("+", " ".join(str(c) for c in cmd))
+    subprocess.run([str(c) for c in cmd], check=True, **kw)
+
+
+def fetch_protobuf() -> pathlib.Path:
+    deps = ROOT / "build" / "deps"
+    deps.mkdir(parents=True, exist_ok=True)
+    jar = deps / f"protobuf-javalite-{PROTOBUF}.jar"
+    if jar.is_file():
+        return jar
+    base = f"{MAVEN}/{PROTOBUF}/protobuf-javalite-{PROTOBUF}.jar"
+    print(f"downloading {base}")
+    data = urllib.request.urlopen(base, timeout=60).read()
+    want = urllib.request.urlopen(base + ".sha1", timeout=60).read().decode().split()[0].strip()
+    got = hashlib.sha1(data).hexdigest()
+    if got != want:
+        sys.exit(f"checksum mismatch for {base}: {got} != {want}")
+    jar.write_bytes(data)
+    return jar
+
+
+def keystore():
+    KEYS.mkdir(exist_ok=True)
+    ks, props = KEYS / "adb-ultimate.jks", KEYS / "keystore.properties"
+    if not ks.is_file():
+        pw = secrets.token_urlsafe(24)
+        run([jdk("keytool"), "-genkeypair", "-keystore", ks, "-storetype", "PKCS12", "-alias", ALIAS,
+             "-keyalg", "EC", "-groupname", "secp256r1", "-sigalg", "SHA256withECDSA", "-validity", "10000",
+             "-dname", "CN=ADB Ultimate", "-storepass", pw, "-keypass", pw])
+        props.write_text(f"storePassword={pw}\n", encoding="utf-8")
+        print(f"created signing key {ks}; back up {ks.name} and {props.name}")
+    pw = props.read_text(encoding="utf-8").split("=", 1)[1].strip()
+    der = subprocess.run([jdk("keytool"), "-exportcert", "-keystore", str(ks), "-alias", ALIAS, "-storepass", pw],
+                         check=True, capture_output=True).stdout
+    return ks, pw, hashlib.sha256(der).hexdigest()
+
+
+def compile_dex(name, src_dirs, android_jar, bt, proto_jar, gen):
+    """javac + d8 for one target; returns (work dir, dex dir)."""
+    work = BUILD / name
+    shutil.rmtree(work, ignore_errors=True)
+    classes = work / "classes"
+    classes.mkdir(parents=True)
+    sources = [str(p) for d in src_dirs for p in d.rglob("*.java")]
+    sources += [str(p) for p in gen.rglob("*.java")]
+    argfile = work / "sources.txt"
+    argfile.write_text("\n".join(f'"{s}"'.replace("\\", "/") for s in sources), encoding="utf-8")
+    run([jdk("javac"), "--release", "11", "-Xlint:-options", "-encoding", "UTF-8", "-classpath",
+         os.pathsep.join([str(android_jar), str(proto_jar)]), "-d", classes, f"@{argfile}"])
+
+    classes_jar = work / "classes.jar"
+    with zipfile.ZipFile(classes_jar, "w") as z:
+        for f in classes.rglob("*.class"):
+            z.write(f, f.relative_to(classes).as_posix())
+    dex = work / "dex"
+    dex.mkdir()
+    run([tool(bt, "d8"), "--release", "--min-api", MIN_SDK, "--lib", android_jar, "--output", dex, classes_jar, proto_jar])
+    return work, dex
+
+
+def build_helper(android_jar, bt, proto_jar, gen):
+    """The root framework helper: a jar holding classes.dex, run with app_process.
+    Shipped in the module as bin/helper.jar (see scripts/build_module.py)."""
+    work, dex = compile_dex("helper", [ROOT / "android" / "helper" / "src"], android_jar, bt, proto_jar, gen)
+    out = BUILD / "helper.jar"
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for d in sorted(dex.glob("*.dex")):
+            z.write(d, d.name)
+    print(f"wrote {out} ({out.stat().st_size} bytes)")
+
+
+def build_app(name, android_jar, bt, proto_jar, gen, ks, pw):
+    work, dex = compile_dex(name, [APPS / name / "src", APPS / "common" / "src"], android_jar, bt, proto_jar, gen)
+
+    unsigned = work / "unsigned.apk"
+    run([tool(bt, "aapt2"), "link", "-o", unsigned, "--manifest", APPS / name / "AndroidManifest.xml",
+         "-I", android_jar, "--min-sdk-version", MIN_SDK, "--target-sdk-version", TARGET_SDK,
+         "--version-code", VERSION_CODE, "--version-name", VERSION])
+    with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as z:
+        for d in sorted(dex.glob("*.dex")):
+            z.write(d, d.name)
+    aligned = work / "aligned.apk"
+    run([tool(bt, "zipalign"), "-p", "-f", "4", unsigned, aligned])
+    DIST.mkdir(exist_ok=True)
+    out = DIST / f"adb-ultimate-{name}-v{VERSION}.apk"
+    run([tool(bt, "apksigner"), "sign", "--ks", ks, "--ks-key-alias", ALIAS, "--ks-pass", f"pass:{pw}",
+         "--key-pass", f"pass:{pw}", "--v4-signing-enabled", "false", "--out", out, aligned])
+    print(f"wrote {out} ({out.stat().st_size} bytes)")
+
+
+def main() -> int:
+    s = sdk()
+    bt = newest(s / "build-tools")
+    android_jar = s / "platforms" / "android-36" / "android.jar"
+    if not android_jar.is_file():
+        android_jar = newest(s / "platforms") / "android.jar"
+    proto_jar = fetch_protobuf()
+    ks, pw, cert = keystore()
+
+    gen = BUILD / "gen"
+    shutil.rmtree(gen, ignore_errors=True)
+    gen.mkdir(parents=True)
+    run(["protoc", f"--java_out=lite:{gen}", "-I", ROOT / "proto", ROOT / "proto" / "adb_ultimate" / "v1" / "protocol.proto"])
+
+    for app in ("manager", "demo"):
+        build_app(app, android_jar, bt, proto_jar, gen, ks, pw)
+    build_helper(android_jar, bt, proto_jar, gen)
+
+    (ROOT / "module" / "manager.cert").write_text(cert + "\n", encoding="utf-8")
+    print(f"manager certificate SHA-256: {cert} -> module/manager.cert (rebuild the module)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,15 @@
+[package]
+name = "adb-ultimate-protocol"
+description = "Wire protocol (protobuf messages + framing) for ADB Ultimate"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prost.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+prost-build.workspace = true

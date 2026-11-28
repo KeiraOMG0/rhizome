@@ -1,0 +1,140 @@
+package dev.adbultimate.helper;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+
+import dev.adbultimate.proto.Protocol.Error;
+import dev.adbultimate.proto.Protocol.ErrorCode;
+import dev.adbultimate.proto.Protocol.Frame;
+import dev.adbultimate.proto.Protocol.Request;
+import dev.adbultimate.proto.Protocol.Response;
+
+/**
+ * ADB Ultimate framework helper. Started by the root daemon as
+ * {@code CLASSPATH=<module>/bin/helper.jar app_process /system/bin dev.adbultimate.helper.Main}
+ * and spoken to over stdin/stdout with the daemon's own framing (u32 big-endian length +
+ * protobuf Frame). The daemon has already checked capabilities; this process only performs
+ * apps.* operations with the typed framework APIs. stdout carries frames only: anything else
+ * printed goes to stderr (the daemon writes that to logs/helper.log).
+ */
+public final class Main {
+    private static final int MAX_FRAME = 16 * 1024 * 1024;
+
+    public static void main(String[] args) {
+        FileOutputStream rawOut = new FileOutputStream(FileDescriptor.out);
+        System.setOut(System.err); // keep stray prints out of the frame stream
+        DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(FileDescriptor.in)));
+        DataOutputStream out = new DataOutputStream(new BufferedOutputStream(rawOut));
+
+        Packages packages;
+        try {
+            packages = new Packages(Env.systemContext());
+        } catch (Throwable t) {
+            System.err.println("helper: cannot get a system context: " + t);
+            t.printStackTrace();
+            System.exit(3);
+            return;
+        }
+        System.err.println("helper: ready");
+
+        while (true) {
+            Frame f;
+            try {
+                f = read(in);
+            } catch (EOFException e) {
+                System.exit(0); // daemon closed the pipe
+                return;
+            } catch (IOException e) {
+                System.err.println("helper: read failed: " + e);
+                System.exit(4);
+                return;
+            }
+            Response resp;
+            if (f.getKindCase() != Frame.KindCase.REQUEST) {
+                resp = Response.newBuilder().setError(error(ErrorCode.INVALID_REQUEST, "helper", "expected a Request frame")).build();
+            } else {
+                resp = handle(packages, f.getRequest());
+            }
+            try {
+                write(out, Frame.newBuilder().setResponse(resp).build());
+            } catch (IOException e) {
+                System.exit(0);
+                return;
+            }
+        }
+    }
+
+    static Response handle(Packages p, Request r) {
+        Response.Builder b = Response.newBuilder().setRequestId(r.getRequestId());
+        String op = r.getOperation();
+        try {
+            switch (op) {
+                case "apps.list":
+                    return b.setAppList(p.list(r.getAppsList())).build();
+                case "apps.info":
+                    return b.setAppDetail(p.info(r.getAppInfo().getPackage())).build();
+                case "apps.install":
+                    return b.setAppOp(p.install(r.getAppInstall())).build();
+                case "apps.uninstall":
+                    return b.setAppOp(p.uninstall(r.getAppUninstall())).build();
+                case "apps.enable":
+                case "apps.disable":
+                    return b.setAppOp(p.setEnabled(r.getAppSetEnabled().getPackage(), op.equals("apps.enable"))).build();
+                case "apps.permission":
+                    return b.setAppOp(p.setPermission(r.getAppPermissionSet())).build();
+                case "apps.storage":
+                    return b.setAppStorage(p.storage(r.getAppStorage().getPackage())).build();
+                case "apps.stop":
+                    return b.setAppOp(p.forceStop(r.getAppStop().getPackage())).build();
+                default:
+                    return b.setError(error(ErrorCode.UNSUPPORTED_OPERATION, op, "the helper does not implement this operation")).build();
+            }
+        } catch (HelperException e) {
+            return b.setError(error(e.code, op, e.getMessage()).toBuilder().setTarget(e.target)).build();
+        } catch (SecurityException e) {
+            return b.setError(error(ErrorCode.PERMISSION_DENIED, op, "framework refused: " + e.getMessage())).build();
+        } catch (Throwable t) {
+            System.err.println("helper: " + op + " failed: " + t);
+            t.printStackTrace();
+            return b.setError(error(ErrorCode.INTERNAL, op, t.toString())).build();
+        }
+    }
+
+    static Error error(ErrorCode code, String op, String reason) {
+        return Error.newBuilder().setCode(code).setOperation(op).setReason(reason == null ? "" : reason).setBackend("packagemanager").build();
+    }
+
+    private static Frame read(DataInputStream in) throws IOException {
+        int len = in.readInt();
+        if (len < 0 || len > MAX_FRAME) throw new IOException("bad frame length " + len);
+        byte[] body = new byte[len];
+        in.readFully(body);
+        return Frame.parseFrom(body);
+    }
+
+    private static void write(DataOutputStream out, Frame f) throws IOException {
+        byte[] body = f.toByteArray();
+        out.writeInt(body.length);
+        out.write(body);
+        out.flush();
+    }
+
+    /** An expected failure with a structured code (NOT_FOUND, INVALID_REQUEST, ...). */
+    static final class HelperException extends Exception {
+        final ErrorCode code;
+        final String target;
+
+        HelperException(ErrorCode code, String target, String reason) {
+            super(reason);
+            this.code = code;
+            this.target = target == null ? "" : target;
+        }
+    }
+}

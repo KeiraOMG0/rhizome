@@ -1,0 +1,399 @@
+//! adb-ultimate-daemon: on-device root daemon.
+//!
+//! Modes:
+//!   --socket PATH   listen on a UNIX socket (default; started by the module's service.sh)
+//!   --stdio         serve one session on stdin/stdout (e.g. `adb shell su -c '... --stdio'`)
+//!   --check         print detected facts and exit (diagnostics)
+//! Options: --config FILE, --state-dir DIR (logs go to DIR/logs), --foreground (log to stderr),
+//!          --boot (started by service.sh; honors daemon.autostart)
+//!
+//! Exit codes (service.sh relies on them): 0 = deliberate stop, do not restart;
+//! 1 = runtime error; 2 = bad arguments, do not restart; 101 = panic on the main thread
+//! (report in <state>/logs/crash.log). Killed by a signal: the shell sees 128+N.
+
+#![allow(clippy::result_large_err)] // see crates/core/src/lib.rs
+
+// Most of the daemon is Android/unix-only; on Windows only the pure modules are built (for tests).
+#![cfg_attr(not(unix), allow(dead_code))]
+
+mod apksig;
+mod apps;
+mod config;
+mod crash;
+#[cfg(unix)]
+mod detect;
+mod grants;
+#[cfg(unix)]
+mod helper;
+mod log;
+mod procs;
+mod provider;
+mod rotate;
+#[cfg(unix)]
+mod server;
+
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("adb-ultimate-daemon only runs on Android (build with: cargo ndk -t arm64-v8a build -p adb-ultimate-daemon)");
+    std::process::exit(2);
+}
+
+#[cfg(unix)]
+fn main() {
+    std::process::exit(unix_main::run());
+}
+
+#[cfg(unix)]
+mod unix_main {
+    use std::io::Write;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use adb_ultimate_core::capability::CapabilitySet;
+    use adb_ultimate_core::oplog::{JsonLinesLog, NullLog, OperationLog};
+    use adb_ultimate_core::peer::PeerClass;
+    use adb_ultimate_core::capability::Capability;
+    use adb_ultimate_core::session::{serve, AppAccess, DeviceBackend, DeviceFacts};
+    use adb_ultimate_core::{ApiError, DAEMON_SOCKET};
+    use adb_ultimate_protocol::v1;
+
+    use crate::config::{self, Config};
+    use crate::detect::{self, Snapshot};
+    use std::time::Duration;
+
+    use adb_ultimate_core::ErrorCode;
+
+    use crate::apps::Resolver;
+    use crate::helper::Helper;
+    use crate::procs::{self, ProcFs};
+    use crate::grants::{Grants, GrantsConfig, PromptInfo, Prompter, MANAGER_PACKAGE};
+    use crate::rotate::RotatingFile;
+    use crate::{error, info, provider, server, warn};
+
+    const OPLOG_MAX: u64 = 2 * 1024 * 1024;
+
+    struct Args {
+        socket: PathBuf,
+        state_dir: Option<PathBuf>,
+        config: Option<PathBuf>,
+        stdio: bool,
+        check: bool,
+        foreground: bool,
+        boot: bool,
+        socket_label: Option<String>,
+        probe: bool,
+        manager_cert: Option<PathBuf>,
+    }
+
+    fn parse_args() -> Result<Args, String> {
+        let mut a = Args { socket: DAEMON_SOCKET.into(), state_dir: None, config: None, stdio: false, check: false, foreground: false, boot: false, socket_label: None, probe: false, manager_cert: None };
+        let mut it = std::env::args().skip(1);
+        while let Some(arg) = it.next() {
+            match arg.as_str() {
+                "--socket" => a.socket = it.next().ok_or("--socket needs a path")?.into(),
+                "--state-dir" => a.state_dir = Some(it.next().ok_or("--state-dir needs a path")?.into()),
+                "--config" => a.config = Some(it.next().ok_or("--config needs a path")?.into()),
+                "--stdio" => a.stdio = true,
+                "--check" => a.check = true,
+                "--foreground" => a.foreground = true,
+                "--boot" => a.boot = true,
+                // File holding the SHA-256 (hex) of the manager app's signing certificate.
+                "--manager-cert" => a.manager_cert = Some(it.next().ok_or("--manager-cert needs a path")?.into()),
+                // DEV/TEST: override the provider's socket label (e.g. on an emulator without a root provider policy).
+                "--socket-label" => a.socket_label = Some(it.next().ok_or("--socket-label needs a label")?),
+                // DEV/TEST: act as a client: connect to --socket, handshake, print the result, exit.
+                "--probe" => a.probe = true,
+                "--version" => {
+                    println!("adb-ultimate-daemon {}", adb_ultimate_core::VERSION);
+                    std::process::exit(0);
+                }
+                other => return Err(format!("unknown argument `{other}`")),
+            }
+        }
+        Ok(a)
+    }
+
+    struct Backend {
+        name: &'static str,
+        snap: Snapshot,
+        grants: Grants,
+        helper: Option<Arc<Helper>>,
+        procs: ProcFs,
+    }
+
+    impl DeviceBackend for Backend {
+        fn backend_name(&self) -> &str {
+            self.name
+        }
+        fn facts(&self) -> &DeviceFacts {
+            &self.snap.facts
+        }
+        fn detected(&self) -> &CapabilitySet {
+            &self.snap.detected
+        }
+        fn device_info(&self) -> Result<v1::DeviceInfo, ApiError> {
+            Ok(self.snap.info.clone())
+        }
+        fn app_access(&self, uid: u32, requested: &CapabilitySet, client_name: &str) -> Result<AppAccess, ApiError> {
+            let r = self.grants.app_access(uid, requested, client_name);
+            match &r {
+                Ok(a) => info!("app uid={uid} allowed as {}: {:?}", a.class, a.allowed.to_strings()),
+                Err(e) => info!("app uid={uid} refused: {} {}", e.code.as_str(), e.reason),
+            }
+            r
+        }
+        fn packages(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
+            let Some(h) = &self.helper else {
+                return Err(ApiError::new(ErrorCode::CapabilityUnavailable, &req.operation, "framework helper is not installed").backend("packagemanager"));
+            };
+            // Installs can take minutes (dexopt); reads are quick.
+            let timeout = if req.operation == "apps.install" { Duration::from_secs(330) } else { Duration::from_secs(60) };
+            let r = h.call(req, timeout);
+            if req.operation != "apps.list" && req.operation != "apps.info" {
+                match &r {
+                    Ok(_) => info!("{} ok", req.operation),
+                    Err(e) => warn!("{} failed: {} {}", req.operation, e.code.as_str(), e.reason),
+                }
+            }
+            r
+        }
+        fn processes(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
+            use v1::request::Body;
+            use v1::response::Result as R;
+            let text = std::fs::read_to_string(crate::apps::PACKAGES_LIST).unwrap_or_default();
+            let pkgs = crate::apps::parse_packages_list(&text);
+            match &req.body {
+                Some(Body::ProcessInfo(r)) => self.procs.detail(r.pid, &pkgs).map(R::ProcessDetail),
+                Some(Body::ProcessSignal(r)) => {
+                    let res = procs::send_signal(&self.procs, r.pid, &r.signal, &pkgs);
+                    match &res {
+                        Ok(s) => info!("process.signal {} -> pid {} ({})", s.signal, s.pid, s.name),
+                        Err(e) => warn!("process.signal refused/failed: {} {}", e.code.as_str(), e.reason),
+                    }
+                    res.map(R::ProcessSignal)
+                }
+                _ => self.procs.list(&pkgs).map(R::ProcessList),
+            }
+        }
+        fn grants(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::GrantList, ApiError> {
+            let r = self.grants.handle(operation, body);
+            if r.is_ok() && operation != "grants.list" {
+                info!("{operation} done");
+            }
+            r
+        }
+    }
+
+    /// Launches the manager's prompt with `am start`, if the genuine manager is installed.
+    fn prompter(manager_cert: Option<String>) -> Prompter {
+        Box::new(move |p: &PromptInfo<'_>| {
+            let Some(pin) = manager_cert.as_deref() else { return false };
+            match Resolver::default().by_package(MANAGER_PACKAGE) {
+                Ok(m) if m.cert_sha256 == pin => {}
+                _ => return false,
+            }
+            let user = (p.uid / adb_ultimate_core::peer::PER_USER_RANGE).to_string();
+            let uid = p.uid.to_string();
+            let caps = p.capabilities.join(",");
+            let component = format!("{MANAGER_PACKAGE}/.GrantPromptActivity");
+            let child = std::process::Command::new("/system/bin/am")
+                .args(["start", "--user", &user, "-n", &component, "--es", "id", p.id, "--es", "package", p.package, "--ei", "uid", &uid, "--es", "caps", &caps])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            match child {
+                Ok(mut c) => {
+                    // Reap it in the background; do not delay the waiting connection.
+                    std::thread::spawn(move || {
+                        let _ = c.wait();
+                    });
+                    true
+                }
+                Err(e) => {
+                    warn!("cannot launch the grant prompt: {e}");
+                    false
+                }
+            }
+        })
+    }
+
+    fn load_config(path: Option<&PathBuf>) -> (Config, Vec<String>) {
+        let Some(p) = path else { return (Config::default(), vec![]) };
+        match std::fs::read(p) {
+            Ok(bytes) => config::parse(&String::from_utf8_lossy(&bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::default(), vec![]),
+            Err(e) => (Config::default(), vec![format!("cannot read {}: {e}; using defaults", p.display())]),
+        }
+    }
+
+    pub fn run() -> i32 {
+        let args = match parse_args() {
+            Ok(a) => a,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "adb-ultimate-daemon: {e}");
+                return 2;
+            }
+        };
+        if args.probe {
+            return probe(&args.socket);
+        }
+        let (cfg, problems) = load_config(args.config.as_ref());
+        let log_dir = args.state_dir.as_ref().map(|d| d.join("logs"));
+        if let Some(d) = &log_dir {
+            let _ = std::fs::create_dir_all(d);
+        }
+        // In --stdio mode stdout carries the protocol; logs must never go there.
+        crate::log::init(cfg.log_level, log_dir.as_ref().map(|d| d.join("daemon.log")).as_deref(), args.foreground || args.check);
+        crate::crash::install(log_dir.as_ref().map(|d| d.join("crash.log")));
+        for p in &problems {
+            warn!("config: {p}");
+        }
+        if !cfg.enabled && !args.check {
+            info!("daemon.enabled=false in config; exiting");
+            return 0;
+        }
+        if args.boot && !cfg.autostart && !args.check {
+            info!("daemon.autostart=false in config; not starting at boot");
+            return 0;
+        }
+
+        let mut snap = detect::snapshot();
+        let helper_jar = Helper::locate();
+        if snap.evidence.euid == 0 {
+            snap.detected.insert(Capability::GrantsManage);
+            if helper_jar.is_some() {
+                snap.detected.insert(Capability::PackagesRead);
+                snap.detected.insert(Capability::PackagesManage);
+            }
+            if std::fs::read("/proc/1/stat").is_ok() {
+                snap.detected.insert(Capability::ProcessRead);
+                snap.detected.insert(Capability::ProcessControl);
+            }
+        }
+        let det = &snap.detection;
+        info!(
+            "adb-ultimate-daemon {} starting: provider={:?} confidence={:?} signals={:?} api={} abi={} selinux={:?}",
+            adb_ultimate_core::VERSION,
+            det.provider,
+            det.confidence,
+            det.signals,
+            snap.facts.android_api,
+            snap.facts.architecture,
+            snap.facts.selinux
+        );
+
+        if args.check {
+            println!("evidence: {:?}", snap.evidence);
+            println!("detection: {:?}", snap.detection);
+            println!("facts: {:?}", snap.facts);
+            println!("info: {:?}", snap.info);
+            println!("capabilities: {:?}", snap.detected.to_strings());
+            println!("config: {cfg:?}");
+            return 0;
+        }
+        if snap.evidence.euid != 0 {
+            error!("must run as root (euid={})", snap.evidence.euid);
+            return 1;
+        }
+
+        let prov = provider::implementation(det.provider);
+        let oplog: Arc<dyn OperationLog> = match log_dir.as_ref().map(|d| RotatingFile::open(&d.join("operations.jsonl"), OPLOG_MAX)) {
+            Some(Ok(f)) => Arc::new(JsonLinesLog::new(f)),
+            _ => Arc::new(NullLog),
+        };
+        let manager_cert = args.manager_cert.as_ref().and_then(|p| match std::fs::read_to_string(p) {
+            Ok(s) => Some(s.trim().to_string()),
+            Err(e) => {
+                warn!("cannot read manager certificate {}: {e}; the manager app will not be trusted", p.display());
+                None
+            }
+        });
+        if manager_cert.is_none() {
+            info!("no manager certificate configured; app grants only via `adb-ultimate grant`");
+        }
+        let (grants, problems) = Grants::new(GrantsConfig {
+            store_path: args.state_dir.as_ref().map(|d| d.join("grants.json")),
+            resolver: Resolver::default(),
+            manager_cert: manager_cert.clone(),
+            prompter: prompter(manager_cert),
+            prompt_timeout: std::time::Duration::from_secs(cfg.prompt_timeout_secs),
+            max_waiting: (cfg.max_connections / 2).max(1),
+            detected: snap.detected.clone(),
+            backend: prov.name().to_string(),
+        });
+        for p in &problems {
+            warn!("grants: {p}");
+        }
+        let helper = helper_jar.map(|jar| {
+            info!("framework helper: {}", jar.display());
+            Helper::new(jar, log_dir.as_ref().map(|d| d.join("helper.log")))
+        });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, helper, procs: ProcFs::default() });
+
+        if args.stdio {
+            // The caller already had to be root to exec us as root; trust as Root.
+            let mut stdio = StdioStream;
+            let end = serve(&mut stdio, &PeerClass::Root, backend.as_ref(), oplog.as_ref());
+            info!("stdio session ended: {end:?}");
+            return 0;
+        }
+
+        let label = args.socket_label.as_deref().or(prov.socket_label());
+        if label.is_none() {
+            warn!("no socket label known for provider {}; adbd/apps may be denied by SELinux", prov.name());
+        }
+        let listener = match server::bind(&args.socket, label) {
+            Ok(l) => l,
+            Err(e) => {
+                error!("cannot bind {}: {e}", args.socket.display());
+                return 1;
+            }
+        };
+        info!("listening on {}", args.socket.display());
+        match server::run(listener, backend, oplog, cfg.max_connections) {
+            Ok(()) => 0,
+            Err(e) => {
+                error!("server stopped: {e}");
+                1
+            }
+        }
+    }
+
+    /// Client-side self test, run on the device: shows how the daemon classifies *this* process.
+    fn probe(socket: &std::path::Path) -> i32 {
+        let stream = match std::os::unix::net::UnixStream::connect(socket) {
+            Ok(s) => s,
+            Err(e) => {
+                println!("probe: connect {} failed: {e}", socket.display());
+                return 1;
+            }
+        };
+        match adb_ultimate_core::client::Client::handshake(stream, "local", &[]) {
+            Ok(c) => {
+                let h = c.hello();
+                println!("probe: OK peer_class={} granted={:?} provider={:?}", h.peer_class, h.granted_capabilities, h.root_provider());
+                0
+            }
+            Err(e) => {
+                println!("probe: REJECTED {}", e.to_json());
+                1
+            }
+        }
+    }
+
+    struct StdioStream;
+    impl std::io::Read for StdioStream {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            std::io::stdin().lock().read(b)
+        }
+    }
+    impl std::io::Write for StdioStream {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            std::io::stdout().lock().write(b)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            std::io::stdout().lock().flush()
+        }
+    }
+}

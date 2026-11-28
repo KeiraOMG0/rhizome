@@ -1,0 +1,148 @@
+//! Daemon config: `key = value` lines, `#` comments. Separate from code; no secrets.
+//!
+//! Any problem (unreadable file, bad value, unknown key) is reported and the daemon
+//! falls back to safe defaults for that key — a corrupt config must never stop the
+//! device from booting, and must never silently enable anything.
+
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LogLevel {
+    Error,
+    Warn,
+    Info,
+    Debug,
+}
+
+impl LogLevel {
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "error" => Some(Self::Error),
+            "warn" => Some(Self::Warn),
+            "info" => Some(Self::Info),
+            "debug" => Some(Self::Debug),
+            _ => None,
+        }
+    }
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub enabled: bool,
+    pub autostart: bool,
+    pub log_level: LogLevel,
+    pub max_connections: usize,
+    pub webui_enabled: bool,
+    pub diagnostics_enabled: bool,
+    /// Seconds an app's connection waits for the user to answer the manager's prompt.
+    pub prompt_timeout_secs: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30 }
+    }
+}
+
+fn parse_bool(s: &str) -> Option<bool> {
+    match s {
+        "true" | "1" | "yes" | "on" => Some(true),
+        "false" | "0" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Parses config text. Returns the config plus human-readable problems to log.
+pub fn parse(text: &str) -> (Config, Vec<String>) {
+    let mut cfg = Config::default();
+    let mut problems = Vec::new();
+    let mut seen = BTreeMap::new();
+    for (n, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            problems.push(format!("line {}: expected `key = value`", n + 1));
+            continue;
+        };
+        let (k, v) = (k.trim(), v.trim().trim_matches('"'));
+        if seen.insert(k.to_string(), n + 1).is_some() {
+            problems.push(format!("line {}: duplicate key `{k}`, later value wins", n + 1));
+        }
+        let bad = |problems: &mut Vec<String>| problems.push(format!("line {}: invalid value `{v}` for `{k}`, using default", n + 1));
+        match k {
+            "daemon.enabled" => match parse_bool(v) {
+                Some(b) => cfg.enabled = b,
+                None => bad(&mut problems),
+            },
+            "daemon.autostart" => match parse_bool(v) {
+                Some(b) => cfg.autostart = b,
+                None => bad(&mut problems),
+            },
+            "daemon.log_level" => match LogLevel::parse(v) {
+                Some(l) => cfg.log_level = l,
+                None => bad(&mut problems),
+            },
+            "daemon.max_connections" => match v.parse::<usize>() {
+                Ok(m) if (1..=64).contains(&m) => cfg.max_connections = m,
+                _ => bad(&mut problems),
+            },
+            "webui.enabled" => match parse_bool(v) {
+                Some(b) => cfg.webui_enabled = b,
+                None => bad(&mut problems),
+            },
+            "diagnostics.enabled" => match parse_bool(v) {
+                Some(b) => cfg.diagnostics_enabled = b,
+                None => bad(&mut problems),
+            },
+            "grants.prompt_timeout" => match v.parse::<u64>() {
+                Ok(t) if (5..=120).contains(&t) => cfg.prompt_timeout_secs = t,
+                _ => bad(&mut problems),
+            },
+            other => problems.push(format!("line {}: unknown key `{other}` ignored", n + 1)),
+        }
+    }
+    (cfg, problems)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_is_default() {
+        assert_eq!(parse(""), (Config::default(), vec![]));
+    }
+
+    #[test]
+    fn valid_config() {
+        let (c, p) = parse("# comment\ndaemon.enabled = false\ndaemon.log_level = debug\ndaemon.max_connections = 2\n");
+        assert!(p.is_empty(), "{p:?}");
+        assert!(!c.enabled);
+        assert_eq!(c.log_level, LogLevel::Debug);
+        assert_eq!(c.max_connections, 2);
+    }
+
+    #[test]
+    fn garbage_falls_back_to_defaults_with_problems() {
+        let (c, p) = parse("\u{0}\u{1}binary junk\ndaemon.max_connections = 99999\ndaemon.enabled = maybe\nfoo.bar = 1\n");
+        assert_eq!(c, Config::default());
+        assert_eq!(p.len(), 4, "{p:?}");
+    }
+
+    #[test]
+    fn corrupt_config_never_enables_optional_features() {
+        let (c, _) = parse("webui.enabled = ???\ndiagnostics.enabled\n");
+        assert!(!c.webui_enabled && !c.diagnostics_enabled);
+    }
+}

@@ -1,0 +1,41 @@
+# ADB Ultimate
+
+Root-first Android device administration, layered **on top of** stock ADB. A native
+on-device daemon (Rust, root) exposes typed, capability-gated operations over a versioned
+protobuf protocol. Stock `adb` keeps working independently.
+
+**Status: M1–M3 done** (root daemon + KernelSU module, app grants with a manager app,
+packages, processes), running on a Pixel 8 Pro with KernelSU Next. Design:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Author: KeiraOMG0.
+
+```
+$ adb-ultimate devices
+ID                Model         Android   Backend    State
+127.0.0.1:15555   Pixel 8 Pro   16        KernelSU   Online
+
+$ adb-ultimate device info
+Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.3.0
+```
+
+Every command accepts `--json`, `--device SERIAL` (or `$ANDROID_SERIAL`) and `--timeout SECS`.
+Errors are structured (`{"error":"PERMISSION_DENIED","operation":...}`).
+
+Commands:
+- `devices`, `device info`
+- `apps list [--system]`, `apps info <pkg>`
+- `apps install <file.apk>`, `apps uninstall <pkg> [--keep-data]`, `apps enable <pkg>`,
+  `apps disable <pkg>`. These change the device, so each needs `--confirm`.
+- `apps permissions <pkg>`, `apps storage <pkg>`, `apps perm-grant|perm-revoke <pkg> <perm>`,
+  `apps stop <pkg>` (force-stop)
+- `process list [--filter X] [--sort cpu|mem|pid]`, `process info <pid>`, `process tree`,
+  `process monitor`, `process kill <pid> [--signal KILL]`. Kill works on app processes only.
+- `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
+- `logs {operations|host|daemon|crash|supervisor|device-operations}`
+
+On the phone: the **ADB Ultimate** manager app shows a prompt when an app asks for access. The
+**ADB Ultimate Demo** app is an example client.
+
+Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
+[CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
+[SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md)

@@ -1,0 +1,344 @@
+// ADB Ultimate host <-> daemon protocol, version 1.
+//
+// Wire format: each message is one `Frame`, prefixed by its length as an
+// unsigned 32-bit big-endian integer. Max frame size: 16 MiB.
+// Session: HOST sends Frame{hello}; DEVICE answers Frame{hello_response}
+// or Frame{error} and closes. After that, HOST sends Frame{request} and
+// DEVICE answers each with exactly one Frame{response} carrying the same
+// request_id.
+//
+// Compatibility rules: never renumber or reuse a field; add new fields and
+// new oneof arms only. Breaking changes bump PROTOCOL_VERSION.
+syntax = "proto3";
+
+package adb_ultimate.v1;
+
+// Java (lite) code for the Android apps is generated from this same file.
+option java_package = "dev.adbultimate.proto";
+option java_outer_classname = "Protocol";
+
+message Frame {
+  oneof kind {
+    Hello hello = 1;
+    HelloResponse hello_response = 2;
+    Request request = 3;
+    Response response = 4;
+    // Session-level failure (e.g. handshake rejected). Sender closes after it.
+    Error error = 5;
+  }
+}
+
+message Hello {
+  uint32 protocol_version = 1;
+  string client_name = 2;
+  string client_version = 3;
+  // Capabilities the client wants. Empty = "everything I am allowed".
+  repeated string requested_capabilities = 4;
+}
+
+enum RootProvider {
+  ROOT_PROVIDER_UNSPECIFIED = 0;
+  ROOT_PROVIDER_NONE = 1;
+  ROOT_PROVIDER_KERNELSU = 2;
+  ROOT_PROVIDER_MAGISK = 3;
+  // Root is present but the provider could not be identified.
+  ROOT_PROVIDER_UNKNOWN = 4;
+}
+
+enum SelinuxMode {
+  SELINUX_MODE_UNSPECIFIED = 0;
+  SELINUX_MODE_DISABLED = 1;
+  SELINUX_MODE_PERMISSIVE = 2;
+  SELINUX_MODE_ENFORCING = 3;
+}
+
+message HelloResponse {
+  uint32 protocol_version = 1;
+  string daemon_name = 2;
+  string daemon_version = 3;
+  uint32 android_api = 4;
+  string architecture = 5;  // primary ABI, e.g. "arm64-v8a"
+  bool root = 6;
+  RootProvider root_provider = 7;
+  // Free-form provider detail, e.g. "KernelSU Next 3.4.2". Informational only.
+  string root_provider_variant = 8;
+  SelinuxMode selinux = 9;
+  // As reported by ro.boot.verifiedbootstate. May be spoofed by other modules.
+  string verified_boot = 10;
+  // Everything the daemon detected as available on this device.
+  repeated string capabilities = 11;
+  // The subset this session may use (detected ∩ requested ∩ peer policy).
+  repeated string granted_capabilities = 12;
+  // How the daemon classified the connecting peer ("host", "root", "app", ...).
+  string peer_class = 13;
+  string android_release = 14;  // ro.build.version.release, e.g. "16"
+  string model = 15;            // ro.product.model
+}
+
+message Request {
+  string request_id = 1;
+  string operation = 2;  // e.g. "device.info"
+  string device = 3;     // serial as the host knows it; informational on device
+  oneof body {
+    DeviceInfoRequest device_info = 10;
+    GrantsListRequest grants_list = 11;      // op "grants.list"
+    GrantSetRequest grant_set = 12;          // op "grants.set"
+    GrantRevokeRequest grant_revoke = 13;    // op "grants.revoke"
+    GrantDecideRequest grant_decide = 14;    // op "grants.decide"
+    AppsListRequest apps_list = 20;          // op "apps.list"      (packages.read)
+    AppInfoRequest app_info = 21;            // op "apps.info"      (packages.read)
+    AppInstallRequest app_install = 22;      // op "apps.install"   (packages.manage)
+    AppUninstallRequest app_uninstall = 23;  // op "apps.uninstall" (packages.manage)
+    AppSetEnabledRequest app_set_enabled = 24; // ops "apps.enable" / "apps.disable" (packages.manage)
+    AppPermissionSetRequest app_permission_set = 25; // op "apps.permission"  (packages.manage)
+    AppStorageRequest app_storage = 26;      // op "apps.storage"   (packages.read)
+    AppStopRequest app_stop = 27;            // op "apps.stop"      (process.control)
+    ProcessListRequest process_list = 30;    // op "process.list"   (process.read)
+    ProcessInfoRequest process_info = 31;    // op "process.info"   (process.read)
+    ProcessSignalRequest process_signal = 32; // op "process.signal" (process.control)
+  }
+}
+
+message Response {
+  string request_id = 1;
+  oneof result {
+    Error error = 2;
+    DeviceInfo device_info = 10;
+    GrantList grant_list = 11;  // answer to every grants.* operation
+    AppList app_list = 20;
+    AppDetail app_detail = 21;
+    AppOpResult app_op = 22;    // install / uninstall / enable / disable / permission / stop
+    AppStorage app_storage = 23;
+    ProcessList process_list = 30;
+    ProcessDetail process_detail = 31;
+    ProcessSignalResult process_signal = 32;
+  }
+}
+
+// ---- App grants (M1.5). All grants.* operations require the `grants.manage` capability,
+// which only the host, root and the manager app (pinned signing certificate) can hold.
+
+// A stored decision for one app. An app is identified by package name AND the SHA-256 of its
+// signing certificate, so another app that later gets the same package name or uid gets nothing.
+message Grant {
+  string package = 1;
+  uint32 uid = 2;
+  string cert_sha256 = 3;               // lowercase hex
+  repeated string capabilities = 4;     // empty when denied
+  uint64 decided_at_ms = 5;
+  bool denied = 6;                      // "deny and remember": never prompt again until revoked
+}
+
+// An app that asked for access and is waiting for (or did not get) a decision.
+message PendingRequest {
+  string id = 1;
+  string package = 2;
+  uint32 uid = 3;
+  string cert_sha256 = 4;
+  repeated string requested_capabilities = 5;
+  uint64 requested_at_ms = 6;
+  string client_name = 7;               // from Hello; informational, chosen by the app
+}
+
+message GrantList {
+  repeated Grant grants = 1;
+  repeated PendingRequest pending = 2;
+}
+
+message GrantsListRequest {}
+
+// Grant an installed app by package name (resolves uid and certificate on the device).
+message GrantSetRequest {
+  string package = 1;
+  repeated string capabilities = 2;
+}
+
+// Forget the stored decision (grant or remembered deny) for a package.
+message GrantRevokeRequest {
+  string package = 1;
+}
+
+// Answer a pending request, e.g. from the manager's prompt.
+message GrantDecideRequest {
+  string pending_id = 1;
+  bool allow = 2;
+  repeated string capabilities = 3;     // subset of what was requested; empty = all requested
+  bool remember = 4;                    // store the decision; otherwise it applies to this connection only
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  PERMISSION_DENIED = 1;
+  CAPABILITY_UNAVAILABLE = 2;
+  UNSUPPORTED_OPERATION = 3;
+  INVALID_REQUEST = 4;
+  PROTOCOL_VERSION_MISMATCH = 5;
+  INTERNAL = 6;
+  NOT_FOUND = 7;
+  TIMEOUT = 8;
+  DAEMON_UNAVAILABLE = 9;
+  TRANSPORT = 10;
+}
+
+message Error {
+  ErrorCode code = 1;
+  string operation = 2;
+  string target = 3;
+  string reason = 4;
+  string required_capability = 5;
+  string backend = 6;
+}
+
+message DeviceInfoRequest {}
+
+message DeviceInfo {
+  string manufacturer = 1;
+  string model = 2;
+  string device = 3;            // ro.product.device codename
+  string android_release = 4;   // ro.build.version.release
+  uint32 android_api = 5;       // ro.build.version.sdk
+  string architecture = 6;
+  string build_fingerprint = 7;
+  string security_patch = 8;
+  string kernel_release = 9;    // uname(2) release
+}
+
+// ---- Packages (M2). Data comes from PackageManager / PackageInstaller (framework APIs, via
+// the daemon's app_process helper), never from `pm` text output. User 0 only for now.
+
+message AppsListRequest {
+  bool include_system = 1;   // default: user-installed apps only
+}
+
+message AppSummary {
+  string package = 1;
+  string label = 2;
+  string version_name = 3;
+  int64 version_code = 4;
+  uint32 uid = 5;
+  bool system = 6;           // FLAG_SYSTEM (preinstalled), incl. updated system apps
+  bool enabled = 7;          // ApplicationInfo.enabled
+  uint64 first_install_ms = 8;
+  uint64 last_update_ms = 9;
+  string installer = 10;     // installing package, if known
+}
+
+message AppList {
+  repeated AppSummary apps = 1;
+}
+
+message AppInfoRequest {
+  string package = 1;
+}
+
+message AppPermission {
+  string name = 1;
+  bool granted = 2;
+}
+
+message AppDetail {
+  AppSummary summary = 1;
+  uint32 target_sdk = 2;
+  uint32 min_sdk = 3;
+  string data_dir = 4;
+  repeated string apk_paths = 5;          // base + splits
+  repeated string signing_cert_sha256 = 6;
+  repeated AppPermission permissions = 7; // requested permissions and whether granted
+  bool debuggable = 8;
+  string enabled_state = 9;               // "default", "enabled", "disabled", "disabled_user", ...
+}
+
+// Install an APK that is already on the device (the host pushes it to /data/local/tmp first).
+message AppInstallRequest {
+  string path = 1;
+  bool allow_downgrade = 2;
+  bool delete_after = 3;     // remove `path` when done (host uploads)
+}
+
+message AppUninstallRequest {
+  string package = 1;
+  bool keep_data = 2;
+}
+
+message AppSetEnabledRequest {
+  string package = 1;
+  bool enabled = 2;
+}
+
+message AppOpResult {
+  string package = 1;
+  string message = 2;        // PackageInstaller status message, if any
+}
+
+// Grant or revoke one runtime permission (like Settings > App > Permissions).
+message AppPermissionSetRequest {
+  string package = 1;
+  string permission = 2;     // e.g. android.permission.CAMERA
+  bool grant = 3;
+}
+
+message AppStorageRequest {
+  string package = 1;
+}
+
+// StorageStatsManager.queryStatsForPackage, bytes.
+message AppStorage {
+  string package = 1;
+  uint64 app_bytes = 2;      // APKs, libraries, dex
+  uint64 data_bytes = 3;     // data incl. cache
+  uint64 cache_bytes = 4;
+  uint64 external_cache_bytes = 5;
+}
+
+// Force-stop an app (ActivityManager.forceStopPackage), like Settings > Force stop.
+message AppStopRequest {
+  string package = 1;
+}
+
+// ---- Processes (M3). Read from /proc by the daemon itself (kernel interface, no `ps`).
+
+message ProcessListRequest {}
+
+message Process {
+  int32 pid = 1;
+  int32 ppid = 2;
+  uint32 uid = 3;
+  string name = 4;            // comm
+  string cmdline = 5;         // argv joined by spaces (empty for kernel threads)
+  string state = 6;           // R, S, D, Z, T, ...
+  uint64 rss_kb = 7;
+  uint32 threads = 8;
+  uint64 cpu_ms = 9;          // user + system time
+  uint64 start_ms = 10;       // wall clock, ms since epoch
+  string selinux_context = 11;
+  string package = 12;        // app package for app uids (from packages.list), if known
+  bool kernel_thread = 13;
+}
+
+message ProcessList {
+  repeated Process processes = 1;
+}
+
+message ProcessInfoRequest {
+  int32 pid = 1;
+}
+
+message ProcessDetail {
+  Process process = 1;
+  string exe = 2;
+  uint32 fd_count = 3;
+  uint64 vm_size_kb = 4;
+  int32 oom_score_adj = 5;
+  string cwd = 6;
+}
+
+message ProcessSignalRequest {
+  int32 pid = 1;
+  string signal = 2;          // TERM (default), KILL, INT, HUP, STOP, CONT
+}
+
+message ProcessSignalResult {
+  int32 pid = 1;
+  string signal = 2;
+  string name = 3;
+}

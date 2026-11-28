@@ -1,0 +1,230 @@
+//! Capabilities: named permissions to use a class of operations.
+//!
+//! The canonical list is documented in docs/CAPABILITIES.md. Each one is detected at
+//! runtime by the daemon; none is assumed from Android version or root provider.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::str::FromStr;
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Capability {
+    DeviceRead,
+    PackagesRead,
+    PackagesManage,
+    FilesRead,
+    FilesWrite,
+    ProcessRead,
+    ProcessControl,
+    SystemControl,
+    Performance,
+    Network,
+    KernelInterface,
+    /// Manage app grants (list, grant, revoke, answer prompts). Held only by the host,
+    /// root and the manager app; never grantable to an ordinary app.
+    GrantsManage,
+    /// Optional provider-specific capability such as `kernelsu.modules`.
+    /// Holds the full dotted name. Prefix must be a known provider namespace.
+    Provider(String),
+}
+
+const CORE: &[(Capability, &str)] = &[
+    (Capability::DeviceRead, "device.read"),
+    (Capability::PackagesRead, "packages.read"),
+    (Capability::PackagesManage, "packages.manage"),
+    (Capability::FilesRead, "files.read"),
+    (Capability::FilesWrite, "files.write"),
+    (Capability::ProcessRead, "process.read"),
+    (Capability::ProcessControl, "process.control"),
+    (Capability::SystemControl, "system.control"),
+    (Capability::Performance, "performance"),
+    (Capability::Network, "network"),
+    (Capability::KernelInterface, "kernel.interface"),
+    (Capability::GrantsManage, "grants.manage"),
+];
+
+const PROVIDER_NAMESPACES: &[&str] = &["kernelsu", "magisk", "shizuku"];
+
+impl Capability {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Capability::Provider(s) => s,
+            other => CORE.iter().find(|(c, _)| c == other).map(|(_, s)| *s).expect("all core capabilities are listed"),
+        }
+    }
+
+    /// Capabilities that can change device state. Sessions must opt in to these explicitly.
+    pub fn is_dangerous(&self) -> bool {
+        matches!(
+            self,
+            Capability::PackagesManage
+                | Capability::FilesWrite
+                | Capability::ProcessControl
+                | Capability::SystemControl
+                | Capability::KernelInterface
+                | Capability::GrantsManage
+        )
+    }
+
+    /// Whether the user may grant this capability to an ordinary app.
+    pub fn is_app_grantable(&self) -> bool {
+        !matches!(self, Capability::GrantsManage)
+    }
+}
+
+impl fmt::Display for Capability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown capability `{0}`")]
+pub struct UnknownCapability(pub String);
+
+impl FromStr for Capability {
+    type Err = UnknownCapability;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if let Some((c, _)) = CORE.iter().find(|(_, name)| *name == s) {
+            return Ok(c.clone());
+        }
+        match s.split_once('.') {
+            Some((ns, rest)) if PROVIDER_NAMESPACES.contains(&ns) && !rest.is_empty() && is_ident(rest) => {
+                Ok(Capability::Provider(s.to_string()))
+            }
+            _ => Err(UnknownCapability(s.to_string())),
+        }
+    }
+}
+
+fn is_ident(s: &str) -> bool {
+    s.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+}
+
+/// An ordered set of capabilities (ordered so output is stable).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CapabilitySet(BTreeSet<Capability>);
+
+impl CapabilitySet {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn insert(&mut self, c: Capability) {
+        self.0.insert(c);
+    }
+    pub fn contains(&self, c: &Capability) -> bool {
+        self.0.contains(c)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &Capability> {
+        self.0.iter()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn to_strings(&self) -> Vec<String> {
+        self.0.iter().map(|c| c.to_string()).collect()
+    }
+    /// Parses wire strings. Unknown names are returned separately instead of failing,
+    /// so a newer peer that knows more capabilities does not break an older one.
+    pub fn parse_lenient<I, S>(names: I) -> (Self, Vec<String>)
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut set = Self::new();
+        let mut unknown = Vec::new();
+        for n in names {
+            match n.as_ref().parse() {
+                Ok(c) => set.insert(c),
+                Err(UnknownCapability(u)) => unknown.push(u),
+            }
+        }
+        (set, unknown)
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn union(&self, other: &Self) -> Self {
+        Self(self.0.union(&other.0).cloned().collect())
+    }
+    pub fn intersection(&self, other: &Self) -> Self {
+        Self(self.0.intersection(&other.0).cloned().collect())
+    }
+}
+
+impl FromIterator<Capability> for CapabilitySet {
+    fn from_iter<T: IntoIterator<Item = Capability>>(iter: T) -> Self {
+        Self(iter.into_iter().collect())
+    }
+}
+
+/// Capability negotiation for one session.
+///
+/// `detected`: what the daemon found available on the device.
+/// `allowed`: what the peer's trust class permits (see [`crate::peer`]).
+/// `requested`: what the client asked for; an empty request means "all non-dangerous
+/// capabilities I am allowed". Dangerous capabilities are only granted when named.
+pub fn negotiate(detected: &CapabilitySet, allowed: &CapabilitySet, requested: &CapabilitySet) -> CapabilitySet {
+    let available = detected.intersection(allowed);
+    if requested.is_empty() {
+        available.iter().filter(|c| !c.is_dangerous()).cloned().collect()
+    } else {
+        available.intersection(requested)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn core_names_roundtrip() {
+        for (c, s) in CORE {
+            assert_eq!(c.as_str(), *s);
+            assert_eq!(s.parse::<Capability>().unwrap(), *c);
+        }
+    }
+
+    #[test]
+    fn provider_capabilities_need_known_namespace() {
+        assert_eq!("kernelsu.modules".parse::<Capability>().unwrap(), Capability::Provider("kernelsu.modules".into()));
+        assert!("evil.modules".parse::<Capability>().is_err());
+        assert!("kernelsu.".parse::<Capability>().is_err());
+        assert!("kernelsu.Bad Name".parse::<Capability>().is_err());
+        assert!("device.write".parse::<Capability>().is_err());
+    }
+
+    #[test]
+    fn lenient_parse_keeps_unknowns_aside() {
+        let (set, unknown) = CapabilitySet::parse_lenient(["device.read", "future.thing", "network"]);
+        assert_eq!(set.to_strings(), vec!["device.read", "network"]);
+        assert_eq!(unknown, vec!["future.thing"]);
+    }
+
+    fn set(names: &[&str]) -> CapabilitySet {
+        names.iter().map(|n| n.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn negotiation_empty_request_excludes_dangerous() {
+        let detected = set(&["device.read", "packages.read", "packages.manage"]);
+        let allowed = set(&["device.read", "packages.read", "packages.manage"]);
+        let granted = negotiate(&detected, &allowed, &CapabilitySet::new());
+        assert_eq!(granted, set(&["device.read", "packages.read"]));
+    }
+
+    #[test]
+    fn negotiation_explicit_dangerous_request_is_granted_only_if_allowed_and_detected() {
+        let detected = set(&["device.read", "packages.manage", "files.write"]);
+        let allowed = set(&["device.read", "packages.manage"]);
+        let requested = set(&["packages.manage", "files.write", "network"]);
+        assert_eq!(negotiate(&detected, &allowed, &requested), set(&["packages.manage"]));
+    }
+
+    #[test]
+    fn negotiation_never_grants_undetected() {
+        let detected = set(&["device.read"]);
+        let allowed = set(&["device.read", "network"]);
+        assert_eq!(negotiate(&detected, &allowed, &set(&["network"])), CapabilitySet::new());
+    }
+}

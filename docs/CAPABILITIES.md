@@ -1,0 +1,28 @@
+# Capabilities
+
+Canonical list. Each capability is **detected at runtime** by the daemon. A capability is
+advertised only if this build implements it **and** it works on this device right now.
+Nothing is inferred from Android version or root provider.
+
+| Capability | Dangerous | Meaning | M1 status |
+|---|---|---|---|
+| `device.read` | no | device identity, build, root/SELinux facts | **implemented** (detected when model + API props are readable) |
+| `packages.read` | no | list/inspect packages (`apps list`, `apps info`) | **implemented (M2)**: detected when root and the framework helper is installed |
+| `packages.manage` | **yes** | install/uninstall/enable/disable | **implemented (M2)**: same detection; CLI needs `--confirm`; system apps are refused |
+| `files.read` | no | list/stat/pull | M4 |
+| `files.write` | **yes** | push/modify | M4 |
+| `process.read` | no | process list/info/tree/monitor | **implemented (M3)**: from /proc; detected when /proc is readable as root |
+| `process.control` | **yes** | signal/kill, app force-stop | **implemented (M3)**: app processes only (uid >= 10000); CLI needs `--confirm` |
+| `system.control` | **yes** | settings, reboot, ... | later |
+| `performance` | no | CPU/mem/thermal/battery sampling | M6 |
+| `network` | no | network diagnostics | M5 |
+| `kernel.interface` | **yes** | kernel / root-provider interfaces | later |
+| `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |
+
+Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `shizuku.*`
+(lowercase dotted identifiers, e.g. `kernelsu.modules`). None exist yet.
+
+Dangerous capabilities are never granted implicitly: the client must name them in `Hello`,
+the peer class must allow them, and the operation also needs its explicit CLI flag.
+
+Who gets what (peer classes): see [ARCHITECTURE §1.3](ARCHITECTURE.md#13-who-may-connect-peer-classes).

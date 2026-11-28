@@ -1,0 +1,299 @@
+//! `adb-ultimate` CLI: a thin front-end over adb-ultimate-core.
+
+#![allow(clippy::result_large_err)] // see crates/core/src/lib.rs
+
+mod apps;
+mod logs;
+mod process;
+mod output;
+
+use std::process::ExitCode;
+use std::time::Duration;
+
+use adb_ultimate_core::adb::AdbServer;
+use adb_ultimate_core::client::Client;
+use adb_ultimate_core::connect::{connect_daemon, connect_daemon_exec, select_device};
+use adb_ultimate_core::ApiError;
+use clap::{Parser, Subcommand};
+
+use output::{DeviceInfoView, DeviceRow};
+
+#[derive(Parser)]
+#[command(name = "adb-ultimate", version, about = "Root-first Android device administration on top of stock ADB")]
+struct Cli {
+    /// Emit machine-readable JSON (results on stdout, errors as structured JSON on stdout).
+    #[arg(long, global = true)]
+    json: bool,
+    /// Target device serial (as shown by `adb devices`). Defaults to $ANDROID_SERIAL or the only device.
+    #[arg(long, short = 's', global = true, value_name = "SERIAL")]
+    device: Option<String>,
+    /// Seconds to wait for the daemon.
+    #[arg(long, global = true, default_value_t = 5)]
+    timeout: u64,
+    /// DEV: instead of the daemon socket, run this device command (which must start the
+    /// daemon with --stdio) over adb's exec: service. One session, nothing left running.
+    #[arg(long, global = true, hide = true, value_name = "CMD")]
+    stdio_daemon: Option<String>,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// List devices known to the adb server, with daemon status.
+    Devices,
+    /// Device commands.
+    Device {
+        #[command(subcommand)]
+        cmd: DeviceCmd,
+    },
+    /// Installed apps (list / info / install / uninstall / enable / disable).
+    Apps {
+        #[command(subcommand)]
+        cmd: AppsCmd,
+    },
+    /// Running processes (list / info / tree / monitor / signal).
+    Process {
+        #[command(subcommand)]
+        cmd: ProcessCmd,
+    },
+    /// List app grants and apps waiting for approval.
+    Grants,
+    /// Grant an installed app access to the daemon (also answers its pending request).
+    Grant {
+        /// Package name, e.g. com.example.app
+        package: String,
+        /// Capabilities to grant, comma-separated. Default: all non-dangerous ones.
+        #[arg(long, value_delimiter = ',')]
+        caps: Vec<String>,
+    },
+    /// Remove an app's stored decision (grant or remembered deny).
+    Revoke {
+        package: String,
+    },
+    /// Show logs. Host: operations, host. Device (read over adb even when the daemon is
+    /// down): daemon, crash, supervisor, device-operations.
+    Logs {
+        #[arg(value_enum)]
+        stream: logs::Stream,
+        /// Number of trailing lines.
+        #[arg(long, short = 'n', default_value_t = 50)]
+        lines: usize,
+    },
+}
+
+#[derive(Subcommand)]
+enum AppsCmd {
+    /// List installed apps (user-installed only unless --system).
+    List {
+        #[arg(long)]
+        system: bool,
+    },
+    /// Details of one app: version, paths, signing certificate, permissions.
+    Info { package: String },
+    /// Install (or update) an APK from this computer. Changes the device: needs --confirm.
+    Install {
+        apk: std::path::PathBuf,
+        /// Allow installing an older version over a newer one.
+        #[arg(long)]
+        downgrade: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Uninstall a user-installed app. Changes the device: needs --confirm.
+    Uninstall {
+        package: String,
+        /// Keep the app's data and cache.
+        #[arg(long)]
+        keep_data: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Enable an app. Changes the device: needs --confirm.
+    Enable {
+        package: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Disable a user-installed app (reversible with `apps enable`). Needs --confirm.
+    Disable {
+        package: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Requested permissions and whether each is granted.
+    Permissions { package: String },
+    /// Grant a runtime permission (e.g. android.permission.CAMERA). Needs --confirm.
+    PermGrant {
+        package: String,
+        permission: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Revoke a runtime permission. Needs --confirm.
+    PermRevoke {
+        package: String,
+        permission: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Storage used by an app (APK, data, cache).
+    Storage { package: String },
+    /// Force-stop an app, like Settings > Force stop. Needs --confirm.
+    Stop {
+        package: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum SortKey {
+    Pid,
+    Cpu,
+    Mem,
+}
+
+#[derive(Subcommand)]
+enum ProcessCmd {
+    /// List processes.
+    List {
+        /// Only processes whose name, command line, package or pid contains this.
+        #[arg(long, short)]
+        filter: Option<String>,
+        #[arg(long, value_enum, default_value_t = SortKey::Pid)]
+        sort: SortKey,
+        /// Hide kernel threads.
+        #[arg(long)]
+        no_kernel: bool,
+    },
+    /// Details of one process.
+    Info { pid: i32 },
+    /// Process tree (optionally below one pid, or only branches matching --filter).
+    Tree {
+        #[arg(long)]
+        pid: Option<i32>,
+        #[arg(long, short)]
+        filter: Option<String>,
+    },
+    /// Live CPU/memory view, like top.
+    Monitor {
+        /// Seconds between samples.
+        #[arg(long, default_value_t = 2.0)]
+        interval: f64,
+        /// Stop after this many samples (0 = until Ctrl-C).
+        #[arg(long, default_value_t = 0)]
+        count: u32,
+        /// Rows per sample.
+        #[arg(long, default_value_t = 15)]
+        top: usize,
+        #[arg(long, short)]
+        filter: Option<String>,
+    },
+    /// Send a signal to an app process (TERM by default). Changes the device: needs --confirm.
+    #[command(alias = "kill")]
+    Signal {
+        pid: i32,
+        /// TERM, KILL, INT, HUP, STOP or CONT.
+        #[arg(long, default_value = "TERM")]
+        signal: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum DeviceCmd {
+    /// Report device, root and daemon facts.
+    Info,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = run(&cli);
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            output::print_error(&e, cli.json);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn connect(cli: &Cli, adb: &AdbServer, serial: &str, requested: &[&str], timeout: Duration) -> Result<Client<std::net::TcpStream>, ApiError> {
+    match &cli.stdio_daemon {
+        Some(cmd) => connect_daemon_exec(adb, serial, cmd, requested, timeout),
+        None => connect_daemon(adb, serial, requested, timeout),
+    }
+}
+
+fn run(cli: &Cli) -> Result<(), ApiError> {
+    let adb = AdbServer::from_env();
+    let timeout = Duration::from_secs(cli.timeout.max(1));
+    let log = logs::operation_log();
+    match &cli.cmd {
+        Cmd::Devices => {
+            let devices = adb.devices()?;
+            let rows: Vec<DeviceRow> = devices
+                .iter()
+                .filter(|d| cli.device.as_deref().is_none_or(|s| s == d.serial))
+                .map(|d| {
+                    // Probe the daemon only on online devices; failures are expected (no daemon).
+                    let hello = if d.state == "device" {
+                        connect(cli, &adb, &d.serial, &[], timeout).ok().map(|c| c.hello().clone())
+                    } else {
+                        None
+                    };
+                    DeviceRow::new(d, hello.as_ref())
+                })
+                .collect();
+            output::print_devices(&rows, cli.json);
+            Ok(())
+        }
+        Cmd::Device { cmd: DeviceCmd::Info } => {
+            let devices = adb.devices()?;
+            let dev = select_device(&devices, cli.device.as_deref())?;
+            let mut client = connect(cli, &adb, &dev.serial, &["device.read"], timeout)?;
+            let info = client.device_info(log.as_ref())?;
+            let view = DeviceInfoView::new(&dev.serial, client.hello(), &info);
+            output::print_device_info(&view, cli.json);
+            Ok(())
+        }
+        Cmd::Apps { cmd } => apps::run(cli, &adb, cmd, timeout, log.as_ref()),
+        Cmd::Process { cmd } => process::run(cli, &adb, cmd, timeout, log.as_ref()),
+        Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
+            use adb_ultimate_protocol::v1;
+            let devices = adb.devices()?;
+            let dev = select_device(&devices, cli.device.as_deref())?;
+            let mut client = connect(cli, &adb, &dev.serial, &["grants.manage"], timeout)?;
+            let (op, body) = match &cli.cmd {
+                Cmd::Grant { package, caps } => ("grants.set", v1::request::Body::GrantSet(v1::GrantSetRequest { package: package.clone(), capabilities: caps.clone() })),
+                Cmd::Revoke { package } => ("grants.revoke", v1::request::Body::GrantRevoke(v1::GrantRevokeRequest { package: package.clone() })),
+                _ => ("grants.list", v1::request::Body::GrantsList(v1::GrantsListRequest {})),
+            };
+            let list = client.grants(op, body, log.as_ref())?;
+            output::print_grants(&list, cli.json);
+            Ok(())
+        }
+        Cmd::Logs { stream, lines } => {
+            if stream.device_file().is_none() {
+                return logs::show(*stream, *lines, cli.json);
+            }
+            let devices = adb.devices()?;
+            let dev = select_device(&devices, cli.device.as_deref())?;
+            let text = logs::fetch_device(&adb, &dev.serial, *stream, timeout)?;
+            logs::show_text(&text, *lines, cli.json);
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// clap's own consistency checks (duplicate flags etc.) for every subcommand.
+    #[test]
+    fn cli_definition_is_valid() {
+        use clap::CommandFactory;
+        super::Cli::command().debug_assert();
+    }
+}
