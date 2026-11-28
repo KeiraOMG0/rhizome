@@ -83,7 +83,9 @@ def tool(bt: pathlib.Path, name: str) -> str:
 
 
 def run(cmd, **kw):
-    print("+", " ".join(str(c) for c in cmd))
+    # never echo secrets (apksigner pass:<password> arguments)
+    shown = ["pass:***" if str(c).startswith("pass:") else str(c) for c in cmd]
+    print("+", " ".join(shown))
     subprocess.run([str(c) for c in cmd], check=True, **kw)
 
 
