@@ -135,6 +135,10 @@ message Request {
     DiagRequest diag = 80;                   // ops "diag.<topic>" (see Diagnostics below)
     DiagSourcesSetRequest diag_sources_set = 81; // op "diag.sources.set" (grants.manage)
     // 82-89 reserved for diagnostics (M5)
+    PerfSnapshotRequest perf_snapshot = 90;  // op "perf.snapshot" (performance)
+    PerfStreamRequest perf_stream = 91;      // op "perf.stream"   (performance; download stream)
+    PerfTraceRequest perf_trace = 92;        // op "perf.trace"    (performance; download stream)
+    // 93-99 reserved for performance (M6)
   }
 }
 
@@ -171,6 +175,10 @@ message Response {
     StorageInfo diag_storage = 87;
     NetworkInfo diag_network = 88;
     SourceList diag_sources = 89;  // answer to diag.sources / diag.sources.set
+    PerfSnapshot perf_snapshot = 90;     // answer to perf.snapshot
+    PerfStreamInfo perf_stream = 91;     // metadata before perf.stream's StreamChunks
+    PerfTraceInfo perf_trace = 92;       // metadata before perf.trace's StreamChunks (the trace file)
+    // 93-99 reserved for performance (M6)
     // 74-79 reserved for files (M4)
   }
 }
@@ -826,4 +834,135 @@ message SourceList {
 message DiagSourcesSetRequest {
   string topic = 1;
   repeated string chain = 2;         // empty = back to config/default
+}
+
+// ---- Performance (M6). Capability `performance` (not dangerous: read-only measurements).
+// System-wide live metrics read by the daemon from procfs/sysfs (no shelling out), and system
+// traces recorded with the platform's own Perfetto (/system/bin/perfetto); Rhizome never
+// implements its own tracing. Rates (CPU %, bytes/s) need two samples: perf.snapshot samples
+// over `window_ms`; perf.stream reports each sample relative to the previous one.
+
+message PerfSnapshotRequest {
+  uint32 window_ms = 1;          // measurement window for rates; 0 = 250 ms; capped at 5000
+  uint32 top_processes = 2;      // include the N busiest processes by CPU; 0 = none; capped at 50
+}
+
+message CpuCore {
+  uint32 id = 1;
+  bool online = 2;
+  float usage_percent = 3;       // busy share of this core over the window
+  uint32 freq_khz = 4;           // scaling_cur_freq (0 = unknown)
+  uint32 min_khz = 5;
+  uint32 max_khz = 6;
+  string governor = 7;
+  uint32 cluster = 8;            // policy index (cpufreq/policyN containing this core)
+}
+
+message CpuInfo {
+  float usage_percent = 1;       // whole CPU over the window
+  float user_percent = 2;
+  float system_percent = 3;
+  float iowait_percent = 4;
+  float irq_percent = 5;         // irq + softirq
+  repeated CpuCore cores = 6;
+  float load1 = 7;               // /proc/loadavg
+  float load5 = 8;
+  float load15 = 9;
+  uint32 running = 10;           // runnable tasks (/proc/loadavg)
+  uint32 total_tasks = 11;
+}
+
+message MemoryInfo {             // /proc/meminfo, in KiB
+  uint64 total_kb = 1;
+  uint64 available_kb = 2;
+  uint64 free_kb = 3;
+  uint64 cached_kb = 4;
+  uint64 buffers_kb = 5;
+  uint64 swap_total_kb = 6;
+  uint64 swap_free_kb = 7;
+  uint64 shmem_kb = 8;
+  uint64 slab_kb = 9;
+  uint64 zram_used_kb = 10;      // /sys/block/zram*/mm_stat (compressed size), 0 = none
+  float psi_some_avg10 = 11;     // /proc/pressure/memory "some avg10" (-1 = unavailable)
+  float psi_full_avg10 = 12;
+}
+
+message GpuInfo {                // best effort: kgsl (Adreno), mali, or devfreq; all 0/"" = unknown
+  string name = 1;
+  uint32 freq_mhz = 2;
+  uint32 max_freq_mhz = 3;
+  float busy_percent = 4;
+  string source = 5;             // sysfs path family used, e.g. "kgsl", "mali", "devfreq:<dev>"
+}
+
+message DiskRate {
+  string device = 1;             // /proc/diskstats name (dm-*, sda, mmcblk0, ...)
+  uint64 read_bytes_per_s = 2;
+  uint64 write_bytes_per_s = 3;
+  float busy_percent = 4;        // io_ticks share of the window
+}
+
+message NetRate {
+  string interface = 1;
+  uint64 rx_bytes_per_s = 2;
+  uint64 tx_bytes_per_s = 3;
+}
+
+message PowerInfo {
+  int32 current_ua = 1;          // positive = charging (same normalisation as diag.battery)
+  int32 voltage_mv = 2;
+  float power_mw = 3;            // voltage * current; positive = into the battery
+  uint32 level_percent = 4;
+  int32 temperature_decicelsius = 5;
+}
+
+message ProcessCpu {
+  int32 pid = 1;
+  string name = 2;
+  uint32 uid = 3;
+  string package = 4;            // when the uid maps to one package
+  float cpu_percent = 5;         // of one core (can exceed 100 on multi-threaded processes)
+  uint64 rss_kb = 6;
+}
+
+message PerfSnapshot {
+  uint64 timestamp_ms = 1;       // CLOCK_REALTIME at the end of the window
+  uint32 window_ms = 2;          // the actual window
+  CpuInfo cpu = 3;
+  MemoryInfo memory = 4;
+  GpuInfo gpu = 5;
+  repeated DiskRate disks = 6;   // block devices with any I/O, plus the one holding /data
+  repeated NetRate network = 7;  // interfaces that are up
+  PowerInfo power = 8;
+  repeated ThermalZone thermal = 9; // same zones as diag.thermal (sysfs)
+  repeated ProcessCpu top = 10;  // sorted by cpu_percent, descending
+}
+
+message PerfStreamRequest {
+  uint32 interval_ms = 1;        // 0 = 1000; min 100; max 60000
+  uint32 count = 2;              // samples to send; 0 = 60; max 3600
+  uint32 top_processes = 3;
+}
+
+// The download stream is a sequence of length-delimited PerfSnapshot messages (varint length
+// prefix, as protobuf writeDelimitedTo), one per interval, ending after `count` samples or when
+// the client closes the connection.
+message PerfStreamInfo {
+  uint32 interval_ms = 1;
+  uint32 count = 2;
+}
+
+message PerfTraceRequest {
+  uint32 duration_ms = 1;        // 0 = 10000; max 120000
+  string preset = 2;             // "default" (sched + freq + memory counters) | "cpu" | "memory" | "power"; ignored when config is set
+  string config = 3;             // optional Perfetto TraceConfig in text format (advanced; duration_ms still caps it)
+  uint32 buffer_kb = 4;          // 0 = 32768; max 262144
+}
+
+message PerfTraceInfo {
+  uint64 size = 1;               // bytes of the trace file that follow as StreamChunks
+  uint32 duration_ms = 2;
+  string preset = 3;
+  string perfetto_version = 4;   // `perfetto --version` first line when available
+  string note = 5;               // e.g. "open at https://ui.perfetto.dev"
 }

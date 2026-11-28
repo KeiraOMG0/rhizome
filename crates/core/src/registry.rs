@@ -44,6 +44,9 @@ pub enum BodyKind {
     FsChmod,
     Diag,
     DiagSourcesSet,
+    PerfSnapshot,
+    PerfStream,
+    PerfTrace,
 }
 
 impl BodyKind {
@@ -80,6 +83,9 @@ impl BodyKind {
             Body::FsChmod(_) => BodyKind::FsChmod,
             Body::Diag(_) => BodyKind::Diag,
             Body::DiagSourcesSet(_) => BodyKind::DiagSourcesSet,
+            Body::PerfSnapshot(_) => BodyKind::PerfSnapshot,
+            Body::PerfStream(_) => BodyKind::PerfStream,
+            Body::PerfTrace(_) => BodyKind::PerfTrace,
         }
     }
 }
@@ -404,6 +410,9 @@ mod tests {
             Body::FsChmod(Default::default()),
             Body::Diag(Default::default()),
             Body::DiagSourcesSet(Default::default()),
+            Body::PerfSnapshot(Default::default()),
+            Body::PerfStream(Default::default()),
+            Body::PerfTrace(Default::default()),
             Body::ModulesList(Default::default()),
             Body::ModuleSetEnabled(Default::default()),
             Body::ModuleCall(Default::default()),
