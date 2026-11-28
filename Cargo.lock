@@ -449,6 +449,7 @@ dependencies = [
 name = "rhizome-core"
 version = "0.8.0"
 dependencies = [
+ "prost",
  "rhizome-protocol",
  "serde",
  "serde_json",

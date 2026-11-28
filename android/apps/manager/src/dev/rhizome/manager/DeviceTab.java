@@ -29,13 +29,16 @@ import dev.rhizome.proto.Protocol.TopicSources;
 import dev.rhizome.proto.Protocol.Volume;
 
 /**
- * Device diagnostics (diag.*): one card per topic as the daemon's source layer answers it, with
+ * Live performance (perf.snapshot every ~2 s while this tab is on screen, see {@link PerfCard})
+ * above the device diagnostics (diag.*): one card per topic as the daemon's source layer answers it, with
  * the source that answered, plus the source chains (read-only here). Values are shown as
  * Android / the device reported them.
  */
 final class DeviceTab extends MainActivity.Tab {
     private static final int MAX_ZONES = 12;
+    /** The diagnostics cards (rebuilt on refresh); the performance card stays above them. */
     private LinearLayout content;
+    private PerfCard perf;
 
     DeviceTab(MainActivity a) {
         super(a);
@@ -44,14 +47,19 @@ final class DeviceTab extends MainActivity.Tab {
     @Override
     View build() {
         ScrollView scroll = new ScrollView(a);
-        content = Ui.page(a);
+        LinearLayout page = Ui.page(a);
+        perf = new PerfCard(a, this);
+        page.addView(perf.view(), new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        content = Ui.vertical(a);
         content.addView(Ui.muted(a, "Reading device information…", 14));
-        scroll.addView(content);
+        page.addView(content, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        scroll.addView(page);
         return scroll;
     }
 
     @Override
     void refresh() {
+        perf.start();
         call(Daemon::diagnostics, this::render, this::renderError);
     }
 

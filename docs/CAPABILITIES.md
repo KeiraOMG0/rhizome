@@ -14,7 +14,7 @@ Nothing is inferred from Android version or root provider.
 | `process.read` | no | process list/info/tree/monitor | **implemented (M3)**: from /proc; detected when /proc is readable as root |
 | `process.control` | **yes** | signal/kill, app force-stop | **implemented (M3)**: app processes only (uid >= 10000); CLI needs `--confirm` |
 | `system.control` | **yes** | settings, reboot, ... | later |
-| `performance` | no | CPU/mem/thermal/battery sampling | M6 |
+| `performance` | no | live CPU/memory/GPU/disk/network/power/thermal metrics and Perfetto traces (`perf.snapshot`, `perf.stream`, `perf.trace`, [PERFORMANCE](PERFORMANCE.md)) | **implemented (M6)**: detected when the daemon runs as root (`requires root` otherwise); backend `procfs` (procfs/sysfs, plus the platform `/system/bin/perfetto` for traces); custom trace configs limited to counter/scheduling data sources |
 | `network` | no | network diagnostics (`diag.network`) | **implemented (M5)**: detected when the daemon runs as root (`requires root` otherwise); backend `diag` (source layer: framework helper, then sysfs + getifaddrs); MACs and SSID withheld from app peers |
 | `kernel.interface` | **yes** | kernel / root-provider interfaces | later |
 | `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |

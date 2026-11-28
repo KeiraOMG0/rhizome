@@ -97,6 +97,16 @@ CLI: `rhizome fs rm` needs `--confirm`; replacing an existing file (`push`) or d
 (`mv`) needs `--force`. `mkdir`, `chmod` and pushing a new file need no extra flag beyond the
 explicit `files.write` request.
 
+## Performance (M6)
+`performance` is not dangerous: it reads counters (CPU, memory, I/O, power, thermal) and process
+names/uids/CPU time, which `process.read` also exposes. Perfetto traces (`perf.trace`) can show
+which processes ran when; custom trace configs are therefore limited to scheduling, frequency,
+counter, power and GPU data sources, and fields that change when a trace stops or where its data
+goes (triggers, delayed starts, `output_path`, report uploads) are refused. The daemon caps the
+duration (120 s) and buffers (256 MiB), kills perfetto if it overruns, records one trace at a
+time in its own 0700 directory, and deletes the file whatever happens to the stream
+([PERFORMANCE](PERFORMANCE.md#custom-configs)).
+
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop
 guard (5 crashes / 60 s → stop until next boot). The module never modifies `/system`. Disable

@@ -8,6 +8,7 @@ mod device;
 mod files;
 mod logs;
 mod modules;
+mod perf;
 mod process;
 mod output;
 
@@ -98,6 +99,9 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<ModulesCmd>,
     },
+    /// Performance: one snapshot (CPU, memory, GPU, disks, network, power, thermal, top
+    /// processes), `watch` (live) or `trace` (Perfetto). Needs the performance capability.
+    Perf(perf::PerfArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -506,6 +510,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Fs { cmd } => files::run(cli, &adb, cmd, timeout, log.as_ref()),
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Modules { cmd } => modules::run(cli, &adb, cmd.as_ref(), timeout, log.as_ref()),
+        Cmd::Perf(a) => perf::run(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
@@ -583,6 +588,22 @@ mod tests {
         for t in ["security", "mounts", "thermal", "display", "storage", "network", "info"] {
             assert!(Cli::try_parse_from(["rhizome", "device", t]).is_ok(), "{t}");
         }
+    }
+
+    #[test]
+    fn perf_commands_parse() {
+        use super::perf::PerfCmd;
+        use super::{Cli, Cmd};
+        use clap::Parser;
+        use std::time::Duration;
+        let c = Cli::try_parse_from(["rhizome", "perf", "--json"]).unwrap();
+        assert!(c.json && matches!(&c.cmd, Cmd::Perf(a) if a.cmd.is_none() && a.top == 10));
+        let c = Cli::try_parse_from(["rhizome", "perf", "watch", "--interval", "500ms", "--count", "5", "--top", "3"]).unwrap();
+        assert!(matches!(&c.cmd, Cmd::Perf(a) if a.top == 3 && matches!(a.cmd, Some(PerfCmd::Watch { interval, count: 5 }) if interval == Duration::from_millis(500))));
+        let c = Cli::try_parse_from(["rhizome", "perf", "trace", "--duration", "30s", "--preset", "power", "-o", "x.perfetto-trace", "--force"]).unwrap();
+        assert!(matches!(&c.cmd, Cmd::Perf(a) if matches!(&a.cmd, Some(PerfCmd::Trace { duration, force: true, output: Some(_), .. }) if *duration == Duration::from_secs(30))));
+        assert!(Cli::try_parse_from(["rhizome", "perf", "trace", "--preset", "everything"]).is_err());
+        assert!(Cli::try_parse_from(["rhizome", "perf", "watch", "--interval", "soon"]).is_err());
     }
 
     #[test]

@@ -113,6 +113,9 @@ pub enum Route {
     /// `DeviceBackend::diag`: diagnostics `diag.<topic>`, `diag.sources`, `diag.sources.set`
     /// (M5), answered by the daemon's source layer (docs/DIAGNOSTICS.md).
     Diag,
+    /// `DeviceBackend::perf`: `perf.snapshot` (M6, docs/PERFORMANCE.md). The streaming perf
+    /// operations (`perf.stream`, `perf.trace`) are `Route::Stream` rows served by `download`.
+    Perf,
     /// `DeviceBackend::module_call`: a root module operation `mod.<package>.<op>`. Not a table
     /// row: matched by [`lookup_module_op`] after the static rows, with the per-module
     /// capability `mod.<package>` (see [`required_capability_for`]).
@@ -166,6 +169,11 @@ const fn download(name: &'static str, capability: Option<Capability>, bodies: &'
     OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body: false, route: Route::Stream, stream: StreamKind::Download }
 }
 
+/// A download that also accepts a request without a body (all defaults), e.g. `perf.stream`.
+const fn download_or_empty(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind]) -> OperationSpec {
+    OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body: true, route: Route::Stream, stream: StreamKind::Download }
+}
+
 const fn upload(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind]) -> OperationSpec {
     OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body: false, route: Route::Stream, stream: StreamKind::Upload }
 }
@@ -215,6 +223,9 @@ static OPERATIONS: &[OperationSpec] = &[
     op("diag.network", Some(C::Network), &[B::Diag], true, Route::Diag),
     op("diag.sources", Some(C::DeviceRead), &[B::Diag], true, Route::Diag),
     op("diag.sources.set", Some(C::GrantsManage), &[B::DiagSourcesSet], false, Route::Diag),
+    op("perf.snapshot", Some(C::Performance), &[B::PerfSnapshot], true, Route::Perf),
+    download_or_empty("perf.stream", Some(C::Performance), &[B::PerfStream]),
+    download_or_empty("perf.trace", Some(C::Performance), &[B::PerfTrace]),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -314,8 +325,8 @@ mod tests {
         }
         // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4),
         // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), diag.* (M5: nine
-        // topics + diag.sources + diag.sources.set).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 24);
+        // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6).
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 27);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
         }
@@ -368,6 +379,7 @@ mod tests {
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
         let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
         expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
+        expected.extend(["perf.snapshot", "perf.stream", "perf.trace"]);
         assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
@@ -433,6 +445,24 @@ mod tests {
         assert_eq!(operations_for(&Capability::FilesRead), vec!["fs.stat", "fs.list", "fs.pull"]);
         assert_eq!(operations_for(&Capability::FilesWrite), vec!["fs.push", "fs.mkdir", "fs.remove", "fs.rename", "fs.chmod"]);
         assert_eq!(operations_for(&Capability::LogsRead), vec!["logs.read"]);
+        assert_eq!(operations_for(&Capability::Performance), vec!["perf.snapshot", "perf.stream", "perf.trace"]);
+    }
+
+    #[test]
+    fn perf_rows() {
+        assert!(!Capability::Performance.is_dangerous());
+        let s = lookup("perf.snapshot").unwrap();
+        assert_eq!((s.route, s.stream), (Route::Perf, StreamKind::None));
+        assert!(s.accepts(None) && s.accepts(Some(&Body::PerfSnapshot(Default::default()))));
+        assert!(!s.accepts(Some(&Body::PerfStream(Default::default()))));
+        for (name, body) in [("perf.stream", Body::PerfStream(Default::default())), ("perf.trace", Body::PerfTrace(Default::default()))] {
+            let o = lookup(name).unwrap();
+            assert_eq!(o.capability, Some(Capability::Performance), "{name}");
+            assert_eq!((o.route, o.stream), (Route::Stream, StreamKind::Download), "{name}");
+            assert!(o.accepts(None) && o.accepts(Some(&body)), "{name}");
+            assert!(!o.accepts(Some(&Body::PerfSnapshot(Default::default()))), "{name}");
+            assert_eq!(o.tier, Tier::Standard);
+        }
     }
 
     #[test]

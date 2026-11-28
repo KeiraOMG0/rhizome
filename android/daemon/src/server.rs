@@ -141,6 +141,9 @@ where
         let spawned = std::thread::Builder::new().name("conn".into()).spawn(move || {
             let _slot = slot;
             stream.set_read_timeout(Some(IDLE_TIMEOUT)).ok();
+            // A client that stops reading (but keeps the connection open) must not hold this
+            // thread forever, e.g. in the middle of a perf.stream or a download.
+            stream.set_write_timeout(Some(IDLE_TIMEOUT)).ok();
             let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| serve(&mut stream, &class, backend.as_ref(), oplog.as_ref())));
             match served {
                 Ok(SessionEnd::Closed) => debug!("session closed uid={}", cred.uid),

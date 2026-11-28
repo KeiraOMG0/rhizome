@@ -74,6 +74,9 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `diag.network` | `network` | `DiagRequest` (or no body) → `NetworkInfo` |
 | `diag.sources` | `device.read` | `DiagRequest` (or no body) → `SourceList` |
 | `diag.sources.set` | `grants.manage` | `DiagSourcesSetRequest{topic, chain}` (empty chain = reset) → `SourceList` |
+| `perf.snapshot` | `performance` | `PerfSnapshotRequest{window_ms, top_processes}` (or no body) → `PerfSnapshot` |
+| `perf.stream` | `performance` | `PerfStreamRequest{interval_ms, count, top_processes}` (or no body) → `PerfStreamInfo{interval_ms, count}` + **live download stream** of length-delimited `PerfSnapshot`s |
+| `perf.trace` | `performance` | `PerfTraceRequest{duration_ms, preset, config, buffer_kb}` (or no body) → `PerfTraceInfo{size, duration_ms, preset, perfetto_version, note}` + **download stream** (the Perfetto trace file) |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
 (`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
@@ -100,6 +103,14 @@ the same body to the framework helper (source `android`), which leaves `meta` em
 Identifiers are withheld from app peers (`PropertyList.redacted`, MACs, SSID). Added for M5:
 `ModuleInfo.sources` (field 15). The `diag.*` topic ops also accept a request with no body.
 
+**Performance (M6, [PERFORMANCE](PERFORMANCE.md)).** `perf.snapshot` (route `Perf`,
+`DeviceBackend::perf`) samples procfs/sysfs twice, `window_ms` apart. `perf.stream` and
+`perf.trace` are download rows (`DeviceBackend::download`) that, unlike the other streaming
+operations, also accept a request with no body (all defaults). Numeric fields are clamped, not
+refused (`core::perf`); the effective values are reported in the metadata. `perf.trace` records
+with the platform's `/system/bin/perfetto` before it answers, so the metadata arrives after the
+trace duration; one trace at a time (`DAEMON_UNAVAILABLE` otherwise).
+
 `capabilities.describe` needs no capability: any session that passed the handshake may call it.
 It returns one `CapabilityInfo{name, detected, reason, backend, tier, dangerous, granted,
 operations}` per core capability, detected or not. `reason` says why an undetected capability is
@@ -124,7 +135,8 @@ Some operations move a byte sequence too large for one frame (file transfer, log
 monitors). Each registry row has a fixed **stream kind** (`core::registry::StreamKind`):
 `None` (request → one response, every operation before A4), `Download` or `Upload`. The kind
 belongs to the operation name, so both sides know from the name alone whether chunks follow.
-Today `logs.read` and `fs.pull` stream (Download) and `fs.push` streams (Upload).
+Today `logs.read`, `fs.pull`, `perf.stream` and `perf.trace` stream (Download) and `fs.push`
+streams (Upload).
 
 Frames (add-only, `PROTOCOL_VERSION` stays 1):
 
@@ -168,6 +180,18 @@ reports `TRANSPORT` and refuses further calls on that connection.
 The `StreamReady` step is the one deviation from "Request, chunks, Response": it costs one round
 trip per upload, and buys refusals without transferring the payload and safety against older
 daemons, which would otherwise close the session on the first unknown frame.
+
+**Live downloads** (M6, `perf.stream`). A backend may mark a download live
+(`Download::live`): the session then sends each non-empty read of the source as its own chunk
+as soon as it returns, instead of filling 1 MiB chunks, and ends with an empty `last` chunk when
+the source returns 0. The chunk rules above are unchanged (the `ceil(N / 1 MiB)` count applies
+to ordinary downloads only); receivers must not rely on chunk boundaries. `perf.stream`'s bytes
+are length-delimited `PerfSnapshot`s (varint length + message, as protobuf `writeDelimitedTo`),
+one taken per interval; a snapshot may in principle span chunks, so decode across them
+(`core::perf::DelimitedDecoder`). The daemon's source sleeps between samples and stops after
+`count`, at its deadline (`count x interval + 10 s`), or when a write fails because the client
+closed the connection. The daemon socket has a 300 s send timeout, so a client that stops
+reading without closing cannot hold a connection thread forever.
 
 **Flow control** is the transport's own backpressure: frames are written with blocking writes
 on the adb stream / UNIX socket, so a slow reader stalls the writer. There are no credits or
@@ -326,6 +350,16 @@ name; progress on a TTY), `rhizome fs mkdir <path> [-p] [--mode 0755]`, `rhizome
 [-r] --confirm` (refused without `--confirm`; prints the removed count), `rhizome fs mv <from>
 <to> [--force]`, `rhizome fs chmod <mode> <path>`. The CLI also refuses setuid/setgid modes
 locally.
+
+### `perf.snapshot` / `perf.stream` / `perf.trace` (M6)
+System-wide CPU (total and per core, frequencies, clusters, load), memory (meminfo, zram, PSI),
+GPU (best effort), disk and network rates, power (V x I, positive = charging), thermal zones and
+the busiest processes, read from procfs/sysfs; and Perfetto traces. Metrics, sources, units,
+limits, the stream format, presets and custom-config rules: [PERFORMANCE](PERFORMANCE.md).
+Capability `performance` (standard, not dangerous), detected when the daemon runs as root.
+Host API: `Client::perf_snapshot`, `Client::perf_stream(req, on_snapshot, log)` (one callback per
+decoded snapshot), `Client::perf_trace(req, on_chunk, log)` (checks `size`). CLI: `rhizome perf`,
+`rhizome perf watch`, `rhizome perf trace`.
 
 ## Transports
 - **Socket (proposed default):** `/dev/rhizome/daemon.sock`, reached via the adb

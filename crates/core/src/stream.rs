@@ -29,6 +29,23 @@ use crate::session::{DeviceBackend, SessionEnd};
 pub struct Download<'a> {
     pub result: response::Result,
     pub data: Box<dyn Read + 'a>,
+    /// Live source (M6 `perf.stream`): every non-empty `read` is sent as its own chunk at once
+    /// instead of filling a 1 MiB chunk first, and the stream ends (with an empty `last`
+    /// chunk) when `read` returns 0. For sources that produce data over time; file-like
+    /// sources leave it `false`.
+    pub live: bool,
+}
+
+impl<'a> Download<'a> {
+    /// A file-like download: chunks are filled to [`MAX_CHUNK_DATA`] before they are sent.
+    pub fn new(result: response::Result, data: Box<dyn Read + 'a>) -> Self {
+        Self { result, data, live: false }
+    }
+
+    /// A live download (see [`Download::live`]): each read is forwarded as soon as it returns.
+    pub fn live(result: response::Result, data: Box<dyn Read + 'a>) -> Self {
+        Self { result, data, live: true }
+    }
 }
 
 /// Receives an upload's bytes, chunk by chunk, after the backend accepted the request.
@@ -98,6 +115,27 @@ pub(crate) fn send_chunks<W: Write, R: Read + ?Sized>(w: &mut W, request_id: &st
     }
 }
 
+/// Sends a live source: one chunk per non-empty read, as soon as it returns; an empty `last`
+/// chunk when the source ends. A write failure (peer gone) stops reading the source at once.
+pub(crate) fn send_live_chunks<W: Write, R: Read + ?Sized>(w: &mut W, request_id: &str, source: &mut R) -> Result<Result<(), io::Error>, FrameError> {
+    let mut buf = vec![0u8; MAX_CHUNK_DATA];
+    let mut seq = 0u64;
+    loop {
+        let n = loop {
+            match source.read(&mut buf) {
+                Ok(n) => break n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Ok(Err(e)),
+            }
+        };
+        write_frame(w, &chunk_frame(request_id, seq, buf[..n].to_vec(), n == 0))?;
+        if n == 0 {
+            return Ok(Ok(()));
+        }
+        seq += 1;
+    }
+}
+
 /// Maps a failed source read to the structured error sent to the peer.
 pub fn source_error(op: &str, e: io::Error) -> ApiError {
     match e.get_ref().and_then(|i| i.downcast_ref::<ApiError>()) {
@@ -133,6 +171,7 @@ where
         }
     };
     let mut data = dl.data;
+    let live = dl.live;
     let meta = dl.result;
     let code = outcome(&meta);
     let is_err = matches!(meta, response::Result::Error(_));
@@ -143,7 +182,8 @@ where
         // An error Response is final: no chunks follow it.
         return (code, None);
     }
-    match send_chunks(s, id, data.as_mut()) {
+    let sent = if live { send_live_chunks(s, id, data.as_mut()) } else { send_chunks(s, id, data.as_mut()) };
+    match sent {
         Ok(Ok(())) => ("ok".into(), None),
         Ok(Err(e)) => {
             let err = source_error(&req.operation, e);

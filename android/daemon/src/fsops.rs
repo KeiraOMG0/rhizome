@@ -482,7 +482,7 @@ mod sys {
             }
             let size = fm.size();
             let info = v1::FilePullInfo { path: path.clone(), size, mode: fm.mode() & 0o7777, mtime_ms: ms(fm.mtime(), fm.mtime_nsec()), requested_path: requested };
-            Ok(Download { result: v1::response::Result::FilePull(info), data: Box::new(Exact { inner: f.take(size), left: size, path }) })
+            Ok(Download::new(v1::response::Result::FilePull(info), Box::new(Exact { inner: f.take(size), left: size, path })))
         }
     }
 

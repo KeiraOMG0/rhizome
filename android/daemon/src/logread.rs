@@ -79,7 +79,7 @@ impl LogDir {
             files.push(name);
         }
         let info = v1::LogsReadInfo { log: req.log.clone(), total_bytes: total, files };
-        Ok(Download { result: v1::response::Result::LogsRead(info), data })
+        Ok(Download::new(v1::response::Result::LogsRead(info), data))
     }
 }
 

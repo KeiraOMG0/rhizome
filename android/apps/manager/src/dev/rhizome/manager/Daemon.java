@@ -32,6 +32,8 @@ import dev.rhizome.proto.Protocol.LogsReadRequest;
 import dev.rhizome.proto.Protocol.ModuleList;
 import dev.rhizome.proto.Protocol.ModuleSetEnabledRequest;
 import dev.rhizome.proto.Protocol.ModulesListRequest;
+import dev.rhizome.proto.Protocol.PerfSnapshot;
+import dev.rhizome.proto.Protocol.PerfSnapshotRequest;
 import dev.rhizome.proto.Protocol.ProcessList;
 import dev.rhizome.proto.Protocol.ProcessListRequest;
 import dev.rhizome.proto.Protocol.Request;
@@ -44,7 +46,7 @@ final class Daemon {
      * What the manager asks for. The daemon gives the manager its non-dangerous detected
      * capabilities plus grants.manage; names an older daemon does not know are ignored.
      */
-    private static final List<String> CAPS = Arrays.asList("device.read", "grants.manage", "process.read", "logs.read", "network");
+    private static final List<String> CAPS = Arrays.asList("device.read", "grants.manage", "process.read", "logs.read", "network", "performance");
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -152,6 +154,14 @@ final class Daemon {
     static ProcessList processes(DaemonClient c) throws Exception {
         return expect(c.call("process.list", Request.newBuilder().setProcessList(ProcessListRequest.getDefaultInstance())),
                 Response.ResultCase.PROCESS_LIST, "process.list").getProcessList();
+    }
+
+    // ---- performance (M6)
+
+    /** {@code perf.snapshot}: one sample over {@code windowMs} with the {@code top} busiest processes. */
+    static PerfSnapshot perfSnapshot(DaemonClient c, int windowMs, int top) throws Exception {
+        PerfSnapshotRequest r = PerfSnapshotRequest.newBuilder().setWindowMs(windowMs).setTopProcesses(top).build();
+        return expect(c.call("perf.snapshot", Request.newBuilder().setPerfSnapshot(r)), Response.ResultCase.PERF_SNAPSHOT, "perf.snapshot").getPerfSnapshot();
     }
 
     // ---- diagnostics (M5): answered by the daemon's source layer, never by the helper directly
