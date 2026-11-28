@@ -4,7 +4,7 @@
 //! framework helper exists; process.* when root and /proc/1/stat is readable; logs.read when
 //! the daemon was started with a state dir; files.read and files.write when root; network
 //! when root, served by the diagnostics source layer). device.read also covers the diag.*
-//! topics (M5) except diag.network.
+//! topics (M5) except diag.network. performance (M6) when root: procfs/sysfs + perfetto.
 
 use rhizome_core::capability::Capability;
 
@@ -16,6 +16,7 @@ pub fn backend(cap: &Capability, provider: &str) -> String {
         Capability::LogsRead => "logfiles".into(),
         Capability::FilesRead | Capability::FilesWrite => "fs".into(),
         Capability::Network => "diag".into(),
+        Capability::Performance => "procfs".into(),
         Capability::Module(m) => format!("module:{}", m.strip_prefix(rhizome_core::capability::MODULE_PREFIX).unwrap_or(m)),
         _ => provider.into(),
     }
@@ -32,7 +33,7 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::ProcessRead | Capability::ProcessControl => "/proc/1/stat not readable",
         Capability::FilesRead | Capability::FilesWrite => "requires root",
         Capability::Network => "requires root",
-        Capability::Performance => "not implemented yet (planned: M6)",
+        Capability::Performance => "requires root",
         Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
         Capability::LogsRead => "daemon started without --state-dir (no log directory)",
         Capability::Provider(_) => "not implemented by this daemon",
@@ -66,7 +67,8 @@ mod tests {
         assert_eq!(backend(&Capability::FilesWrite, "kernelsu"), "fs");
         assert_eq!(reason(&Capability::Network, false), "requires root");
         assert_eq!(backend(&Capability::Network, "kernelsu"), "diag");
-        assert_eq!(reason(&Capability::Performance, true), "not implemented yet (planned: M6)");
+        assert_eq!(reason(&Capability::Performance, false), "requires root");
+        assert_eq!(backend(&Capability::Performance, "kernelsu"), "procfs");
         assert_eq!(reason(&Capability::LogsRead, true), "daemon started without --state-dir (no log directory)");
         for c in Capability::core() {
             assert!(!reason(c, true).is_empty());

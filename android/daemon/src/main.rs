@@ -31,6 +31,7 @@ mod helper;
 mod log;
 mod logread;
 mod modules;
+mod perf;
 mod procs;
 mod provider;
 mod rotate;
@@ -135,6 +136,8 @@ mod unix_main {
         modules: Arc<crate::modules::Modules>,
         /// Diagnostics (M5): the source layer behind diag.*.
         diag: crate::diag::Diag,
+        /// Performance (M6): perf.snapshot / perf.stream / perf.trace.
+        perf: crate::perf::Perf,
     }
 
     impl DeviceBackend for Backend {
@@ -210,6 +213,21 @@ mod unix_main {
             r
         }
         fn download(&self, req: &v1::Request) -> Result<rhizome_core::stream::Download<'_>, ApiError> {
+            use v1::request::Body;
+            // perf.stream / perf.trace accept no body (all defaults), so route them by name.
+            match (req.operation.as_str(), &req.body) {
+                ("perf.stream", b) => return self.perf.stream(if let Some(Body::PerfStream(r)) = b { Some(r) } else { None }),
+                ("perf.trace", b) => {
+                    let r = if let Some(Body::PerfTrace(r)) = b { Some(r) } else { None };
+                    let res = self.perf.trace(r);
+                    match &res {
+                        Ok(_) => info!("perf.trace recorded"),
+                        Err(e) => info!("perf.trace failed: {} {}", e.code.as_str(), e.reason),
+                    }
+                    return res;
+                }
+                _ => {}
+            }
             match (&req.body, &self.logs) {
                 (Some(v1::request::Body::LogsRead(r)), Some(logs)) => logs.open(r),
                 (Some(v1::request::Body::FsPull(r)), _) => {
@@ -260,6 +278,10 @@ mod unix_main {
                 Err(e) => info!("{} failed: {} {}", req.operation, e.code.as_str(), e.reason),
             }
             r
+        }
+        fn perf(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
+            let r = if let Some(v1::request::Body::PerfSnapshot(r)) = &req.body { Some(r) } else { None };
+            self.perf.snapshot(r).map(v1::response::Result::PerfSnapshot)
         }
         fn dynamic_capabilities(&self) -> CapabilitySet {
             self.modules.dynamic_capabilities()
@@ -387,6 +409,8 @@ mod unix_main {
             // diag.network (M5): interfaces/addresses from sysfs + getifaddrs, the rest from
             // the framework helper when it is installed.
             snap.detected.insert(Capability::Network);
+            // perf.* (M6): procfs/sysfs metrics and the platform perfetto; read-only.
+            snap.detected.insert(Capability::Performance);
         }
         if log_dir.is_some() {
             snap.detected.insert(Capability::LogsRead);
@@ -486,7 +510,8 @@ mod unix_main {
         if cfg.files_allow_protected {
             warn!("files.allow_protected = true: fs writes may change /data/adb, /data/system and /data/misc");
         }
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag });
+        let perf = crate::perf::Perf::new(crate::perf::Sampler::default(), crate::perf::trace::Tracer::new(args.state_dir.as_ref().map(|d| d.join("tmp")), snap.facts.android_api));
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.
