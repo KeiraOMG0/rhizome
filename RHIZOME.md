@@ -3,8 +3,10 @@
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
 
-**Current milestone: M4 — Filesystem (not started).** M2 (packages, incl. permissions/storage)
-and M3 (processes) are done (2026-11-27).
+**Current milestone: M5 — Diagnostics (not started; only `device info` exists).** M2 (packages,
+incl. permissions/storage) and M3 (processes) are done (2026-11-27). M4 (filesystem: read +
+write) is done in v0.7.0 (2026-11-28), except `chown`. Phase 3 (modules, all-in-one manager)
+is done in v0.6.0.
 
 Previous: **M2 — Packages.** M1 passed its acceptance test on the Pixel 8 Pro (2026-11-27):
 `devices` and `device info` give the expected output. The kill/corrupt-config reboot checks passed on the
