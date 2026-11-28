@@ -71,6 +71,7 @@ final class Hidden {
             if (best == null || n.equals("registerReceiverWithFeature")) best = m;
         }
         if (best == null) throw new NoSuchMethodException("IActivityManager.registerReceiver");
+        best.setAccessible(true); // the binder proxy class is not public
         IntentFilter filter = new IntentFilter(action);
         Class<?>[] types = best.getParameterTypes();
         Object[] args = new Object[types.length];
@@ -97,6 +98,7 @@ final class Hidden {
             if (m.getName().equals("getContentProviderExternal")) get = m;
         }
         if (get == null) throw new NoSuchMethodException("IActivityManager.getContentProviderExternal");
+        get.setAccessible(true);
         Class<?>[] gt = get.getParameterTypes();
         Object holder;
         if (gt.length == 4) { // (String name, int userId, IBinder token, String tag): API 29+
@@ -117,6 +119,7 @@ final class Hidden {
         } finally {
             try {
                 for (Method m : am.getClass().getMethods()) {
+                    m.setAccessible(true);
                     if (m.getName().equals("removeContentProviderExternalAsUser") && m.getParameterTypes().length == 3) {
                         m.invoke(am, "settings", token, 0);
                         break;
@@ -143,6 +146,7 @@ final class Hidden {
         for (Method m : provider.getClass().getMethods()) {
             if (!m.getName().equals("call") || m.getReturnType() != Bundle.class) continue;
             Class<?>[] t = m.getParameterTypes();
+            m.setAccessible(true);
             if (t.length == 5 && t[0].getName().equals("android.content.AttributionSource") && Build.VERSION.SDK_INT >= 31) {
                 Object source = new android.content.AttributionSource.Builder(Process.myUid()).setPackageName(pkg).build();
                 return (Bundle) m.invoke(provider, source, "settings", method, arg, null);

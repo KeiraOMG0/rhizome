@@ -275,7 +275,7 @@ final class Diag {
         try {
             Object ts = Hidden.service("thermalservice", "android.os.IThermalService");
             if (ts != null) {
-                Object arr = ts.getClass().getMethod("getCurrentTemperatures").invoke(ts);
+                Object arr = Hidden.call(ts, "getCurrentTemperatures");
                 List<ThermalZone> zones = new ArrayList<>();
                 if (arr instanceof Object[]) {
                     for (Object t : (Object[]) arr) {
@@ -480,7 +480,11 @@ final class Diag {
         }
     }
 
-    /** StorageManager.getVolumes() (hidden, List<VolumeInfo>): mounted volumes only. */
+    /**
+     * StorageManager.getVolumes() (hidden, List<VolumeInfo>), used when getStorageVolumes() is
+     * refused (it checks that the calling package belongs to the calling uid). Volumes without a
+     * path and the private "/data" volume (already listed as "data") are skipped.
+     */
     private boolean hiddenVolumes(StorageManager sm, StorageInfo.Builder b, List<String[]> mounts) {
         boolean any = false;
         try {
@@ -488,7 +492,7 @@ final class Diag {
             if (!(list instanceof List)) return false;
             for (Object vi : (List<?>) list) {
                 Object f = Hidden.call(vi, "getPath");
-                if (f == null) continue;
+                if (f == null || f.toString().equals("/data")) continue;
                 Object desc = null;
                 try {
                     desc = Hidden.call(vi, "getDescription");
