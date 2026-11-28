@@ -55,6 +55,9 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `process.signal` | `process.control` | `ProcessSignalRequest{pid, signal}` → `ProcessSignalResult` |
 | `capabilities.describe` | *(none)* | `CapabilitiesDescribeRequest` → `CapabilityList` |
 | `logs.read` | `logs.read` | `LogsReadRequest{log, include_backup}` → `LogsReadInfo{log, total_bytes, files}` + **download stream** |
+| `modules.list` | `grants.manage` | `ModulesListRequest` (or no body) → `ModuleList` |
+| `modules.enable` / `modules.disable` | `grants.manage` | `ModuleSetEnabledRequest{package, capabilities, allow_root}` → `ModuleList` |
+| `mod.<package>.<op>` | `mod.<package>` | `ModuleCall{payload}` (or no body) → `ModuleResult{payload}` |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
 (`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
@@ -63,6 +66,13 @@ variants, and the backend route. The daemon checks, in order: `request_id` prese
 (`CAPABILITY_UNAVAILABLE`), capability granted (`PERMISSION_DENIED`), body accepted
 (`INVALID_REQUEST "request body does not match the operation"`). `device.info`, `grants.list`,
 `process.list` and `capabilities.describe` also accept a request with no body.
+
+**Module operations (P3, [MODULES](MODULES.md)).** `mod.<package>.<op>` are not registry rows:
+after the static rows (which always win) the session matches the name pattern and requires the
+per-module capability `mod.<package>`, checked against the daemon's live module state on every
+call. The daemon forwards the request to the module's root worker with `operation` = `<op>`.
+`modules.scan` (helper result `ModuleCandidates`, field 61) is internal to the daemon and its
+framework helper; clients get `UNSUPPORTED_OPERATION`.
 
 `capabilities.describe` needs no capability: any session that passed the handshake may call it.
 It returns one `CapabilityInfo{name, detected, reason, backend, tier, dangerous, granted,

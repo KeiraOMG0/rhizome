@@ -21,8 +21,9 @@ import dev.rhizome.proto.Protocol.Response;
  * {@code CLASSPATH=<module>/bin/helper.jar app_process /system/bin dev.rhizome.helper.Main}
  * and spoken to over stdin/stdout with the daemon's own framing (u32 big-endian length +
  * protobuf Frame). The daemon has already checked capabilities; this process only performs
- * apps.* operations with the typed framework APIs. stdout carries frames only: anything else
- * printed goes to stderr (the daemon writes that to logs/helper.log).
+ * apps.* operations (and the daemon's internal modules.scan) with the typed framework APIs.
+ * stdout carries frames only: anything else printed goes to stderr (the daemon writes that to
+ * logs/helper.log).
  */
 public final class Main {
     private static final int MAX_FRAME = 16 * 1024 * 1024;
@@ -34,8 +35,11 @@ public final class Main {
         DataOutputStream out = new DataOutputStream(new BufferedOutputStream(rawOut));
 
         Packages packages;
+        Modules modules;
         try {
-            packages = new Packages(Env.systemContext());
+            android.content.Context ctx = Env.systemContext();
+            packages = new Packages(ctx);
+            modules = new Modules(ctx);
         } catch (Throwable t) {
             System.err.println("helper: cannot get a system context: " + t);
             t.printStackTrace();
@@ -60,7 +64,7 @@ public final class Main {
             if (f.getKindCase() != Frame.KindCase.REQUEST) {
                 resp = Response.newBuilder().setError(error(ErrorCode.INVALID_REQUEST, "helper", "expected a Request frame")).build();
             } else {
-                resp = handle(packages, f.getRequest());
+                resp = handle(packages, modules, f.getRequest());
             }
             try {
                 write(out, Frame.newBuilder().setResponse(resp).build());
@@ -71,7 +75,7 @@ public final class Main {
         }
     }
 
-    static Response handle(Packages p, Request r) {
+    static Response handle(Packages p, Modules m, Request r) {
         Response.Builder b = Response.newBuilder().setRequestId(r.getRequestId());
         String op = r.getOperation();
         try {
@@ -93,6 +97,8 @@ public final class Main {
                     return b.setAppStorage(p.storage(r.getAppStorage().getPackage())).build();
                 case "apps.stop":
                     return b.setAppOp(p.forceStop(r.getAppStop().getPackage())).build();
+                case "modules.scan": // internal: only the daemon itself sends it (never routed for clients)
+                    return b.setModuleCandidates(m.scan()).build();
                 default:
                     return b.setError(error(ErrorCode.UNSUPPORTED_OPERATION, op, "the helper does not implement this operation")).build();
             }

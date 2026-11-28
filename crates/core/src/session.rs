@@ -77,6 +77,21 @@ pub trait DeviceBackend {
     fn upload(&self, req: &v1::Request) -> Result<Box<dyn UploadSink + '_>, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no upload backend for the operation"))
     }
+    /// modules.list / modules.enable / modules.disable. Called after capability checks.
+    fn modules(&self, operation: &str, _body: Option<&request::Body>) -> Result<v1::ModuleList, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, operation, "this daemon has no module support"))
+    }
+    /// A root module operation `mod.<package>.<op>`. Called after the session checked the
+    /// per-module capability `mod.<package>`; the backend still checks the module's live state.
+    fn module_call(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no module support"))
+    }
+    /// Capabilities that exist only while some runtime state holds, e.g. `mod.<package>` for
+    /// each root module enabled with root. Added to [`DeviceBackend::detected`] for the
+    /// handshake and checked again (fresh) for every module call.
+    fn dynamic_capabilities(&self) -> CapabilitySet {
+        CapabilitySet::new()
+    }
     /// Why `cap` is not detected (for `capabilities.describe`). Only asked for undetected ones.
     fn capability_reason(&self, _cap: &Capability) -> String {
         "not implemented by this daemon".into()
@@ -145,7 +160,7 @@ where
         return SessionEnd::Rejected(e);
     }
 
-    let detected = backend.detected();
+    let detected = &backend.detected().union(&backend.dynamic_capabilities());
     // Unknown requested names are ignored: a newer client may know more capabilities.
     let (requested, _unknown) = CapabilitySet::parse_lenient(&hello.requested_capabilities);
     let (grants, class_name) = match peer {
@@ -236,11 +251,16 @@ fn check<'a, B: DeviceBackend + ?Sized>(req: &v1::Request, granted: &CapabilityS
     if req.request_id.is_empty() {
         return Err(ApiError::new(ErrorCode::InvalidRequest, op, "request_id is required"));
     }
-    let Some(spec) = registry::lookup(op).or_else(|| extra.iter().find(|o| o.name == op)) else {
+    // Static rows win over test `extra` rows, which win over dynamic module operations.
+    let Some(spec) = registry::lookup(op).or_else(|| extra.iter().find(|o| o.name == op)).or_else(|| registry::lookup_module_op(op)) else {
         return Err(ApiError::new(ErrorCode::UnsupportedOperation, op, "this daemon does not implement the operation"));
     };
-    if let Some(cap) = &spec.capability {
-        if !backend.detected().contains(cap) {
+    if let Some(cap) = &registry::required_capability_for(spec, op) {
+        let available = match cap {
+            Capability::Module(_) => backend.dynamic_capabilities().contains(cap),
+            _ => backend.detected().contains(cap),
+        };
+        if !available {
             return Err(ApiError::new(ErrorCode::CapabilityUnavailable, op, "capability not available on this device")
                 .capability(cap.as_str())
                 .backend(backend.backend_name()));
@@ -266,6 +286,8 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Packages => backend.packages(req),
         Route::Processes => backend.processes(req),
         Route::Describe => Ok(response::Result::CapabilityList(describe(backend, granted))),
+        Route::Modules => backend.modules(op, req.body.as_ref()).map(response::Result::ModuleList),
+        Route::Module => backend.module_call(req),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.
         Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),
@@ -276,7 +298,7 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
 /// `capabilities.describe`: every core capability, detected or not, with the reason and backend.
 pub fn describe<B: DeviceBackend + ?Sized>(backend: &B, granted: &CapabilitySet) -> v1::CapabilityList {
     let detected = backend.detected();
-    let capabilities = Capability::core()
+    let mut capabilities = Capability::core()
         .map(|cap| {
             let is_detected = detected.contains(cap);
             v1::CapabilityInfo {
@@ -290,6 +312,17 @@ pub fn describe<B: DeviceBackend + ?Sized>(backend: &B, granted: &CapabilitySet)
                 operations: registry::operations_for(cap).into_iter().map(String::from).collect(),
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    // Per-module capabilities (`mod.<package>`) exist only while that module is enabled with root.
+    capabilities.extend(backend.dynamic_capabilities().iter().filter(|c| matches!(c, Capability::Module(_))).map(|cap| v1::CapabilityInfo {
+        name: cap.as_str().into(),
+        detected: true,
+        reason: String::new(),
+        backend: backend.capability_backend(cap),
+        tier: cap.tier().as_str().into(),
+        dangerous: cap.is_dangerous(),
+        granted: granted.contains(cap),
+        operations: vec![],
+    }));
     v1::CapabilityList { capabilities }
 }

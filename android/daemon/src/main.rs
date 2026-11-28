@@ -27,6 +27,7 @@ mod grants;
 mod helper;
 mod log;
 mod logread;
+mod modules;
 mod procs;
 mod provider;
 mod rotate;
@@ -122,6 +123,8 @@ mod unix_main {
         procs: ProcFs,
         /// `<state>/logs` for `logs.read`; `None` without --state-dir.
         logs: Option<crate::logread::LogDir>,
+        /// Modules (P3): discovery, modules.json, root module workers.
+        modules: crate::modules::Modules,
     }
 
     impl DeviceBackend for Backend {
@@ -189,6 +192,25 @@ mod unix_main {
                 _ => Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "no download backend for the operation").backend(self.name)),
             }
         }
+        fn modules(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::ModuleList, ApiError> {
+            let r = self.modules.handle(operation, body, &self.grants);
+            match &r {
+                Ok(_) if operation == "modules.list" => {}
+                Ok(_) => info!("{operation} done"),
+                Err(e) => warn!("{operation} failed: {} {}", e.code.as_str(), e.reason),
+            }
+            r
+        }
+        fn module_call(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
+            let r = self.modules.call(req);
+            if let Err(e) = &r {
+                warn!("{} failed: {} {}", req.operation, e.code.as_str(), e.reason);
+            }
+            r
+        }
+        fn dynamic_capabilities(&self) -> CapabilitySet {
+            self.modules.dynamic_capabilities()
+        }
         fn capability_reason(&self, cap: &Capability) -> String {
             crate::capinfo::reason(cap, self.snap.evidence.euid == 0)
         }
@@ -227,6 +249,27 @@ mod unix_main {
                     warn!("cannot launch the grant prompt: {e}");
                     false
                 }
+            }
+        })
+    }
+
+    /// Module discovery through the framework helper's internal `modules.scan` operation
+    /// (called directly on the worker; never routed for clients).
+    fn module_scanner(workers: Arc<Workers>) -> crate::modules::Scanner {
+        Box::new(move || {
+            let op = crate::modules::SCAN_OP;
+            let Some(h) = workers.get(helper::FRAMEWORK) else {
+                return Err(ApiError::new(ErrorCode::CapabilityUnavailable, op, "framework helper is not installed; modules cannot be discovered").backend("packagemanager"));
+            };
+            let req = v1::Request {
+                request_id: rhizome_core::request_id::new_request_id(),
+                operation: op.into(),
+                device: String::new(),
+                body: Some(v1::request::Body::ModulesList(v1::ModulesListRequest {})),
+            };
+            match h.call(&req, h.spec().default_call_timeout)? {
+                v1::response::Result::ModuleCandidates(c) => Ok(c.candidates),
+                _ => Err(ApiError::new(ErrorCode::Internal, op, "framework helper answered with the wrong result type").backend("packagemanager")),
             }
         })
     }
@@ -348,8 +391,18 @@ mod unix_main {
                 warn!("cannot register the framework helper: {}", e.reason);
             }
         }
+        let (modules, problems) = crate::modules::Modules::new(crate::modules::ModulesConfig {
+            store_path: args.state_dir.as_ref().map(|d| d.join("modules.json")),
+            scanner: module_scanner(workers.clone()),
+            resolver: Resolver::default(),
+            workers: workers.clone(),
+            log_dir: log_dir.clone(),
+        });
+        for p in problems.iter().chain(modules.restore().iter()) {
+            info!("modules: {p}");
+        }
         let logs = log_dir.clone().map(crate::logread::LogDir::new);
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, modules });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

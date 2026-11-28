@@ -232,6 +232,23 @@ Verified on the emulator:
 - M2 extras: permission grant and revoke (refusing non-runtime and unrequested permissions),
   storage stats, force-stop.
 
+## 2c. Modules (P3)
+
+LSPosed-style extension APKs; author guide in [MODULES](MODULES.md). Code:
+`android/daemon/src/modules.rs`.
+- **Discovery**: the framework helper's internal `modules.scan` (PackageManager with
+  `GET_META_DATA | GET_SIGNING_CERTIFICATES`) returns raw candidates; the daemon validates them
+  (invalid → `invalid` + `problem`). The daemon calls the helper worker directly; the session
+  never routes `modules.scan`.
+- **State**: `<state>/modules.json` (0600, atomic, corrupt → moved aside, all disabled).
+- **Normal modules** are app grants written through the grant store (`grants.rs`).
+- **Root modules** register a worker `module:<package>` in the supervisor (`workers.rs`):
+  `app_process` with `CLASSPATH=<base.apk>`, log `logs/module-<package>.log`, idle stop.
+  `mod.<package>.<op>` is a dynamic route after the static registry rows, gated by the dynamic
+  dangerous capability `mod.<package>` (`DeviceBackend::dynamic_capabilities`, re-read per call).
+  Enabled root workers are re-registered at daemon start; a signer change unregisters the worker
+  and drops the capability; an update with the same signer re-reads the declaration first.
+
 ## 3. Daemon lifecycle — DECISION
 
 - **Persistent**, started from `service.sh` (KernelSU's late_start service stage, which doesn't block boot), fully backgrounded.

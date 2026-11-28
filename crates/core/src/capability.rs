@@ -28,6 +28,10 @@ pub enum Capability {
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
+    /// Call the root operations of one enabled root module: `mod.<package>` (docs/MODULES.md).
+    /// Holds the full name. Dangerous (the module's worker runs as root); never part of an
+    /// empty request; offered only while that module is enabled with root.
+    Module(String),
 }
 
 const CORE: &[(Capability, &str)] = &[
@@ -63,12 +67,26 @@ impl Tier {
     }
 }
 
+/// Prefix of per-module capabilities (`mod.<package>`) and module operations (`mod.<package>.<op>`).
+pub const MODULE_PREFIX: &str = "mod.";
+
+/// Whether `s` is a valid Android/Java package name (at least two segments, each a Java
+/// identifier of ASCII letters, digits and `_`, not starting with a digit).
+pub fn is_package_name(s: &str) -> bool {
+    s.len() <= 255
+        && s.split('.').count() >= 2
+        && s.split('.').all(|p| {
+            let mut b = p.bytes();
+            matches!(b.next(), Some(c) if c.is_ascii_alphabetic() || c == b'_') && b.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        })
+}
+
 const PROVIDER_NAMESPACES: &[&str] = &["kernelsu", "magisk", "shizuku"];
 
 impl Capability {
     pub fn as_str(&self) -> &str {
         match self {
-            Capability::Provider(s) => s,
+            Capability::Provider(s) | Capability::Module(s) => s,
             other => CORE.iter().find(|(c, _)| c == other).map(|(_, s)| *s).expect("all core capabilities are listed"),
         }
     }
@@ -83,6 +101,7 @@ impl Capability {
                 | Capability::SystemControl
                 | Capability::KernelInterface
                 | Capability::GrantsManage
+                | Capability::Module(_)
         )
     }
 
@@ -94,6 +113,19 @@ impl Capability {
     /// Tier of this capability. All core capabilities are standard.
     pub fn tier(&self) -> Tier {
         Tier::Standard
+    }
+
+    /// `mod.<package>` for a root module's package.
+    pub fn module(package: &str) -> Self {
+        Capability::Module(format!("{MODULE_PREFIX}{package}"))
+    }
+
+    /// The package of a `mod.<package>` capability.
+    pub fn module_package(&self) -> Option<&str> {
+        match self {
+            Capability::Module(s) => s.strip_prefix(MODULE_PREFIX),
+            _ => None,
+        }
     }
 
     /// Whether the user may grant this capability to an ordinary app.
@@ -117,6 +149,9 @@ impl FromStr for Capability {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if let Some((c, _)) = CORE.iter().find(|(_, name)| *name == s) {
             return Ok(c.clone());
+        }
+        if let Some(pkg) = s.strip_prefix(MODULE_PREFIX) {
+            return if is_package_name(pkg) { Ok(Capability::Module(s.to_string())) } else { Err(UnknownCapability(s.to_string())) };
         }
         match s.split_once('.') {
             Some((ns, rest)) if PROVIDER_NAMESPACES.contains(&ns) && !rest.is_empty() && is_ident(rest) => {
@@ -222,6 +257,24 @@ mod tests {
         assert!("kernelsu.".parse::<Capability>().is_err());
         assert!("kernelsu.Bad Name".parse::<Capability>().is_err());
         assert!("device.write".parse::<Capability>().is_err());
+    }
+
+    #[test]
+    fn module_capabilities() {
+        let c: Capability = "mod.dev.rhizome.example".parse().unwrap();
+        assert_eq!(c, Capability::module("dev.rhizome.example"));
+        assert_eq!(c.module_package(), Some("dev.rhizome.example"));
+        assert_eq!(c.as_str(), "mod.dev.rhizome.example");
+        assert!(c.is_dangerous());
+        assert!(c.is_app_grantable());
+        assert!("mod.".parse::<Capability>().is_err());
+        assert!("mod.single".parse::<Capability>().is_err());
+        assert!("mod.dev.9bad".parse::<Capability>().is_err());
+        assert!("mod.dev..x".parse::<Capability>().is_err());
+        assert!(is_package_name("com.Example_1.app"));
+        // never granted by an empty request
+        let all: CapabilitySet = [c.clone(), Capability::DeviceRead].into_iter().collect();
+        assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["device.read"]);
     }
 
     #[test]
