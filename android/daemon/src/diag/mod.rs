@@ -92,7 +92,11 @@ impl Topic {
             Topic::Security | Topic::Properties => &[PROPS],
             Topic::Mounts => &[SYSFS],
             Topic::Services => &[ANDROID, DUMPSYS],
-            Topic::Battery | Topic::Thermal => &[ANDROID, SYSFS, DUMPSYS],
+            // Battery: the kernel's power_supply data is complete (health, temperature, voltage,
+            // cycles, capacity); the framework's ACTION_BATTERY_CHANGED sticky intent is not
+            // reachable from app_process on Android 16, so android comes second.
+            Topic::Battery => &[SYSFS, ANDROID, DUMPSYS],
+            Topic::Thermal => &[ANDROID, SYSFS, DUMPSYS],
             Topic::Display => &[ANDROID],
             Topic::Storage | Topic::Network => &[ANDROID, SYSFS],
         }
@@ -576,7 +580,7 @@ mod tests {
         let r = resolve(Topic::Battery, None, Some(&cfg), &known);
         assert_eq!((r.chain, r.configured_by), (cfg.clone(), "config"));
         let r = resolve(Topic::Battery, None, None, &known);
-        assert_eq!((r.chain, r.configured_by), (strings(&["android", "sysfs", "dumpsys"]), "default"));
+        assert_eq!((r.chain, r.configured_by), (strings(&["sysfs", "android", "dumpsys"]), "default"));
         assert!(r.warnings.is_empty());
     }
 
@@ -595,7 +599,7 @@ mod tests {
 
     #[test]
     fn fallback_records_every_attempt() {
-        let d = diag(vec![fake("android", 1, Some(ErrorCode::UnsupportedOperation)), fake("sysfs", 77, None), fake("dumpsys", 3, None)], &[], None);
+        let d = diag(vec![fake("android", 1, Some(ErrorCode::UnsupportedOperation)), fake("sysfs", 77, None), fake("dumpsys", 3, None)], &[("battery", "android,sysfs,dumpsys")], None);
         let b = battery(d.handle(&req("diag.battery", "", ""), "host").unwrap());
         assert_eq!(b.level_percent, 77);
         let m = b.meta.unwrap();
@@ -610,7 +614,7 @@ mod tests {
     fn unavailable_and_wrong_type_sources_fall_through() {
         let mut a = fake("android", 1, None);
         a.up = false;
-        let d = diag(vec![a, fake("sysfs", 5, None)], &[], None);
+        let d = diag(vec![a, fake("sysfs", 5, None)], &[("battery", "android,sysfs")], None);
         let b = battery(d.handle(&req("diag.battery", "", ""), "host").unwrap());
         assert_eq!(b.meta.unwrap().attempts[0].error, "CAPABILITY_UNAVAILABLE source not available on this device");
         // display: the only source answers with a battery message -> INTERNAL, listed.
@@ -764,7 +768,8 @@ mod tests {
             assert!(!t.default_chain().is_empty());
         }
         assert_eq!(Topic::of_operation("diag.sources"), None);
-        assert_eq!(Topic::Battery.default_chain(), &["android", "sysfs", "dumpsys"]);
+        assert_eq!(Topic::Battery.default_chain(), &["sysfs", "android", "dumpsys"]);
+        assert_eq!(Topic::Thermal.default_chain(), &["android", "sysfs", "dumpsys"]);
         assert_eq!(Topic::Security.default_chain(), &["props"]);
         assert_eq!(Topic::Services.default_chain(), &["android", "dumpsys"]);
         assert_eq!(Topic::Display.default_chain(), &["android"]);

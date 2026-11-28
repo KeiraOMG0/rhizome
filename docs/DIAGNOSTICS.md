@@ -19,11 +19,15 @@ Contract: `proto/rhizome/v1/protocol.proto`, section "Diagnostics (M5) and the s
 | properties | `diag.properties` | `device.read` | `PropertyList` | props | `rhizome device props [prefix]` |
 | mounts | `diag.mounts` | `device.read` | `MountList` | sysfs | `rhizome device mounts` |
 | services | `diag.services` | `device.read` | `ServiceList` | android, dumpsys | `rhizome device services [filter]` |
-| battery | `diag.battery` | `device.read` | `BatteryInfo` | android, sysfs, dumpsys | `rhizome device battery` |
+| battery | `diag.battery` | `device.read` | `BatteryInfo` | sysfs, android, dumpsys (*) | `rhizome device battery` |
 | thermal | `diag.thermal` | `device.read` | `ThermalInfo` | android, sysfs, dumpsys | `rhizome device thermal` |
 | display | `diag.display` | `device.read` | `DisplayInfo` | android | `rhizome device display` |
 | storage | `diag.storage` | `device.read` | `StorageInfo` | android, sysfs | `rhizome device storage` |
 | network | `diag.network` | `network` | `NetworkInfo` | android, sysfs | `rhizome device network` |
+
+(*) Battery prefers `sysfs`: the kernel's power_supply data is complete, while the framework's
+sticky ACTION_BATTERY_CHANGED intent is not delivered to the helper (app_process, no app record)
+on Android 16, so the `android` source only has BatteryManager's level/current/charge counter.
 
 Also `diag.sources` (`device.read`, result `SourceList`) and `diag.sources.set`
 (`grants.manage`, body `DiagSourcesSetRequest`, result `SourceList`). Topic operations take

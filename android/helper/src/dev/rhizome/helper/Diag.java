@@ -160,12 +160,14 @@ final class Diag {
         Intent sticky = null;
         try {
             sticky = Hidden.stickyBroadcast(Intent.ACTION_BATTERY_CHANGED);
+            if (sticky == null) log("battery: IActivityManager returned no sticky ACTION_BATTERY_CHANGED");
         } catch (Throwable t) {
             log("battery: sticky broadcast via IActivityManager failed: " + Hidden.why(t));
         }
         if (sticky == null) {
             try {
                 sticky = ctx.registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                if (sticky == null) log("battery: Context.registerReceiver returned no sticky intent");
             } catch (Throwable t) {
                 log("battery: Context.registerReceiver failed: " + Hidden.why(t));
             }

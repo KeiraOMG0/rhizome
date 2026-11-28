@@ -39,7 +39,7 @@ import dev.rhizome.proto.Protocol.Response;
 
 /** Manager-side calls to the daemon, run off the main thread with results posted back. */
 final class Daemon {
-    static final String VERSION = "0.7.0";
+    static final String VERSION = "0.8.0";
     /**
      * What the manager asks for. The daemon gives the manager its non-dangerous detected
      * capabilities plus grants.manage; names an older daemon does not know are ignored.
