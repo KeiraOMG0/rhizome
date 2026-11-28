@@ -415,7 +415,7 @@ features. Each must keep every existing test passing and update the docs.
 |---|---|---|---|---|---|
 | A0 | Approve this proposal; **init git** | owner approval | — | this file | — |
 | A1 | Operation registry + `capabilities.describe` (pure refactor) | every existing op served through the registry; describe returns detected/reason/backend/tier per capability; on-device regression run of M1–M3 | unit tests for registry; existing 85 tests pass | PROTOCOL, CAPABILITIES | A0 |
-| A2 | Worker supervisor (generalise `helper.rs`) | the Java helper runs as a registered worker; timeout/restart/idle semantics unchanged; one test worker | supervisor tests with a fake worker | ARCHITECTURE §2 | A1 |
+| A2 | Worker supervisor (generalise `helper.rs`) — **done (host tests; on-device regression pending)** | the Java helper runs as a registered worker; timeout/restart/idle semantics unchanged; one test worker | supervisor tests with a fake worker | ARCHITECTURE §2 | A1 |
 | A3 | Extension manifest, signing, trust store, loader (no real extension yet) | a signed test extension adds an op; an unsigned one is refused; removal = op disappears | tests for manifest/signature; emulator e2e | new EXTENSIONS.md, SECURITY | A2 |
 | A4 | Protocol streaming (chunked responses / uploads) | `logs` + a 100 MB file round-trip on the emulator | framing tests | PROTOCOL | A1 |
 | M4 | Files (standard tier) per spec | spec M4 | | | A4 |

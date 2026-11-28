@@ -171,9 +171,18 @@ refused instantly; host grant works; the manager list works. On the phone's live
   starts it with `CLASSPATH=bin/helper.jar /system/bin/app_process /system/bin
   dev.rhizome.helper.Main` on the first apps.* call. It talks the normal frame protocol over
   stdin/stdout, and its stderr goes to `logs/helper.log`.
-- One helper process is shared by all connections, and calls are serialized. It stops after
-  2 min idle and restarts if it dies. Each call has a timeout (install: 330 s, others: 60 s);
-  on timeout the helper is killed.
+- The helper is one worker of the generic **worker supervisor** (`android/daemon/src/workers.rs`,
+  A2), registered under the name `framework`; `helper.rs` only locates the jar and builds its
+  `WorkerSpec` (program, args, env, log file, idle timeout, default call timeout, error
+  label/backend — plain data, so a future extension manifest can produce one). The `Workers`
+  registry owns one reaper thread; each `Worker` starts its process lazily on the first call.
+  Process plumbing sits behind a `Spawner` trait (`ProcessSpawner` = `std::process`), so the
+  supervision logic is unit-tested with an in-process fake worker.
+- One helper process is shared by all connections, and calls are serialized (one mutex per
+  worker; a known limit: a long install delays other apps.* calls). It stops after 2 min idle
+  and restarts if it dies. Each call has a timeout (install: 330 s, others: 60 s); on timeout
+  the helper is killed (`TIMEOUT`). A dead process, a broken stream or a response to another
+  request kills it too (`INTERNAL`); the next call starts a fresh one.
 - The helper builds a system `Context` (`ActivityThread.getSystemContext()`, as scrcpy does) and
   uses the public `PackageManager` / `PackageInstaller` APIs as uid 0.
 - Hidden pieces, all by reflection:

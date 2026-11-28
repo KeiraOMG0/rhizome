@@ -24,7 +24,6 @@ mod crash;
 #[cfg(unix)]
 mod detect;
 mod grants;
-#[cfg(unix)]
 mod helper;
 mod log;
 mod procs;
@@ -32,6 +31,7 @@ mod provider;
 mod rotate;
 #[cfg(unix)]
 mod server;
+mod workers;
 
 #[cfg(not(unix))]
 fn main() {
@@ -60,12 +60,11 @@ mod unix_main {
 
     use crate::config::{self, Config};
     use crate::detect::{self, Snapshot};
-    use std::time::Duration;
-
     use rhizome_core::ErrorCode;
 
     use crate::apps::Resolver;
-    use crate::helper::Helper;
+    use crate::helper;
+    use crate::workers::{ProcessSpawner, Workers};
     use crate::procs::{self, ProcFs};
     use crate::grants::{Grants, GrantsConfig, PromptInfo, Prompter, MANAGER_PACKAGE};
     use crate::rotate::RotatingFile;
@@ -118,7 +117,7 @@ mod unix_main {
         name: &'static str,
         snap: Snapshot,
         grants: Grants,
-        helper: Option<Arc<Helper>>,
+        workers: Arc<Workers>,
         procs: ProcFs,
     }
 
@@ -144,12 +143,10 @@ mod unix_main {
             r
         }
         fn packages(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
-            let Some(h) = &self.helper else {
+            let Some(h) = self.workers.get(helper::FRAMEWORK) else {
                 return Err(ApiError::new(ErrorCode::CapabilityUnavailable, &req.operation, "framework helper is not installed").backend("packagemanager"));
             };
-            // Installs can take minutes (dexopt); reads are quick.
-            let timeout = if req.operation == "apps.install" { Duration::from_secs(330) } else { Duration::from_secs(60) };
-            let r = h.call(req, timeout);
+            let r = h.call(req, helper::timeout_override(&req.operation).unwrap_or(h.spec().default_call_timeout));
             if req.operation != "apps.list" && req.operation != "apps.info" {
                 match &r {
                     Ok(_) => info!("{} ok", req.operation),
@@ -266,7 +263,7 @@ mod unix_main {
         }
 
         let mut snap = detect::snapshot();
-        let helper_jar = Helper::locate();
+        let helper_jar = helper::locate();
         if snap.evidence.euid == 0 {
             snap.detected.insert(Capability::GrantsManage);
             if helper_jar.is_some() {
@@ -332,11 +329,14 @@ mod unix_main {
         for p in &problems {
             warn!("grants: {p}");
         }
-        let helper = helper_jar.map(|jar| {
+        let workers = Workers::new(Arc::new(ProcessSpawner));
+        if let Some(jar) = helper_jar {
             info!("framework helper: {}", jar.display());
-            Helper::new(jar, log_dir.as_ref().map(|d| d.join("helper.log")))
-        });
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, helper, procs: ProcFs::default() });
+            if let Err(e) = workers.register(helper::spec(&jar, log_dir.as_ref().map(|d| d.join("helper.log")))) {
+                warn!("cannot register the framework helper: {}", e.reason);
+            }
+        }
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default() });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.
