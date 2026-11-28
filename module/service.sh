@@ -10,8 +10,11 @@
 #  - Kill switch: `touch /data/adb/rhizome/disable` (also stops a running supervisor
 #    before its next restart).
 #  - Logs are size-capped so a crash loop cannot fill /data.
-# This module has no post-fs-data.sh, no system/ overlay, no sepolicy.rule and no
-# system.prop, which are the parts of a module that can actually break boot.
+# This module has no post-fs-data.sh, no system/ overlay and no system.prop, which are the
+# parts of a module that can actually break boot. On Magisk and APatch it has a sepolicy.rule
+# (deleted at install on KernelSU) with allow-only rules for client domains; a statement that
+# fails to parse is logged and skipped by magiskpolicy, never fatal (docs/PROVIDERS.md).
+# Runs under KernelSU, Magisk and APatch: busybox ash, POSIX commands only.
 MODDIR=${0%/*}
 STATE=/data/adb/rhizome
 LOGS="$STATE/logs"
@@ -51,6 +54,20 @@ fi
 
   echo $((n + 1)) >"$GUARD"
   (sleep 180; echo 0 >"$GUARD") &
+
+  # Magisk only: Magisk loads module sepolicy.rule files at boot from its preinit partition,
+  # and a device without one never gets them. Re-applying the same allow rules to the live
+  # policy is idempotent and happens after boot, so it cannot affect boot. (KernelSU: no rule
+  # file; APatch: apd already applies it live at post-fs-data.)
+  if [ -f "$MODDIR/sepolicy.rule" ] && [ "$KSU" != true ] && [ "$APATCH" != true ]; then
+    MP=$(command -v magiskpolicy 2>/dev/null)
+    [ -z "$MP" ] && [ -x /data/adb/magisk/magiskpolicy ] && MP=/data/adb/magisk/magiskpolicy
+    if [ -n "$MP" ]; then
+      "$MP" --live --apply "$MODDIR/sepolicy.rule" >>"$LOG" 2>&1 && say "sepolicy.rule applied to the live policy" || say "magiskpolicy --live failed (rc=$?)"
+    else
+      say "magiskpolicy not found; relying on Magisk's boot-time sepolicy.rule loading"
+    fi
+  fi
 
   crashes=0
   while :; do

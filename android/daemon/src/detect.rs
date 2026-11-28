@@ -99,11 +99,31 @@ pub fn gather_evidence() -> Evidence {
     // SAFETY: geteuid cannot fail.
     let euid = unsafe { libc::geteuid() };
     let own_domain = own_selinux_context().and_then(|c| rhizome_core::peer::selinux_domain(&c).map(String::from));
+    let is_file = |p: &str| fs::metadata(p).map(|m| m.is_file()).unwrap_or(false);
+    let is_dir = |p: &str| fs::metadata(p).map(|m| m.is_dir()).unwrap_or(false);
+    let var = |k: &str| std::env::var(k).ok();
+    let var_pair = |v: &str, c: &str| match (var(v), var(c)) {
+        (None, None) => None,
+        (v, c) => Some((v.unwrap_or_default(), c.unwrap_or_default())),
+    };
+    let magisk_version = fs::read("/data/adb/magisk/util_functions.sh")
+        .ok()
+        .and_then(|b| provider::parse_magisk_util_functions(&String::from_utf8_lossy(&b)));
     Evidence {
         euid,
         own_domain,
-        ksud_present: fs::metadata("/data/adb/ksud").map(|m| m.is_file()).unwrap_or(false),
-        magisk_dir_present: fs::metadata("/data/adb/magisk").map(|m| m.is_dir()).unwrap_or(false),
+        ksud_present: is_file("/data/adb/ksud"),
+        magisk_dir_present: is_dir("/data/adb/magisk"),
+        // Magisk's tmpfs: /debug_ramdisk on Android 11+, /sbin before (Magisk docs/guides.md).
+        magisk_tmp_present: is_file("/debug_ramdisk/magisk") || is_file("/sbin/magisk"),
+        apd_present: is_file("/data/adb/apd"),
+        ap_dir_present: is_dir("/data/adb/ap"),
+        env: provider::EnvProvider::from_vars(var("KSU").as_deref(), var("APATCH").as_deref()),
+        versions: provider::Versions {
+            ksu: var_pair("KSU_VER", "KSU_VER_CODE"),
+            magisk: magisk_version,
+            apatch: var_pair("APATCH_VER", "APATCH_VER_CODE"),
+        },
     }
 }
 
@@ -138,7 +158,8 @@ pub fn snapshot() -> Snapshot {
         architecture: info.architecture.clone(),
         root: evidence.euid == 0,
         root_provider: detection.provider,
-        root_provider_variant: String::new(), // needs provider kernel interface; see ARCHITECTURE §4
+        // From the module-script environment / Magisk's util_functions.sh; see docs/PROVIDERS.md.
+        root_provider_variant: detection.variant.clone(),
         selinux: selinux_mode(),
         verified_boot: prop("ro.boot.verifiedbootstate"),
     };

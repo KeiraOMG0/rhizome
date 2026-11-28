@@ -65,6 +65,8 @@ enum RootProvider {
   ROOT_PROVIDER_MAGISK = 3;
   // Root is present but the provider could not be identified.
   ROOT_PROVIDER_UNKNOWN = 4;
+  // APatch (KernelPatch + apd). Added in M7; older clients see an unknown enum value.
+  ROOT_PROVIDER_APATCH = 5;
 }
 
 enum SelinuxMode {

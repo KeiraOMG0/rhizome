@@ -60,7 +60,7 @@ at all**, so the daemon must do it (§1.3).
 
 Provider source check (shallow clones of the upstream repos, read on 2026-11-27):
 - **Upstream KernelSU** (`tiann/KernelSU` `kernel/selinux/rules.c`) and **KernelSU Next** inject the same rules. Apart from formatting, the only differences are a null-policy guard and a length fixup in Next. The relevant rules are `allow domain ksu_file * *` (every domain gets every permission on `ksu_file`) and `allow domain ksu unix_stream_socket {connectto read write getopt getattr}`. So the socket design holds for both, **from source**, not just from the one device measured.
-- **Magisk** (`native/src/sepolicy/rules.rs`): `magisk_file` is likewise open to every domain. But `connectto` on the `magisk` domain is granted **only** to zygote, shell, platform_app, system_app, priv_app and untrusted_app (and their `_all` attributes). **`adbd` and `isolated_app` are not on the list.** On Magisk the stock-adb host path would therefore be denied. M7 needs a module `sepolicy.rule` (`allow adbd magisk unix_stream_socket connectto`; both providers apply module `sepolicy.rule` files), or the host falls back to `--stdio`.
+- **Magisk** (`native/src/sepolicy/rules.rs`): `magisk_file` is likewise open to every domain. But `connectto` on the `magisk` domain is granted **only** to zygote, shell, platform_app, system_app, priv_app and untrusted_app (and their `_all` attributes). **`adbd` and `isolated_app` are not on the list.** On Magisk the stock-adb host path would therefore be denied. **M7:** the module ships a `sepolicy.rule` that adds it (and, for APatch, whose built-in rules grant nothing on `magisk_file`/`magisk`, the dir/sock_file/connectto rules for adbd, shell and the app domains); the socket is labelled `magisk_file` on Magisk and APatch. Details and sources: [PROVIDERS.md](PROVIDERS.md).
 - **Option for approval (1c):** instead of borrowing the provider's file type (`ksu_file`, which every domain can do anything to), ship a `sepolicy.rule` defining our own type (e.g. `adbu_socket`) with exactly `{search, write}` for adbd/shell/apps. Tighter, and identical across providers, but it depends on the provider applying `sepolicy.rule` correctly. Not done; the current code uses `ksu_file`.
 
 Live checks:
@@ -311,6 +311,7 @@ treated alike. The chain logic is pure and unit-tested with fake sources.
 1. The daemon's own SELinux domain (`/proc/self/attr/current`). This is the strongest signal, because it says who actually started us.
 2. `/data/adb/ksud` is a regular file.
 3. `/data/adb/magisk` is a directory.
+4. (M7) Magisk's runtime tmpfs binary (`/debug_ramdisk/magisk`), APatch's `/data/adb/apd` + `/data/adb/ap`, and the module-script environment (`KSU=true` / `APATCH=true`). Magisk and APatch share the `magisk` domain, so these decide between them. Full table: [PROVIDERS.md](PROVIDERS.md#detection-androiddaemonsrcproviderrs-detectrs).
 
 The domain wins over leftover files (e.g. a device migrated from Magisk). Confidence is
 High when the domain and a file agree, and Low when only files are present. Conflicting files
@@ -326,6 +327,8 @@ see `userspace/ksud/src/ksucalls.rs`, `ksu_uapi.h`). On a kernel without KernelS
 **Needs approval** before use on a real device, because it is the `reboot` syscall. The
 uapi struct layout must also be pinned per uapi version. Parsing `ksud -V` text was rejected.
 Left empty for now.
+
+**M7:** `root_provider_variant` is now filled without the ioctl: `KSU_VER`/`KSU_VER_CODE` and `APATCH_VER`/`APATCH_VER_CODE` from the module-script environment, and `MAGISK_VER`/`MAGISK_VER_CODE` from `/data/adb/magisk/util_functions.sh` (see PROVIDERS.md). KernelSU vs KernelSU Next is still not distinguished (both set the same variables).
 
 ## 5. Device fields — implemented and verified
 
@@ -354,12 +357,13 @@ module/
 ├── customize.sh         arm64 check, perms, first-install config → /data/adb/rhizome/config
 ├── service.sh           backgrounded supervisor (see §3)
 ├── uninstall.sh         removes /data/adb/rhizome and /dev/rhizome
+├── sepolicy.rule        Magisk/APatch socket rules (deleted on KernelSU by customize.sh; M7)
 ├── config/daemon.conf   default config
 └── bin/rhizome-daemon   (added by scripts/build_module.py)
 ```
 
 - Not used in M1: `post-fs-data.sh`, `boot-completed.sh`, `action.sh`, `webroot/`, `system/`, init `.rc`. KernelSU Next's `ksud` has an `initrc` subcommand, but it's unnecessary here and unverified.
-- `META-INF/com/google/android/update-binary` (the standard Magisk `module_installer.sh` stub) and `updater-script` (`#MAGISK`) are included. KernelSU doesn't need them: its `installer.sh` unzips with `-x 'META-INF/*'`. Magisk's local install path (`FlashZip`) does.
+- `META-INF/com/google/android/update-binary` (the standard Magisk `module_installer.sh` stub) and `updater-script` (`#MAGISK`) are included. KernelSU doesn't need them: its `installer.sh` unzips with `-x 'META-INF/*'` (APatch's too). M7 correction: the Magisk app (v31.1 `FlashZip.kt`) runs its own bundled `module_installer.sh`, so the stub is only needed for custom-recovery flashing (Magisk docs/guides.md); it is kept for that.
 - State lives outside the module dir (`/data/adb/rhizome`), so module updates keep config and logs.
 
 ## 7. Layout and crates
@@ -420,7 +424,7 @@ falling back to adb `exec:`. Wire rules: [PROTOCOL.md, Streaming](PROTOCOL.md#st
 | Risk | Mitigation |
 |---|---|
 | KernelSU changes its blanket `connectto ksu` rule | Detect at runtime: the host falls back to `--stdio`. Option 1c (own `sepolicy.rule`) removes the dependency. Add a self-test capability that reports reachability. |
-| Magisk denies adbd → magisk connectto | Known from source; M7 ships a `sepolicy.rule` or uses `--stdio`. |
+| Magisk denies adbd → magisk connectto | Known from source; M7 ships `sepolicy.rule` (plus a live apply in `service.sh` for devices without a preinit partition); `--stdio` remains the fallback. Untested on a device. |
 | A peer-classification bug exposes root to apps | Classification is a pure, unit-tested function. Deny by default for apps. Dangerous capabilities are opt-in. |
 | `/dev/rhizome` collides with something | Bind refuses if the path exists and is not a socket or dir. Logged; boot unaffected. |
 | Spoofed props mislead diagnostics | Fields are documented as "as reported". |

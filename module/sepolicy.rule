@@ -1,0 +1,37 @@
+# Rhizome: let the host (adbd) and app clients reach the daemon socket on Magisk and APatch.
+# The daemon runs in the `magisk` domain on both and labels /dev/rhizome and its socket
+# u:object_r:magisk_file:s0. A client needs: search on the dir, write on the sock_file and
+# connectto on the daemon's domain. Reasoning and sources: docs/PROVIDERS.md.
+#
+# Magisk's own rules already grant all of this except adbd -> magisk connectto (only zygote,
+# shell and the app domains get connectto). APatch's built-in rules create the types but grant
+# no other domain anything on them, so it needs every line. One source domain per line so an
+# unknown type fails only its own line (magiskpolicy logs a syntax error and goes on).
+# Not used on KernelSU: customize.sh deletes this file there (KernelSU's policy already allows
+# adbd/shell/apps to reach ksu_file sockets and connect to the ksu domain).
+# No type, attribute, permissive or deny statements: these lines only add allow rules for
+# client domains talking to the root domain, so they cannot take anything away from the policy.
+
+allow adbd magisk_file dir search
+allow adbd magisk_file sock_file write
+allow adbd magisk unix_stream_socket connectto
+
+allow shell magisk_file dir search
+allow shell magisk_file sock_file write
+allow shell magisk unix_stream_socket connectto
+
+allow untrusted_app_all magisk_file dir search
+allow untrusted_app_all magisk_file sock_file write
+allow untrusted_app_all magisk unix_stream_socket connectto
+
+allow platform_app magisk_file dir search
+allow platform_app magisk_file sock_file write
+allow platform_app magisk unix_stream_socket connectto
+
+allow system_app magisk_file dir search
+allow system_app magisk_file sock_file write
+allow system_app magisk unix_stream_socket connectto
+
+allow priv_app magisk_file dir search
+allow priv_app magisk_file sock_file write
+allow priv_app magisk unix_stream_socket connectto

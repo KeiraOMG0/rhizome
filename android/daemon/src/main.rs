@@ -393,9 +393,10 @@ mod unix_main {
         }
         let det = &snap.detection;
         info!(
-            "rhizome-daemon {} starting: provider={:?} confidence={:?} signals={:?} api={} abi={} selinux={:?}",
+            "rhizome-daemon {} starting: provider={:?} variant={:?} confidence={:?} signals={:?} api={} abi={} selinux={:?}",
             rhizome_core::VERSION,
             det.provider,
+            det.variant,
             det.confidence,
             det.signals,
             snap.facts.android_api,
@@ -499,6 +500,13 @@ mod unix_main {
         let label = args.socket_label.as_deref().or(prov.socket_label());
         if label.is_none() {
             warn!("no socket label known for provider {}; adbd/apps may be denied by SELinux", prov.name());
+        }
+        if prov.needs_module_sepolicy() {
+            // Run from the module (bin/rhizome-daemon): the rule file sits in the module root.
+            let rule = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("sepolicy.rule")));
+            if !rule.as_ref().is_some_and(|r| r.is_file()) {
+                warn!("provider {} relies on the module's sepolicy.rule, which is not next to this daemon; adbd/apps may be denied by SELinux (docs/PROVIDERS.md)", prov.name());
+            }
         }
         let listener = match server::bind(&args.socket, label) {
             Ok(l) => l,

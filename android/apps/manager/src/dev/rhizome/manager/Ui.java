@@ -122,6 +122,8 @@ final class Ui {
                 return "KernelSU";
             case ROOT_PROVIDER_MAGISK:
                 return "Magisk";
+            case ROOT_PROVIDER_APATCH:
+                return "APatch";
             case ROOT_PROVIDER_NONE:
                 return "none";
             default:

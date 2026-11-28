@@ -9,3 +9,4 @@
 /module/manager.cert
 # autonomous work log (local only)
 /rhizome-status.md
+__pycache__/
