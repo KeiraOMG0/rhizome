@@ -160,6 +160,8 @@ pub fn audit_details(req: &rhizome_protocol::v1::Request) -> String {
             };
             format!("path={} uid={} gid={}", target(&r.path), id(&r.user, r.set_uid, r.uid), id(&r.group, r.set_gid, r.gid))
         }
+        Some(B::ManagerAdvancedSet(r)) if r.enabled => format!("enabled=true capabilities={}", if r.capabilities.is_empty() { "all".to_string() } else { target(&r.capabilities.join(",")) }),
+        Some(B::ManagerAdvancedSet(_)) => "enabled=false".into(),
         _ => "(no body)".into(),
     }
 }
