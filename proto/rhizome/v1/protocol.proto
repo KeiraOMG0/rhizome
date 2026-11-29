@@ -142,6 +142,10 @@ message Request {
     PerfStreamRequest perf_stream = 91;      // op "perf.stream"   (performance; download stream)
     PerfTraceRequest perf_trace = 92;        // op "perf.trace"    (performance; download stream)
     // 93-99 reserved for performance (M6)
+    // 100-149 reserved
+    ManagerAdvancedGetRequest manager_advanced_get = 150; // op "manager.advanced.get" (device.read)
+    ManagerAdvancedSetRequest manager_advanced_set = 151; // op "manager.advanced.set" (grants.manage)
+    // 152-154 reserved for manager advanced mode
   }
 }
 
@@ -183,6 +187,9 @@ message Response {
     PerfTraceInfo perf_trace = 92;       // metadata before perf.trace's StreamChunks (the trace file)
     // 93-99 reserved for performance (M6)
     // 74-79 reserved for files (M4)
+    // 100-149 reserved
+    ManagerAdvanced manager_advanced = 150; // answer to manager.advanced.get / manager.advanced.set
+    // 151-154 reserved for manager advanced mode
   }
 }
 
@@ -235,6 +242,32 @@ message GrantDecideRequest {
   bool allow = 2;
   repeated string capabilities = 3;     // subset of what was requested; empty = all requested
   bool remember = 4;                    // store the decision; otherwise it applies to this connection only
+}
+
+// ---- Manager advanced mode. Off by default. While on, the manager app (pinned certificate)
+// may be granted the dangerous capabilities listed here when it names them in Hello, like the
+// host CLI does per command. Host and root can always change it; the manager itself only when
+// the daemon config allows it (manager.allow_self_advanced, default true) and only to turn it
+// on/widen it - turning it off is always allowed. docs/SECURITY.md "Manager advanced mode".
+
+message ManagerAdvancedGetRequest {}
+
+message ManagerAdvancedSetRequest {
+  bool enabled = 1;
+  // With enabled: the dangerous capabilities the manager may be granted ("packages.manage",
+  // "files.write", "process.control", "system.control", "kernel.interface", "mod.*" = every
+  // enabled root module's mod.<package>, or one "mod.<package>"). Empty or "all" = all of them.
+  // Ignored when turning it off (the stored list is kept for next time).
+  repeated string capabilities = 2;
+}
+
+message ManagerAdvanced {
+  bool enabled = 1;
+  repeated string capabilities = 2;     // stored allowed list (applies only while enabled)
+  uint64 changed_at_ms = 3;             // 0 = never changed
+  string changed_by = 4;                // peer class of the last change: "host", "root", "manager"
+  bool self_enable_allowed = 5;         // config manager.allow_self_advanced
+  repeated string available = 6;        // what may be listed: the advanceable names plus "mod.*"
 }
 
 enum ErrorCode {
@@ -319,11 +352,17 @@ message AppDetail {
   string enabled_state = 9;               // "default", "enabled", "disabled", "disabled_user", ...
 }
 
-// Install an APK that is already on the device (the host pushes it to /data/local/tmp first).
+// Install an APK that is already on the device (the host pushes it to /data/local/tmp first),
+// or, with `upload`, one whose bytes follow as an upload stream (docs/PROTOCOL.md "Streaming":
+// Request -> StreamReady -> StreamChunk* -> Response). The daemon writes the upload to its own
+// temporary file (<state>/tmp, 0600), installs it and always deletes it; `path` and
+// `delete_after` are ignored then. Exactly `size` bytes must follow (at most 2 GiB).
 message AppInstallRequest {
   string path = 1;
   bool allow_downgrade = 2;
   bool delete_after = 3;     // remove `path` when done (host uploads)
+  bool upload = 4;           // the APK arrives as an upload stream (no fs.push / files.write needed)
+  uint64 size = 5;           // with `upload`: exact byte count of the APK
 }
 
 message AppUninstallRequest {
