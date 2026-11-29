@@ -5,7 +5,7 @@ Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured
 
 **Current milestone: M5 — Diagnostics (not started; only `device info` exists).** M2 (packages,
 incl. permissions/storage) and M3 (processes) are done (2026-11-27). M4 (filesystem: read +
-write) is done in v0.7.0 (2026-11-28), except `chown`. Phase 3 (modules, all-in-one manager)
+write) is done in v0.7.0 (2026-11-28); `fs.chown` added in M8 (branch m8-gaps). Phase 3 (modules, all-in-one manager)
 is done in v0.6.0.
 
 Previous: **M2 — Packages.** M1 passed its acceptance test on the Pixel 8 Pro (2026-11-27):

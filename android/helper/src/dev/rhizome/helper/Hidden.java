@@ -78,7 +78,7 @@ final class Hidden {
         boolean pkgSet = false;
         for (int i = 0; i < types.length; i++) {
             if (types[i] == IntentFilter.class) args[i] = filter;
-            else if (types[i] == String.class && !pkgSet) { args[i] = "android"; pkgSet = true; } // callerPackage
+            else if (types[i] == String.class && !pkgSet) { args[i] = callingPackage(); pkgSet = true; } // callerPackage: matches this uid
             else if (types[i] == int.class) args[i] = 0;
             else if (types[i] == boolean.class) args[i] = false;
             else if (types[i] == long.class) args[i] = 0L;
