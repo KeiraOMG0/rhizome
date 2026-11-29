@@ -102,7 +102,17 @@ pub trait DeviceBackend {
     fn perf(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no performance backend"))
     }
-    /// Audit hook, called after every request for a `files.write` operation (served, refused
+    /// `boot.report` (docs/RESCUE.md). Called after capability checks. `peer_class` as for
+    /// [`DeviceBackend::diag`]: the backend withholds the kernel log from "app" peers.
+    fn boot(&self, req: &v1::Request, _peer_class: &str) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no boot report"))
+    }
+    /// `rescue.*` (docs/RESCUE.md). Called after capability checks (`boot.read` for
+    /// rescue.status, the dangerous `rescue` for the changes).
+    fn rescue(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no rescue support"))
+    }
+    /// Audit hook, called after every request for a `files.write` or `rescue` operation (served, refused
     /// or failed) with the peer and the outcome ("ok" or the error code). The daemon writes it
     /// to daemon.log; the default does nothing.
     fn audit(&self, _peer: &PeerClass, _req: &v1::Request, _outcome: &str) {}
@@ -276,7 +286,7 @@ where
                 (outcome, end)
             }
         };
-        if registry::lookup(&req.operation).is_some_and(|o| o.capability == Some(Capability::FilesWrite)) {
+        if registry::lookup(&req.operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue))) {
             backend.audit(peer, &req, &outcome);
         }
         log.record(&OperationRecord::now(&req.request_id, &req.device, &req.operation, start.elapsed(), &outcome, class_name).with_target(request_target(&req)));
@@ -333,6 +343,8 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Module => backend.module_call(req),
         Route::Diag => backend.diag(req, peer_class),
         Route::Perf => backend.perf(req),
+        Route::Boot => backend.boot(req, peer_class),
+        Route::Rescue => backend.rescue(req),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.
         Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),

@@ -48,6 +48,11 @@ pub enum BodyKind {
     PerfSnapshot,
     PerfStream,
     PerfTrace,
+    BootReport,
+    RescueStatus,
+    RescueDisable,
+    RescueRestore,
+    RescueKillswitch,
 }
 
 impl BodyKind {
@@ -88,6 +93,11 @@ impl BodyKind {
             Body::PerfSnapshot(_) => BodyKind::PerfSnapshot,
             Body::PerfStream(_) => BodyKind::PerfStream,
             Body::PerfTrace(_) => BodyKind::PerfTrace,
+            Body::BootReport(_) => BodyKind::BootReport,
+            Body::RescueStatus(_) => BodyKind::RescueStatus,
+            Body::RescueDisable(_) => BodyKind::RescueDisable,
+            Body::RescueRestore(_) => BodyKind::RescueRestore,
+            Body::RescueKillswitch(_) => BodyKind::RescueKillswitch,
         }
     }
 }
@@ -122,6 +132,11 @@ pub enum Route {
     /// row: matched by [`lookup_module_op`] after the static rows, with the per-module
     /// capability `mod.<package>` (see [`required_capability_for`]).
     Module,
+    /// `DeviceBackend::boot`: `boot.report` (docs/RESCUE.md).
+    Boot,
+    /// `DeviceBackend::rescue`: `rescue.status` / `rescue.disable_modules` / `rescue.restore` /
+    /// `rescue.killswitch` (docs/RESCUE.md).
+    Rescue,
 }
 
 /// Whether (and in which direction) an operation streams bytes (A4, docs/PROTOCOL.md
@@ -229,6 +244,12 @@ static OPERATIONS: &[OperationSpec] = &[
     op("perf.snapshot", Some(C::Performance), &[B::PerfSnapshot], true, Route::Perf),
     download_or_empty("perf.stream", Some(C::Performance), &[B::PerfStream]),
     download_or_empty("perf.trace", Some(C::Performance), &[B::PerfTrace]),
+    // Boot & rescue (docs/RESCUE.md): reads under boot.read, changes under the dangerous rescue.
+    op("boot.report", Some(C::BootRead), &[B::BootReport], true, Route::Boot),
+    op("rescue.status", Some(C::BootRead), &[B::RescueStatus], true, Route::Rescue),
+    op("rescue.disable_modules", Some(C::Rescue), &[B::RescueDisable], false, Route::Rescue),
+    op("rescue.restore", Some(C::Rescue), &[B::RescueRestore], false, Route::Rescue),
+    op("rescue.killswitch", Some(C::Rescue), &[B::RescueKillswitch], false, Route::Rescue),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -328,8 +349,9 @@ mod tests {
         }
         // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4),
         // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), fs.chown, diag.* (M5: nine
-        // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 28);
+        // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
+        // boot.report + rescue.status/disable_modules/restore/killswitch (boot & rescue).
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 33);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
         }
@@ -382,7 +404,7 @@ mod tests {
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
         let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
         expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
-        expected.extend(["perf.snapshot", "perf.stream", "perf.trace"]);
+        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "boot.report", "rescue.status"]);
         assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
@@ -432,6 +454,11 @@ mod tests {
             Body::ModulesList(Default::default()),
             Body::ModuleSetEnabled(Default::default()),
             Body::ModuleCall(Default::default()),
+            Body::BootReport(Default::default()),
+            Body::RescueStatus(Default::default()),
+            Body::RescueDisable(Default::default()),
+            Body::RescueRestore(Default::default()),
+            Body::RescueKillswitch(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -467,6 +494,30 @@ mod tests {
             assert!(!o.accepts(Some(&Body::PerfSnapshot(Default::default()))), "{name}");
             assert_eq!(o.tier, Tier::Standard);
         }
+    }
+
+    #[test]
+    fn boot_and_rescue_rows() {
+        let b = lookup("boot.report").unwrap();
+        assert_eq!((b.route, b.stream, b.capability.clone()), (Route::Boot, StreamKind::None, Some(Capability::BootRead)));
+        assert!(b.accepts(None) && b.accepts(Some(&Body::BootReport(Default::default()))));
+        let s = lookup("rescue.status").unwrap();
+        assert_eq!((s.route, s.capability.clone()), (Route::Rescue, Some(Capability::BootRead)));
+        assert!(s.accepts(None));
+        for (name, body) in [
+            ("rescue.disable_modules", Body::RescueDisable(Default::default())),
+            ("rescue.restore", Body::RescueRestore(Default::default())),
+            ("rescue.killswitch", Body::RescueKillswitch(Default::default())),
+        ] {
+            let o = lookup(name).unwrap();
+            assert_eq!(o.capability, Some(Capability::Rescue), "{name}");
+            assert_eq!((o.route, o.stream, o.tier), (Route::Rescue, StreamKind::None, Tier::Standard), "{name}");
+            assert!(!o.accepts(None), "{name}: a change needs its body");
+            assert!(o.accepts(Some(&body)), "{name}");
+            assert!(!o.accepts(Some(&Body::RescueStatus(Default::default()))), "{name}");
+        }
+        assert_eq!(operations_for(&Capability::BootRead), vec!["boot.report", "rescue.status"]);
+        assert_eq!(operations_for(&Capability::Rescue), vec!["rescue.disable_modules", "rescue.restore", "rescue.killswitch"]);
     }
 
     #[test]
