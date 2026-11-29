@@ -155,6 +155,33 @@ final class DiagMap {
         }
     }
 
+    /** Calling package for a uid, as cmds/content and SettingsService resolve it; "android" for system. */
+    static String callingPackage(int uid) {
+        switch (uid) {
+            case 0: return "root";
+            case 2000: return "com.android.shell";
+            default: return "android";
+        }
+    }
+
+    /**
+     * The backlight to report from /sys/class/backlight: "panel0-backlight" (Pixel and many
+     * Qualcomm/Exynos panels) when present, else the first name in sorted order. Null if none.
+     */
+    static String pickBacklight(String[] names) {
+        if (names == null || names.length == 0) return null;
+        String[] s = names.clone();
+        java.util.Arrays.sort(s);
+        for (String n : s) if (n.equals("panel0-backlight")) return n;
+        return s[0];
+    }
+
+    /** DisplayManager float brightness (0..1) -> Android's 1..255 int (BrightnessSynchronizer); 0 = unknown. */
+    static int brightnessFloatToInt(float f) {
+        if (Float.isNaN(f) || f < 0f || f > 1f) return 0;
+        return Math.round(1f + f * 254f);
+    }
+
     /** WifiInfo SSID: quotes removed; the redacted "<unknown ssid>" becomes "". */
     static String ssid(String raw) {
         if (raw == null) return "";
@@ -202,6 +229,9 @@ final class DiagMap {
         check(displayState(2).equals("on") && displayState(4).equals("doze") && displayState(0).equals("unknown"), "display state");
         check(thermalStatus(3).equals("severe") && thermalStatus(-1).equals("unknown"), "thermal status");
         check(networkType(13).equals("lte") && networkType(20).equals("nr") && networkType(0).isEmpty(), "network type");
+        check(callingPackage(0).equals("root") && callingPackage(2000).equals("com.android.shell") && callingPackage(1000).equals("android"), "calling package");
+        check("panel0-backlight".equals(pickBacklight(new String[]{"zz", "panel0-backlight", "a"})) && "a".equals(pickBacklight(new String[]{"b", "a"})) && pickBacklight(new String[0]) == null, "backlight");
+        check(brightnessFloatToInt(0f) == 1 && brightnessFloatToInt(1f) == 255 && brightnessFloatToInt(0.5f) == 128 && brightnessFloatToInt(Float.NaN) == 0 && brightnessFloatToInt(-1f) == 0, "brightness float");
         System.out.println("DiagMap self-check: ok");
     }
 

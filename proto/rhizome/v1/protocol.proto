@@ -801,6 +801,11 @@ message DisplayInfo {
   DiagMeta meta = 1;
   repeated Display displays = 2;
   uint32 brightness = 3;             // 0..255 as Android reports it; 0 = unknown
+  string brightness_source = 4;      // what gave `brightness`: "settings" (Settings.System.SCREEN_BRIGHTNESS) | "displaymanager" (from the float) | "" = unknown
+  float brightness_float = 5;        // DisplayManager.getBrightness(default display), 0..1; < 0 = unknown (older helpers leave 0)
+  uint32 backlight_level = 6;        // raw panel level from /sys/class/backlight/<device>/brightness (not linear to `brightness`)
+  uint32 backlight_max = 7;          // max_brightness of that device; 0 = no backlight reading
+  string backlight_device = 8;       // e.g. "panel0-backlight"
 }
 
 message Volume {

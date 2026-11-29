@@ -184,7 +184,8 @@ pub fn to_json(r: &R) -> Value {
                 "id": x.id, "name": x.name, "width_px": x.width_px, "height_px": x.height_px, "density_dpi": x.density_dpi, "refresh_hz": x.refresh_hz,
                 "supported_refresh_hz": x.supported_refresh_hz, "state": x.state, "hdr": x.hdr, "rotation_degrees": x.rotation_degrees,
             })).collect::<Vec<_>>(),
-            "brightness": d.brightness, "meta": meta,
+            "brightness": d.brightness, "brightness_source": d.brightness_source, "brightness_float": d.brightness_float,
+            "backlight_level": d.backlight_level, "backlight_max": d.backlight_max, "backlight_device": d.backlight_device, "meta": meta,
         }),
         R::DiagStorage(s) => json!({
             "volumes": s.volumes.iter().map(|v| json!({ "path": v.path, "label": v.label, "fs_type": v.fs_type, "total_bytes": v.total_bytes, "free_bytes": v.free_bytes, "removable": v.removable, "primary": v.primary, "state": v.state })).collect::<Vec<_>>(),
@@ -288,7 +289,11 @@ pub fn render(r: &R) -> String {
                 }
             }
             if d.brightness > 0 {
-                o.push_str(&format!("Brightness: {}/255\n", d.brightness));
+                let src = if d.brightness_source.is_empty() { String::new() } else { format!(" ({})", d.brightness_source) };
+                o.push_str(&format!("Brightness: {}/255{src}\n", d.brightness));
+            }
+            if d.backlight_max > 0 {
+                o.push_str(&format!("Backlight: {}/{} ({}, raw panel level)\n", d.backlight_level, d.backlight_max, or_dash(&d.backlight_device)));
             }
         }
         R::DiagStorage(s) => {

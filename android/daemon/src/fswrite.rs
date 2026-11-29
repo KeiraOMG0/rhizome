@@ -302,8 +302,11 @@ pub struct OwnerLookup<'a> {
     pub packages: &'a dyn Fn() -> Vec<(String, u32)>,
 }
 
-/// The ids fs.chown sets (`None` = unchanged) and notes on how names were resolved.
-pub fn chown_ids(req: &rhizome_protocol::v1::FsChownRequest, look: &OwnerLookup<'_>) -> Result<(Option<u32>, Option<u32>, Vec<String>), ApiError> {
+/// fs.chown's (uid, gid, notes): `None` = unchanged; notes say how names were resolved.
+pub type ChownIds = (Option<u32>, Option<u32>, Vec<String>);
+
+/// The ids fs.chown sets and notes on how names were resolved.
+pub fn chown_ids(req: &rhizome_protocol::v1::FsChownRequest, look: &OwnerLookup<'_>) -> Result<ChownIds, ApiError> {
     const OP: &str = "fs.chown";
     let mut notes = Vec::new();
     let mut pick = |name: &str, set: bool, n: u32, group: bool| -> Result<Option<u32>, ApiError> {

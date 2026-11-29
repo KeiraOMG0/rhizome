@@ -329,7 +329,7 @@ final class Diag {
         Display[] displays = dm == null ? null : dm.getDisplays();
         if (displays == null) throw new HelperException(ErrorCode.INTERNAL, "", "DisplayManager.getDisplays returned nothing");
         for (Display d : displays) b.addDisplays(display(d));
-        b.setBrightness(brightness());
+        brightness(b, dm);
         return b.build();
     }
 
@@ -400,21 +400,69 @@ final class Diag {
         return o.build();
     }
 
-    /** Settings.System.SCREEN_BRIGHTNESS (read only); 0 = unknown. */
-    private int brightness() {
+    /**
+     * Brightness, every reading on its own (all read only):
+     * 1. Settings.System.SCREEN_BRIGHTNESS (0..255, what Android reports): through the
+     *    ContentResolver, else IContentProvider.call("GET_system") attributed to the package
+     *    that matches this uid ("root" for uid 0; see Hidden.callingPackage) -> source "settings";
+     * 2. DisplayManager.getBrightness(DEFAULT_DISPLAY) (hidden, API 31+, float 0..1; needs
+     *    CONTROL_DISPLAY_BRIGHTNESS, which uid 0 holds) -> brightness_float, and the 0..255 value
+     *    via BrightnessSynchronizer's mapping when the setting was unreadable (source
+     *    "displaymanager");
+     * 3. /sys/class/backlight/<panel>/brightness + max_brightness: the raw panel level, reported
+     *    as is (not converted: the framework's mapping to the panel is not linear).
+     */
+    private void brightness(DisplayInfo.Builder b, DisplayManager dm) {
+        int v = 0;
         try {
-            int v = Settings.System.getInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS);
-            if (v > 0) return v;
+            v = Settings.System.getInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS);
         } catch (Throwable t) {
             log("display: Settings.System via the ContentResolver failed: " + Hidden.why(t));
         }
-        try {
-            String s = Hidden.systemSetting(Settings.System.SCREEN_BRIGHTNESS);
-            if (s != null) return Math.max(0, Integer.parseInt(s.trim()));
-        } catch (Throwable t) {
-            log("display: settings provider call failed: " + Hidden.why(t));
+        if (v <= 0) {
+            try {
+                String s = Hidden.systemSetting(Settings.System.SCREEN_BRIGHTNESS);
+                if (s != null) v = Math.max(0, Integer.parseInt(s.trim()));
+            } catch (Throwable t) {
+                log("display: settings provider call (as " + Hidden.callingPackage() + ") failed: " + Hidden.why(t));
+            }
         }
-        return 0;
+        if (v > 0) b.setBrightness(Math.min(v, 255)).setBrightnessSource("settings");
+        float f = -1f;
+        if (Build.VERSION.SDK_INT >= 31 && dm != null) {
+            try {
+                java.lang.reflect.Method m = DisplayManager.class.getMethod("getBrightness", int.class);
+                f = ((Number) m.invoke(dm, Display.DEFAULT_DISPLAY)).floatValue();
+                if (Float.isNaN(f) || f < 0f || f > 1f) f = -1f;
+            } catch (Throwable t) {
+                log("display: DisplayManager.getBrightness failed: " + Hidden.why(t));
+            }
+        }
+        b.setBrightnessFloat(f);
+        if (v <= 0 && f >= 0f) b.setBrightness(DiagMap.brightnessFloatToInt(f)).setBrightnessSource("displaymanager");
+        try {
+            File dir = new File("/sys/class/backlight");
+            String name = DiagMap.pickBacklight(dir.list());
+            if (name != null) {
+                long max = readLong(new File(dir, name + "/max_brightness"));
+                long cur = readLong(new File(dir, name + "/brightness"));
+                if (max > 0 && cur >= 0) {
+                    b.setBacklightDevice(name).setBacklightMax((int) Math.min(max, Integer.MAX_VALUE)).setBacklightLevel((int) Math.min(cur, max));
+                }
+            }
+        } catch (Throwable t) {
+            log("display: /sys/class/backlight unreadable: " + Hidden.why(t));
+        }
+    }
+
+    /** First line of a sysfs file as a number; -1 when unreadable. */
+    private static long readLong(File f) {
+        try (BufferedReader r = new BufferedReader(new FileReader(f))) {
+            String s = r.readLine();
+            return s == null ? -1 : Long.parseLong(s.trim());
+        } catch (Throwable t) {
+            return -1;
+        }
     }
 
     // ---- storage
@@ -623,14 +671,25 @@ final class Diag {
 
     private boolean wifi(NetworkInfo.Builder b, WifiInfo fromCaps) {
         WifiInfo wi = null;
+        // IWifiManager directly, attributed to "root" (uid 0): the only call that returns the SSID
+        // unredacted to app_process (see Hidden.wifiConnectionInfo).
         try {
-            WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
-            if (wm != null) wi = wm.getConnectionInfo();
+            Object o = Hidden.wifiConnectionInfo();
+            if (o instanceof WifiInfo) wi = (WifiInfo) o;
         } catch (Throwable t) {
-            log("network: WifiManager.getConnectionInfo failed: " + Hidden.why(t));
+            log("network: IWifiManager.getConnectionInfo (as " + Hidden.callingPackage() + ") failed: " + Hidden.why(t));
+        }
+        if (wi == null) {
+            try {
+                WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) wi = wm.getConnectionInfo();
+            } catch (Throwable t) {
+                log("network: WifiManager.getConnectionInfo failed: " + Hidden.why(t));
+            }
         }
         if (fromCaps != null && (wi == null || wi.getNetworkId() == -1)) wi = fromCaps;
         if (wi == null) return false;
+        if (DiagMap.ssid(wi.getSSID()).isEmpty() && fromCaps != null && !DiagMap.ssid(fromCaps.getSSID()).isEmpty()) wi = fromCaps;
         try {
             // "<unknown ssid>" when the framework redacts it (no location access): reported as ""
             b.setWifiSsid(DiagMap.ssid(wi.getSSID()));
