@@ -243,8 +243,24 @@ final class ModulesTab extends MainActivity.Tab {
         }
         content.addView(buttons, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
 
+        if (m.getHasRootWorker() && m.getOperationsCount() > 0) operations(m);
+
         content.addView(Ui.header(a, "Details"));
         content.addView(Ui.muted(a, "Module API " + m.getApiVersion(), 12));
+        content.addView(Ui.muted(a, m.getHasRootWorker() ? "Root module (has a worker run as root"
+                + (m.getRootEnabled() ? ", allowed to run)" : ", not allowed to run)") : "Normal module (no root worker)", 12));
+        if (m.getGrantedCapabilitiesCount() > 0) {
+            content.addView(Ui.muted(a, "Granted: " + String.join(", ", m.getGrantedCapabilitiesList()), 12));
+        }
+        content.addView(Ui.muted(a, m.getSourcesCount() == 0 ? "Provides no diagnostics sources."
+                : "Diagnostics source “module:" + m.getPackage() + "” for: " + String.join(", ", m.getSourcesList())
+                + " (put it in a chain under Device › Sources)", 12));
+        Button log = Ui.flat(a, "Module log  ›");
+        log.setOnClickListener(v -> {
+            a.more().logs().select("module:" + m.getPackage());
+            a.more().open(MoreTab.LOGS);
+        });
+        content.addView(log, Ui.wrap());
         if (!m.getCertSha256().isEmpty()) {
             content.addView(Ui.muted(a, "Signing certificate SHA-256:", 12));
             TextView cert = Ui.text(a, m.getCertSha256(), 11);
@@ -252,6 +268,35 @@ final class ModulesTab extends MainActivity.Tab {
             cert.setTextIsSelectable(true);
             content.addView(cert);
         }
+    }
+
+    /** Call a root module operation mod.<pkg>.<op> (rhizome mod <pkg> <op> --payload ...). */
+    private void operations(ModuleInfo m) {
+        content.addView(Ui.header(a, "Call a root operation"));
+        String[] ops = m.getOperationsList().toArray(new String[0]);
+        int[] which = {0};
+        content.addView(Ui.spinner(a, ops, 0, i -> which[0] = i), new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        android.widget.EditText payload = Ui.input(a, "Payload (UTF-8 text, optional)");
+        payload.setSingleLine(false);
+        content.addView(payload, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        TextView result = Ui.mono(a, "", 12);
+        Button call = Ui.secureButton(a, "Call");
+        call.setOnClickListener(v -> {
+            String op = ops[which[0]];
+            byte[] body = payload.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            result.setText("Calling mod." + m.getPackage() + "." + op + "…");
+            a.job(Daemon.caps("mod." + m.getPackage()), Daemon.SLOW_MS, c -> Daemon.moduleCall(c, m.getPackage(), op, body), (h, r) -> {
+                String text = Daemon.utf8(r);
+                result.setText(text != null ? (text.isEmpty() ? "(empty result)" : text) : Daemon.hex(r) + "\n(hex, " + r.length + " bytes)");
+            }, e -> {
+                result.setText("");
+                Ui.error(a, "Call failed", e);
+            });
+        });
+        content.addView(call, Ui.wrap());
+        content.addView(result);
+        content.addView(Ui.muted(a, "The module's worker runs the operation as root; the result is shown as UTF-8 or hex. "
+                + "The capability mod." + m.getPackage() + " is dangerous: the daemon decides whether the manager may call it.", 12));
     }
 
     private static List<String> checked(Map<String, CheckBox> boxes) {
