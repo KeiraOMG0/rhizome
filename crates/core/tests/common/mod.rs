@@ -326,6 +326,19 @@ pub fn fake_fs_write(req: &v1::Request) -> Option<Result<response::Result, ApiEr
         Some(B::FsChmod(r)) if r.mode & 0o6000 != 0 => inv(&r.path, "mode sets setuid/setgid (04000/02000); refused"),
         Some(B::FsChmod(r)) if r.path == "/link" => inv(&r.path, "is a symbolic link; fs.chmod never follows it"),
         Some(B::FsChmod(r)) => ok(Some(fake_write_stat(&r.path, "file", 1, r.mode)), 0),
+        Some(B::FsChown(r)) if r.path.starts_with("/data/adb") => Err(fake_denied(op, &r.path)),
+        Some(B::FsChown(r)) if r.path == "/link" => inv(&r.path, "is a symbolic link; fs.chown never follows it"),
+        Some(B::FsChown(r)) if !r.set_uid && !r.set_gid && r.user.is_empty() && r.group.is_empty() => inv(&r.path, "nothing to change: set a uid and/or gid (or a user/group name)"),
+        Some(B::FsChown(r)) => {
+            let id = |name: &str, set: bool, n: u32| match name {
+                "shell" => 2000,
+                "" if set => n,
+                _ => 0,
+            };
+            let mut st = fake_write_stat(&r.path, "file", 1, 0o644);
+            (st.uid, st.gid) = (id(&r.user, r.set_uid, r.uid), id(&r.group, r.set_gid, r.gid));
+            ok(Some(st), 0)
+        }
         _ => return None,
     };
     Some(r)

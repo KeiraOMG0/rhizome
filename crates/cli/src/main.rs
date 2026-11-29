@@ -62,7 +62,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ProcessCmd,
     },
-    /// Device filesystem: ls / stat / pull, and push / mkdir / rm / mv / chmod (files.write).
+    /// Device filesystem: ls / stat / pull, and push / mkdir / rm / mv / chmod / chown (files.write).
     Fs {
         #[command(subcommand)]
         cmd: FsCmd,
@@ -336,6 +336,19 @@ enum FsCmd {
         #[arg(value_parser = parse_mode)]
         mode: u32,
         path: String,
+    },
+    /// Change the owner and/or group of a regular file or directory (not recursive; refused on
+    /// FUSE /sdcard and for setuid/setgid files). Needs files.write.
+    ///
+    /// OWNER is `user`, `user:group`, `:group` or `user:` (group = the user's id, as on Android).
+    /// Each part is a number, an Android AID name (root, system, shell, media_rw, sdcard_rw, ...),
+    /// an app user name (u0_a123) or an installed package name (its app uid); names are resolved
+    /// on the device. `rhizome fs chown <owner> <path>` (chown(1) order) works too.
+    Chown {
+        /// Absolute device path.
+        path: String,
+        /// user[:group], e.g. 1000, system:media_rw, :2000, com.example.app
+        owner: String,
     },
 }
 
@@ -616,5 +629,8 @@ mod tests {
         assert!(super::Cli::try_parse_from(["rhizome", "fs", "chmod", "4755", "/x"]).is_err());
         let c = super::Cli::try_parse_from(["rhizome", "fs", "chmod", "0640", "/x", "--json"]).unwrap();
         assert!(c.json && matches!(c.cmd, super::Cmd::Fs { cmd: super::FsCmd::Chmod { mode: 0o640, .. } }));
+        let c = super::Cli::try_parse_from(["rhizome", "fs", "chown", "/x", "system:media_rw"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Fs { cmd: super::FsCmd::Chown { path, owner } } if path == "/x" && owner == "system:media_rw"));
+        assert!(super::Cli::try_parse_from(["rhizome", "fs", "chown", "/x"]).is_err());
     }
 }

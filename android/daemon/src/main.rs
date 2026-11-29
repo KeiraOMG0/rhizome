@@ -129,7 +129,7 @@ mod unix_main {
         logs: Option<crate::logread::LogDir>,
         /// fs.stat / fs.list / fs.pull (M4, read-only).
         fs: crate::fsops::Fs,
-        /// fs.push / fs.mkdir / fs.remove / fs.rename / fs.chmod (M4 writes).
+        /// fs.push / fs.mkdir / fs.remove / fs.rename / fs.chmod / fs.chown (M4 writes).
         fsw: crate::fswrite::FsWrite,
         /// Modules (P3): discovery, modules.json, root module workers. Shared with the
         /// diagnostics source layer (module sources).
@@ -202,6 +202,7 @@ mod unix_main {
                 Some(Body::FsRemove(r)) => self.fsw.remove(r).map(R::FsWrite),
                 Some(Body::FsRename(r)) => self.fsw.rename(r).map(R::FsWrite),
                 Some(Body::FsChmod(r)) => self.fsw.chmod(r).map(R::FsWrite),
+                Some(Body::FsChown(r)) => self.fsw.chown(r).map(R::FsWrite),
                 _ => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "request body does not match the operation")),
             }
         }

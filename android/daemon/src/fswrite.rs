@@ -1,5 +1,5 @@
 //! Filesystem write operations (M4 part 2): `fs.push` (upload stream), `fs.mkdir`, `fs.remove`,
-//! `fs.rename`, `fs.chmod`. Capability `files.write` (dangerous: never part of an empty request).
+//! `fs.rename`, `fs.chmod`, `fs.chown`. Capability `files.write` (dangerous: never part of an empty request).
 //!
 //! These run as root on a real phone, so the rules are strict and refuse when in doubt
 //! (docs/SECURITY.md "Filesystem writes"):
@@ -19,7 +19,9 @@
 //!   refused; remove/rename act on the link itself.
 //! * **No special files**: char/block devices, FIFOs and sockets are never written, created,
 //!   chmod'ed, renamed or removed.
-//! * setuid/setgid bits (06000) are refused in every requested mode.
+//! * setuid/setgid bits (06000) are refused in every requested mode; `fs.chown` refuses a
+//!   regular file carrying them (the kernel would clear them silently) and refuses filesystems
+//!   without Unix owners.
 //! * Nothing shells out; every change is a syscall made by the daemon.
 //!
 //! Ownership and SELinux labels: a replaced file's uid, gid, mode and `security.selinux`
@@ -150,6 +152,14 @@ pub fn audit_details(req: &rhizome_protocol::v1::Request) -> String {
         Some(B::FsRemove(r)) => format!("path={} recursive={}", target(&r.path), r.recursive),
         Some(B::FsRename(r)) => format!("from={} to={} overwrite={}", target(&r.from), target(&r.to), r.overwrite),
         Some(B::FsChmod(r)) => format!("path={} mode={:04o}", target(&r.path), r.mode),
+        Some(B::FsChown(r)) => {
+            let id = |name: &str, set: bool, n: u32| match (name.is_empty(), set) {
+                (false, _) => target(name),
+                (true, true) => n.to_string(),
+                (true, false) => "-".into(),
+            };
+            format!("path={} uid={} gid={}", target(&r.path), id(&r.user, r.set_uid, r.uid), id(&r.group, r.set_gid, r.gid))
+        }
         _ => "(no body)".into(),
     }
 }
@@ -163,6 +173,164 @@ pub fn check_rename_paths(op: &str, from: &str, to: &str) -> Result<(), ApiError
         return Err(invalid(op, to, format!("cannot move {from} into itself")));
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------- fs.chown: owner names
+
+/// Android's fixed AIDs (`system/core/libcutils/include/private/android_filesystem_config.h`),
+/// the common ones. User and group ids are the same number. bionic's getpwnam/getgrnam know
+/// these too (and vendor/OEM AIDs and `u0_a123` style app names); the table makes the common
+/// names independent of the C library and testable on the host.
+pub const ANDROID_AIDS: &[(&str, u32)] = &[
+    ("root", 0),
+    ("system", 1000),
+    ("radio", 1001),
+    ("bluetooth", 1002),
+    ("graphics", 1003),
+    ("input", 1004),
+    ("audio", 1005),
+    ("camera", 1006),
+    ("log", 1007),
+    ("compass", 1008),
+    ("mount", 1009),
+    ("wifi", 1010),
+    ("adb", 1011),
+    ("install", 1012),
+    ("media", 1013),
+    ("dhcp", 1014),
+    ("sdcard_rw", 1015),
+    ("vpn", 1016),
+    ("keystore", 1017),
+    ("usb", 1018),
+    ("drm", 1019),
+    ("mdnsr", 1020),
+    ("gps", 1021),
+    ("media_rw", 1023),
+    ("mtp", 1024),
+    ("drmrpc", 1026),
+    ("nfc", 1027),
+    ("sdcard_r", 1028),
+    ("clat", 1029),
+    ("media_drm", 1031),
+    ("package_info", 1032),
+    ("sdcard_pics", 1033),
+    ("sdcard_av", 1034),
+    ("sdcard_all", 1035),
+    ("logd", 1036),
+    ("audioserver", 1041),
+    ("media_codec", 1046),
+    ("cameraserver", 1047),
+    ("media_audio", 1055),
+    ("media_video", 1056),
+    ("media_image", 1057),
+    ("media_obb", 1059),
+    ("external_storage", 1077),
+    ("ext_data_rw", 1078),
+    ("ext_obb_rw", 1079),
+    ("shell", 2000),
+    ("cache", 2001),
+    ("diag", 2002),
+    ("net_bt_admin", 3001),
+    ("net_bt", 3002),
+    ("inet", 3003),
+    ("net_raw", 3004),
+    ("net_admin", 3005),
+    ("readproc", 3009),
+    ("wakelock", 3010),
+    ("everybody", 9997),
+    ("misc", 9998),
+    ("nobody", 9999),
+];
+
+const PER_USER: u32 = 100_000;
+const FIRST_APP_UID: u32 = 10_000;
+
+/// A fixed AID by name, or an app user name `u<user>_a<n>` (= user*100000 + 10000 + n).
+pub fn aid_by_name(name: &str) -> Option<u32> {
+    if let Some((_, id)) = ANDROID_AIDS.iter().find(|(n, _)| *n == name) {
+        return Some(*id);
+    }
+    let (user_s, app_s) = name.strip_prefix('u')?.split_once("_a")?;
+    let (user, app): (u32, u32) = (user_s.parse().ok()?, app_s.parse().ok()?);
+    // Canonical digits only (no "u01_a1", no "+1").
+    if user.to_string() != user_s || app.to_string() != app_s || app >= PER_USER - FIRST_APP_UID {
+        return None;
+    }
+    user.checked_mul(PER_USER)?.checked_add(FIRST_APP_UID + app)
+}
+
+/// Whether `name` can be a user, group or package name (no paths, spaces or control bytes).
+pub fn plausible_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 255 && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
+/// Resolves a user (`group = false`) or group name for fs.chown: digits are the id itself, then
+/// the fixed AIDs, then `libc_lookup` (bionic getpwnam/getgrnam), then an installed package
+/// (its app id from packages.list, user 0). Returns the id and how it was found.
+pub fn resolve_owner_name(
+    op: &str,
+    path: &str,
+    name: &str,
+    group: bool,
+    libc_lookup: &dyn Fn(&str) -> Option<u32>,
+    packages: &dyn Fn() -> Vec<(String, u32)>,
+) -> Result<(u32, String), ApiError> {
+    let what = if group { "group" } else { "user" };
+    if !plausible_name(name) {
+        return Err(invalid(op, path, format!("{what} name {:?} is not a valid name", target(name))));
+    }
+    if name.bytes().all(|b| b.is_ascii_digit()) {
+        let id: u32 = name.parse().map_err(|_| invalid(op, path, format!("{what} id {name} is too large")))?;
+        return Ok((id, id.to_string()));
+    }
+    if let Some(id) = aid_by_name(name) {
+        return Ok((id, format!("{name} (Android AID {id})")));
+    }
+    if let Some(id) = libc_lookup(name) {
+        return Ok((id, format!("{name} ({what} {id})")));
+    }
+    if let Some((_, id)) = packages().into_iter().find(|(p, _)| p == name) {
+        return Ok((id, format!("{name} (package, app uid {id})")));
+    }
+    Err(invalid(op, path, format!("unknown {what} {name:?}: not an Android AID, a {what} bionic knows, or an installed package")))
+}
+
+/// Name lookups for [`chown_ids`]: bionic users, bionic groups, packages.list pairs.
+pub struct OwnerLookup<'a> {
+    pub libc_user: &'a dyn Fn(&str) -> Option<u32>,
+    pub libc_group: &'a dyn Fn(&str) -> Option<u32>,
+    pub packages: &'a dyn Fn() -> Vec<(String, u32)>,
+}
+
+/// The ids fs.chown sets (`None` = unchanged) and notes on how names were resolved.
+pub fn chown_ids(req: &rhizome_protocol::v1::FsChownRequest, look: &OwnerLookup<'_>) -> Result<(Option<u32>, Option<u32>, Vec<String>), ApiError> {
+    const OP: &str = "fs.chown";
+    let mut notes = Vec::new();
+    let mut pick = |name: &str, set: bool, n: u32, group: bool| -> Result<Option<u32>, ApiError> {
+        let what = if group { "gid" } else { "uid" };
+        let id = if !name.is_empty() {
+            let libc = if group { look.libc_group } else { look.libc_user };
+            let (id, how) = resolve_owner_name(OP, &req.path, name, group, libc, look.packages)?;
+            if how != id.to_string() {
+                notes.push(format!("{what} {id} = {how}"));
+            }
+            Some(id)
+        } else if set {
+            Some(n)
+        } else {
+            None
+        };
+        if id == Some(u32::MAX) {
+            return Err(invalid(OP, &req.path, format!("{what} 4294967295 (-1) is not a valid id")));
+        }
+        Ok(id)
+    };
+    let uid = pick(&req.user, req.set_uid, req.uid, false)?;
+    let gid = pick(&req.group, req.set_gid, req.gid, true)?;
+    if uid.is_none() && gid.is_none() {
+        return Err(invalid(OP, &req.path, "nothing to change: set a uid and/or gid (or a user/group name)"));
+    }
+    Ok((uid, gid, notes))
 }
 
 // ---------------------------------------------------------------- syscalls (Android / unix)
@@ -189,17 +357,40 @@ mod sys {
 
     const XATTR_SELINUX: &CStr = c"security.selinux";
 
-    /// The write backend. `mountinfo` and `remove_cap` are configurable for tests.
+    /// The write backend. `mountinfo`, `remove_cap` and `packages_list` are configurable for
+    /// tests.
     pub struct FsWrite {
         pub mountinfo: PathBuf,
         /// `files.allow_protected`: lifts the /data/adb, /data/system and /data/misc rules.
         pub allow_protected: bool,
         pub remove_cap: u64,
+        /// packages.list, for fs.chown package names.
+        pub packages_list: PathBuf,
     }
 
     impl Default for FsWrite {
         fn default() -> Self {
-            Self { mountinfo: MOUNTINFO.into(), allow_protected: false, remove_cap: MAX_REMOVE_ENTRIES }
+            Self { mountinfo: MOUNTINFO.into(), allow_protected: false, remove_cap: MAX_REMOVE_ENTRIES, packages_list: crate::apps::PACKAGES_LIST.into() }
+        }
+    }
+
+    /// bionic getpwnam_r (`group = false`) / getgrnam_r: knows Android AIDs, vendor AIDs and
+    /// `u0_a123` style names.
+    fn libc_id(name: &str, group: bool) -> Option<u32> {
+        let c = CString::new(name).ok()?;
+        let mut buf = vec![0 as libc::c_char; 1024];
+        if group {
+            // SAFETY: zeroed group is a valid out-parameter; buf is writable for its length.
+            let mut gr: libc::group = unsafe { std::mem::zeroed() };
+            let mut out: *mut libc::group = std::ptr::null_mut();
+            let rc = unsafe { libc::getgrnam_r(c.as_ptr(), &mut gr, buf.as_mut_ptr(), buf.len(), &mut out) };
+            (rc == 0 && !out.is_null()).then_some(gr.gr_gid)
+        } else {
+            // SAFETY: as above, for passwd.
+            let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+            let mut out: *mut libc::passwd = std::ptr::null_mut();
+            let rc = unsafe { libc::getpwnam_r(c.as_ptr(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut out) };
+            (rc == 0 && !out.is_null()).then_some(pw.pw_uid)
         }
     }
 
@@ -812,6 +1003,43 @@ mod sys {
             }
             Ok(ok_result(self.stat_of(&n.path), 0, vec![]))
         }
+
+        // ------------------------------------------------------------ fs.chown
+
+        pub fn chown(&self, req: &v1::FsChownRequest) -> Result<v1::FsWriteResult, ApiError> {
+            const OP: &str = "fs.chown";
+            let packages = || std::fs::read_to_string(&self.packages_list).map(|t| crate::apps::parse_packages_list(&t)).unwrap_or_default();
+            let look = OwnerLookup { libc_user: &|n| libc_id(n, false), libc_group: &|n| libc_id(n, true), packages: &packages };
+            let (uid, gid, mut notes) = chown_ids(req, &look)?;
+            let n = self.prepare(OP, &req.path)?;
+            let Some(st) = n.st else {
+                return Err(io_error(OP, &n.path, &io::Error::from(io::ErrorKind::NotFound)));
+            };
+            match kind(&st) {
+                "file" | "dir" => {}
+                "symlink" => return Err(invalid(OP, &n.path, "is a symbolic link; fs.chown never follows it")),
+                other => return Err(invalid(OP, &n.path, format!("is a {other}; special files are never chown'ed"))),
+            }
+            if !keeps_unix_ownership(&n.fs_type) {
+                return Err(invalid(OP, &n.path, format!("is on {}, which has no Unix owners (ownership is emulated by the filesystem); refused", n.fs_type)));
+            }
+            if kind(&st) == "file" && st.st_mode & 0o6000 != 0 {
+                return Err(invalid(OP, &n.path, format!("has setuid/setgid bits (mode {:04o}); chown would clear them silently; refused (clear them with fs chmod first)", st.st_mode & 0o7777)));
+            }
+            // O_PATH|O_NOFOLLOW pins the object itself; fchownat(AT_EMPTY_PATH) acts on exactly it.
+            let fd = open_at(n.dir.as_raw_fd(), &n.name, libc::O_PATH | libc::O_NOFOLLOW).map_err(|e| io_error(OP, &n.path, &e))?;
+            let now = fstat(fd.as_raw_fd()).map_err(|e| io_error(OP, &n.path, &e))?;
+            if now.st_dev != st.st_dev || now.st_ino != st.st_ino || kind(&now) != kind(&st) || now.st_mode & 0o6000 != st.st_mode & 0o6000 {
+                return Err(ApiError::new(ErrorCode::Internal, OP, "file changed while being opened; try again").target(target(&n.path)).backend(BACKEND));
+            }
+            // SAFETY: fd is open; the empty path is NUL-terminated. u32::MAX (-1) = unchanged.
+            let rc = unsafe { libc::fchownat(fd.as_raw_fd(), c"".as_ptr(), uid.unwrap_or(u32::MAX), gid.unwrap_or(u32::MAX), libc::AT_EMPTY_PATH) };
+            if rc != 0 {
+                return Err(io_error(OP, &n.path, &last_err()));
+            }
+            notes.insert(0, format!("owner {}:{} -> {}:{}", st.st_uid, st.st_gid, uid.unwrap_or(st.st_uid), gid.unwrap_or(st.st_gid)));
+            Ok(ok_result(self.stat_of(&n.path), 0, notes))
+        }
     }
 
     const MAX_DEPTH: u32 = 200;
@@ -932,7 +1160,7 @@ mod sys {
         }
 
         fn fsw(mountinfo: &Path) -> FsWrite {
-            FsWrite { mountinfo: mountinfo.into(), allow_protected: false, remove_cap: MAX_REMOVE_ENTRIES }
+            FsWrite { mountinfo: mountinfo.into(), allow_protected: false, remove_cap: MAX_REMOVE_ENTRIES, packages_list: "/nonexistent/packages.list".into() }
         }
 
         fn s(p: &Path) -> String {
@@ -1019,6 +1247,8 @@ mod sys {
             assert!(e.reason.contains("symbolic link"), "{}", e.reason);
             let e = w.chmod(&v1::FsChmodRequest { path: link.clone(), mode: 0o600 }).unwrap_err();
             assert!(e.reason.contains("symbolic link"), "{}", e.reason);
+            let e = w.chown(&v1::FsChownRequest { path: link.clone(), uid: 0, set_uid: true, ..Default::default() }).unwrap_err();
+            assert!(e.reason.contains("symbolic link"), "{}", e.reason);
             // remove acts on the link itself.
             assert_eq!(w.remove(&v1::FsRemoveRequest { path: link, recursive: false }).unwrap().removed, 1);
             assert_eq!(std::fs::read(d.join("real")).unwrap(), b"x");
@@ -1057,6 +1287,33 @@ mod sys {
         }
 
         #[test]
+        fn chown_to_own_ids_and_refusals() {
+            use std::os::unix::fs::MetadataExt;
+            let d = tmp("chown");
+            let w = fsw(Path::new("/proc/self/mountinfo"));
+            std::fs::write(d.join("f"), b"1").unwrap();
+            let f = s(&d.join("f"));
+            let me = std::fs::metadata(d.join("f")).unwrap();
+            // Changing to the ids it already has works without privileges.
+            let r = w.chown(&v1::FsChownRequest { path: f.clone(), uid: me.uid(), gid: me.gid(), set_uid: true, set_gid: true, ..Default::default() }).unwrap();
+            let st = r.stat.unwrap();
+            assert_eq!((st.uid, st.gid), (me.uid(), me.gid()));
+            assert!(r.detail.starts_with("owner "), "{}", r.detail);
+            let r = w.chown(&v1::FsChownRequest { path: s(&d), group: me.gid().to_string(), ..Default::default() }).unwrap();
+            assert_eq!(r.stat.unwrap().gid, me.gid());
+            // Nothing to change, -1, unknown names, missing path.
+            assert!(w.chown(&v1::FsChownRequest { path: f.clone(), ..Default::default() }).unwrap_err().reason.contains("nothing to change"));
+            assert!(w.chown(&v1::FsChownRequest { path: f.clone(), uid: u32::MAX, set_uid: true, ..Default::default() }).is_err());
+            assert!(w.chown(&v1::FsChownRequest { path: f.clone(), user: "no.such.pkg.rz".into(), ..Default::default() }).unwrap_err().reason.contains("unknown user"));
+            assert_eq!(w.chown(&v1::FsChownRequest { path: s(&d.join("gone")), uid: 0, set_uid: true, ..Default::default() }).unwrap_err().code, ErrorCode::NotFound);
+            // A setuid file is refused before anything changes.
+            std::fs::set_permissions(d.join("f"), std::os::unix::fs::PermissionsExt::from_mode(0o4755)).unwrap();
+            let e = w.chown(&v1::FsChownRequest { path: f.clone(), uid: me.uid(), set_uid: true, ..Default::default() }).unwrap_err();
+            assert!(e.reason.contains("setuid/setgid"), "{}", e.reason);
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
         fn recursive_remove_stops_at_the_cap_before_deleting() {
             let d = tmp("cap");
             let mut w = fsw(Path::new("/proc/self/mountinfo"));
@@ -1088,6 +1345,7 @@ mod sys {
                 w.remove(&v1::FsRemoveRequest { path: m.clone(), recursive: true }).unwrap_err(),
                 w.rename(&v1::FsRenameRequest { from: m.clone(), to: s(&d.join("m2")), overwrite: false }).unwrap_err(),
                 w.chmod(&v1::FsChmodRequest { path: m.clone(), mode: 0o700 }).unwrap_err(),
+                w.chown(&v1::FsChownRequest { path: m.clone(), uid: 0, set_uid: true, ..Default::default() }).unwrap_err(),
             ] {
                 assert_eq!(e.code, ErrorCode::PermissionDenied, "{}", e.reason);
                 assert!(e.reason.contains("mount point"), "{}", e.reason);
@@ -1209,5 +1467,50 @@ mod tests {
         let mv = req(Body::FsRename(v1::FsRenameRequest { from: "/a".into(), to: "/b".into(), overwrite: false }));
         assert_eq!(audit_details(&mv), "from=/a to=/b overwrite=false");
         assert_eq!(audit_details(&req(Body::FsChmod(v1::FsChmodRequest { path: "/x".into(), mode: 0o600 }))), "path=/x mode=0600");
+        let ch = v1::FsChownRequest { path: "/x".into(), uid: 1000, set_uid: true, group: "media_rw".into(), ..Default::default() };
+        assert_eq!(audit_details(&req(Body::FsChown(ch))), "path=/x uid=1000 gid=media_rw");
+        let ch = v1::FsChownRequest { path: "/x".into(), gid: 7, set_gid: true, ..Default::default() };
+        assert_eq!(audit_details(&req(Body::FsChown(ch))), "path=/x uid=- gid=7");
+    }
+
+    #[test]
+    fn owner_names_resolve_aids_libc_and_packages() {
+        use rhizome_protocol::v1::FsChownRequest;
+        assert_eq!(aid_by_name("root"), Some(0));
+        assert_eq!(aid_by_name("system"), Some(1000));
+        assert_eq!(aid_by_name("shell"), Some(2000));
+        assert_eq!(aid_by_name("media_rw"), Some(1023));
+        assert_eq!(aid_by_name("sdcard_rw"), Some(1015));
+        assert_eq!(aid_by_name("everybody"), Some(9997));
+        assert_eq!(aid_by_name("u0_a123"), Some(10_123));
+        assert_eq!(aid_by_name("u10_a5"), Some(1_010_005));
+        for bad in ["u0_a", "u_a1", "u0_a99999", "u01_a1", "ux_a1", "u0_a+1", "roots", ""] {
+            assert_eq!(aid_by_name(bad), None, "{bad}");
+        }
+        let none = |_: &str| None;
+        let libc = |n: &str| (n == "vendor_thing").then_some(2903);
+        let pkgs = || vec![("com.example.app".to_string(), 10_234), ("com.other".to_string(), 10_050)];
+        let r = |name: &str, group: bool| resolve_owner_name("fs.chown", "/x", name, group, &libc, &pkgs);
+        assert_eq!(r("shell", false).unwrap().0, 2000);
+        assert_eq!(r("1234", true).unwrap(), (1234, "1234".to_string()));
+        assert_eq!(r("vendor_thing", true).unwrap().0, 2903);
+        let (id, how) = r("com.example.app", false).unwrap();
+        assert_eq!(id, 10_234);
+        assert!(how.contains("package"), "{how}");
+        assert!(r("com.missing", false).unwrap_err().reason.contains("unknown user"));
+        for bad in ["a b", "../x", "/x", "x:y", "", "99999999999"] {
+            assert!(r(bad, false).is_err(), "{bad}");
+        }
+        // Names win over numbers; at least one id; -1 refused.
+        let look = OwnerLookup { libc_user: &none, libc_group: &none, packages: &pkgs };
+        let req = FsChownRequest { path: "/x".into(), uid: 5, set_uid: true, user: "system".into(), group: "com.other".into(), ..Default::default() };
+        let (u, g, notes) = chown_ids(&req, &look).unwrap();
+        assert_eq!((u, g), (Some(1000), Some(10_050)));
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        let (u, g, notes) = chown_ids(&FsChownRequest { path: "/x".into(), gid: 3, set_gid: true, ..Default::default() }, &look).unwrap();
+        assert_eq!((u, g, notes.is_empty()), (None, Some(3), true));
+        assert!(chown_ids(&FsChownRequest { path: "/x".into(), uid: 9, ..Default::default() }, &look).unwrap_err().reason.contains("nothing to change"));
+        assert!(chown_ids(&FsChownRequest { path: "/x".into(), gid: u32::MAX, set_gid: true, ..Default::default() }, &look).is_err());
+        assert!(chown_ids(&FsChownRequest { path: "/x".into(), user: "4294967295".into(), ..Default::default() }, &look).is_err());
     }
 }

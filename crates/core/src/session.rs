@@ -134,6 +134,7 @@ pub fn request_target(req: &v1::Request) -> String {
         Some(B::FsMkdir(r)) => r.path.clone(),
         Some(B::FsRemove(r)) => r.path.clone(),
         Some(B::FsChmod(r)) => r.path.clone(),
+        Some(B::FsChown(r)) => r.path.clone(),
         Some(B::FsRename(r)) => format!("{} -> {}", r.from, r.to),
         _ => String::new(),
     }

@@ -1,4 +1,4 @@
-//! `rhizome fs ...` (M4): ls / stat / pull (files.read) and push / mkdir / rm / mv / chmod
+//! `rhizome fs ...` (M4): ls / stat / pull (files.read) and push / mkdir / rm / mv / chmod / chown
 //! (files.write, requested explicitly) through the daemon's `fs.*` operations.
 
 use std::fs::{self, OpenOptions};
@@ -177,6 +177,59 @@ fn require_confirm(op: &str, confirm: bool, target: &str) -> Result<(), ApiError
 }
 
 /// Machine-readable form of an `FsWriteResult`.
+fn or_dash(s: &str) -> &str {
+    if s.is_empty() {
+        "-"
+    } else {
+        s
+    }
+}
+
+/// `rhizome fs chown` arguments: the path (the argument starting with `/`; either order) and
+/// `user[:group]`. Numbers go into uid/gid, names into user/group for the daemon to resolve.
+/// `user:` sets the group to the user too (on Android an AID's or app's group id equals its
+/// user id).
+pub fn chown_request(a: &str, b: &str) -> Result<v1::FsChownRequest, ApiError> {
+    let bad = |why: String| ApiError::new(ErrorCode::InvalidRequest, "fs.chown", why).backend("host");
+    let (path, spec) = match (a.starts_with('/'), b.starts_with('/')) {
+        (true, false) => (a, b),
+        (false, true) => (b, a),
+        (true, true) => return Err(bad(format!("both `{a}` and `{b}` look like paths; give one path and an owner like 1000:1000"))),
+        (false, false) => return Err(bad(format!("no absolute device path among `{a}` and `{b}`"))),
+    };
+    let mut req = v1::FsChownRequest { path: path.into(), ..Default::default() };
+    let (user, group) = match spec.split_once(':') {
+        Some((_, g)) if g.contains(':') => return Err(bad(format!("`{spec}`: at most one `:` (user:group)"))),
+        Some((u, "")) => (u, Some(u)),
+        Some((u, g)) => (u, Some(g)),
+        None => (spec, None),
+    };
+    let valid = |s: &str| !s.is_empty() && s.len() <= 255 && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'));
+    let mut set = |part: &str, group: bool| -> Result<(), ApiError> {
+        if !valid(part) {
+            return Err(bad(format!("`{part}` is not a user/group id or name")));
+        }
+        match (part.parse::<u32>(), group) {
+            (Ok(u32::MAX), _) => return Err(bad("4294967295 (-1) is not a valid id".into())),
+            (Ok(n), false) => (req.uid, req.set_uid) = (n, true),
+            (Ok(n), true) => (req.gid, req.set_gid) = (n, true),
+            (Err(_), false) => req.user = part.into(),
+            (Err(_), true) => req.group = part.into(),
+        }
+        Ok(())
+    };
+    if !user.is_empty() {
+        set(user, false)?;
+    }
+    match group {
+        Some("") => return Err(bad(format!("`{spec}`: give a user and/or a group"))),
+        Some(g) => set(g, true)?,
+        None if user.is_empty() => return Err(bad("give a user and/or a group, e.g. 1000:1000".into())),
+        None => {}
+    }
+    Ok(req)
+}
+
 pub fn write_json(op: &str, path: &str, r: &v1::FsWriteResult) -> Value {
     let mut v = json!({"operation": op, "path": path, "removed": r.removed, "detail": r.detail});
     if let Some(s) = &r.stat {
@@ -221,6 +274,9 @@ fn run_write(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &d
             upload = Some((target, file, meta.len()));
         }
         FsCmd::Rm { path, confirm, .. } => require_confirm("fs.remove", *confirm, path)?,
+        FsCmd::Chown { path, owner } => {
+            chown_request(path, owner)?;
+        }
         _ => {}
     }
     let devices = adb.devices()?;
@@ -276,12 +332,24 @@ fn run_write(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &d
             }
             ("fs.chmod", path.clone(), r)
         }
+        FsCmd::Chown { path, owner } => {
+            let req = chown_request(path, owner)?;
+            let path = req.path.clone();
+            let r = c.fs_chown(req, log)?;
+            if !cli.json {
+                match &r.stat {
+                    Some(s) => println!("{}: owner {}:{} ({}:{})", path, s.uid, s.gid, or_dash(&s.owner), or_dash(&s.group)),
+                    None => println!("{path}: owner changed"),
+                }
+            }
+            ("fs.chown", path, r)
+        }
         _ => unreachable!("read commands are handled by run"),
     };
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&write_json(op, &shown, &r)).unwrap());
     } else {
-        if let Some(s) = r.stat.as_ref().filter(|_| op != "fs.chmod") {
+        if let Some(s) = r.stat.as_ref().filter(|_| op != "fs.chmod" && op != "fs.chown") {
             println!("{}", ls_line(s));
         }
         if !r.detail.is_empty() && r.detail != "already exists" {
@@ -292,7 +360,7 @@ fn run_write(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &d
 }
 
 pub fn run(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
-    if matches!(cmd, FsCmd::Push { .. } | FsCmd::Mkdir { .. } | FsCmd::Rm { .. } | FsCmd::Mv { .. } | FsCmd::Chmod { .. }) {
+    if matches!(cmd, FsCmd::Push { .. } | FsCmd::Mkdir { .. } | FsCmd::Rm { .. } | FsCmd::Mv { .. } | FsCmd::Chmod { .. } | FsCmd::Chown { .. }) {
         return run_write(cli, adb, cmd, timeout, log);
     }
     // Check the local side before touching the device.
@@ -410,6 +478,25 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &FsCmd, timeout: Duration, log: &dyn
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chown_specs() {
+        let r = chown_request("/x", "1000").unwrap();
+        assert_eq!((r.path.as_str(), r.uid, r.set_uid, r.set_gid), ("/x", 1000, true, false));
+        let r = chown_request("system:media_rw", "/x").unwrap();
+        assert_eq!((r.path.as_str(), r.user.as_str(), r.group.as_str(), r.set_uid, r.set_gid), ("/x", "system", "media_rw", false, false));
+        let r = chown_request("/x", ":2000").unwrap();
+        assert_eq!((r.set_uid, r.gid, r.set_gid, r.user.as_str()), (false, 2000, true, ""));
+        let r = chown_request("/x", "1000:").unwrap();
+        assert_eq!((r.uid, r.gid, r.set_uid, r.set_gid), (1000, 1000, true, true));
+        let r = chown_request("/x", "com.example.app:").unwrap();
+        assert_eq!((r.user.as_str(), r.group.as_str()), ("com.example.app", "com.example.app"));
+        let r = chown_request("/x", "u0_a12:everybody").unwrap();
+        assert_eq!((r.user.as_str(), r.group.as_str()), ("u0_a12", "everybody"));
+        for (a, b) in [("/x", ":"), ("/x", ""), ("/x", "a:b:c"), ("/x", "a b"), ("/x", "/y"), ("x", "1000"), ("/x", "4294967295"), ("/x", "1000:-1x/")] {
+            assert!(chown_request(a, b).is_err(), "{a} {b}");
+        }
+    }
 
     fn st(t: &str, perms: &str) -> v1::FileStat {
         v1::FileStat {

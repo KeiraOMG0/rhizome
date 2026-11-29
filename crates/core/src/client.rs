@@ -355,6 +355,13 @@ impl<S: Read + Write> Client<S> {
         let r = self.call("fs.chmod", Some(request::Body::FsChmod(req)), log)?;
         write_result("fs.chmod", r)
     }
+
+    /// `fs.chown` (needs `files.write`): owner and/or group (numeric ids) of a regular file or
+    /// directory.
+    pub fn fs_chown(&mut self, req: v1::FsChownRequest, log: &dyn OperationLog) -> Result<v1::FsWriteResult, ApiError> {
+        let r = self.call("fs.chown", Some(request::Body::FsChown(req)), log)?;
+        write_result("fs.chown", r)
+    }
 }
 
 fn write_result(operation: &str, r: response::Result) -> Result<v1::FsWriteResult, ApiError> {

@@ -42,6 +42,7 @@ pub enum BodyKind {
     FsRemove,
     FsRename,
     FsChmod,
+    FsChown,
     Diag,
     DiagSourcesSet,
     PerfSnapshot,
@@ -81,6 +82,7 @@ impl BodyKind {
             Body::FsRemove(_) => BodyKind::FsRemove,
             Body::FsRename(_) => BodyKind::FsRename,
             Body::FsChmod(_) => BodyKind::FsChmod,
+            Body::FsChown(_) => BodyKind::FsChown,
             Body::Diag(_) => BodyKind::Diag,
             Body::DiagSourcesSet(_) => BodyKind::DiagSourcesSet,
             Body::PerfSnapshot(_) => BodyKind::PerfSnapshot,
@@ -209,6 +211,7 @@ static OPERATIONS: &[OperationSpec] = &[
     op("fs.remove", Some(C::FilesWrite), &[B::FsRemove], false, Route::Files),
     op("fs.rename", Some(C::FilesWrite), &[B::FsRename], false, Route::Files),
     op("fs.chmod", Some(C::FilesWrite), &[B::FsChmod], false, Route::Files),
+    op("fs.chown", Some(C::FilesWrite), &[B::FsChown], false, Route::Files),
     op("modules.list", Some(C::GrantsManage), &[B::ModulesList], true, Route::Modules),
     op("modules.enable", Some(C::GrantsManage), &[B::ModuleSetEnabled], false, Route::Modules),
     op("modules.disable", Some(C::GrantsManage), &[B::ModuleSetEnabled], false, Route::Modules),
@@ -324,9 +327,9 @@ mod tests {
             assert_eq!(spec.tier, Tier::Standard, "{name}");
         }
         // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4),
-        // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), diag.* (M5: nine
+        // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), fs.chown, diag.* (M5: nine
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 27);
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 28);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
         }
@@ -420,6 +423,7 @@ mod tests {
             Body::FsRemove(Default::default()),
             Body::FsRename(Default::default()),
             Body::FsChmod(Default::default()),
+            Body::FsChown(Default::default()),
             Body::Diag(Default::default()),
             Body::DiagSourcesSet(Default::default()),
             Body::PerfSnapshot(Default::default()),
@@ -443,7 +447,7 @@ mod tests {
         assert_eq!(operations_for(&Capability::DeviceRead), device_read);
         assert_eq!(operations_for(&Capability::Network), vec!["diag.network"]);
         assert_eq!(operations_for(&Capability::FilesRead), vec!["fs.stat", "fs.list", "fs.pull"]);
-        assert_eq!(operations_for(&Capability::FilesWrite), vec!["fs.push", "fs.mkdir", "fs.remove", "fs.rename", "fs.chmod"]);
+        assert_eq!(operations_for(&Capability::FilesWrite), vec!["fs.push", "fs.mkdir", "fs.remove", "fs.rename", "fs.chmod", "fs.chown"]);
         assert_eq!(operations_for(&Capability::LogsRead), vec!["logs.read"]);
         assert_eq!(operations_for(&Capability::Performance), vec!["perf.snapshot", "perf.stream", "perf.trace"]);
     }
@@ -519,7 +523,7 @@ mod tests {
     #[test]
     fn files_write_operations_need_the_dangerous_capability() {
         assert!(Capability::FilesWrite.is_dangerous());
-        for name in ["fs.push", "fs.mkdir", "fs.remove", "fs.rename", "fs.chmod"] {
+        for name in ["fs.push", "fs.mkdir", "fs.remove", "fs.rename", "fs.chmod", "fs.chown"] {
             let o = lookup(name).unwrap();
             assert_eq!(o.capability, Some(Capability::FilesWrite), "{name}");
             assert!(!o.accepts(None), "{name} needs a body");
@@ -527,7 +531,7 @@ mod tests {
         }
         assert_eq!(stream_kind("fs.push"), Some(StreamKind::Upload));
         assert_eq!(lookup("fs.push").unwrap().route, Route::Stream);
-        for name in ["fs.mkdir", "fs.remove", "fs.rename", "fs.chmod"] {
+        for name in ["fs.mkdir", "fs.remove", "fs.rename", "fs.chmod", "fs.chown"] {
             assert_eq!(stream_kind(name), Some(StreamKind::None), "{name}");
             assert_eq!(lookup(name).unwrap().route, Route::Files, "{name}");
         }
