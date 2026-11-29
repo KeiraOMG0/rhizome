@@ -7,7 +7,7 @@ import java.io.Closeable;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.security.SecureRandom;
+import java.io.InputStream;
 import java.util.List;
 
 import dev.rhizome.proto.Protocol.Error;
@@ -16,7 +16,6 @@ import dev.rhizome.proto.Protocol.Hello;
 import dev.rhizome.proto.Protocol.HelloResponse;
 import dev.rhizome.proto.Protocol.Request;
 import dev.rhizome.proto.Protocol.Response;
-import dev.rhizome.proto.Protocol.StreamChunk;
 
 /**
  * Minimal client for the Rhizome daemon socket, for apps on the device.
@@ -24,28 +23,25 @@ import dev.rhizome.proto.Protocol.StreamChunk;
  * Wire format (docs/PROTOCOL.md): every message is one {@code Frame}, prefixed by its length as
  * an unsigned 32-bit big-endian integer. The first exchange is Hello / HelloResponse; an app the
  * user has not decided on yet blocks in {@link #connect} while the manager shows a prompt.
+ * Requests, downloads and uploads are handled by {@link FrameChannel} (pure Java, host-tested).
  *
- * Blocking I/O: call from a background thread.
+ * Blocking I/O: call from a background thread. {@link #close} may be called from another
+ * thread to abort a call in progress (e.g. to cancel a long download or upload): the blocked
+ * call then fails with an IOException, and the daemon discards a partial upload.
  */
 public final class DaemonClient implements Closeable {
     public static final String SOCKET = "/dev/rhizome/daemon.sock";
     public static final int PROTOCOL_VERSION = 1;
-    private static final int MAX_FRAME = 16 * 1024 * 1024;
     /** Largest {@code data} a StreamChunk may carry (docs/PROTOCOL.md "Streaming"). */
-    public static final int MAX_CHUNK_DATA = 1024 * 1024;
-    private static final SecureRandom RANDOM = new SecureRandom();
+    public static final int MAX_CHUNK_DATA = FrameChannel.MAX_CHUNK_DATA;
 
     private final LocalSocket socket;
-    private final DataInputStream in;
-    private final DataOutputStream out;
+    private final FrameChannel channel;
     private final HelloResponse hello;
-    /** Set after a protocol violation: the connection is out of sync and refuses further calls. */
-    private boolean broken;
 
     private DaemonClient(LocalSocket socket, HelloResponse hello) throws IOException {
         this.socket = socket;
-        this.in = new DataInputStream(socket.getInputStream());
-        this.out = new DataOutputStream(socket.getOutputStream());
+        this.channel = new FrameChannel(socket.getInputStream(), socket.getOutputStream());
         this.hello = hello;
     }
 
@@ -69,8 +65,8 @@ public final class DaemonClient implements Closeable {
                     .setClientVersion(clientVersion)
                     .addAllRequestedCapabilities(capabilities)
                     .build();
-            writeFrame(o, Frame.newBuilder().setHello(h).build());
-            Frame f = readFrame(i);
+            FrameChannel.writeFrame(o, Frame.newBuilder().setHello(h).build());
+            Frame f = FrameChannel.readFrame(i);
             switch (f.getKindCase()) {
                 case HELLO_RESPONSE:
                     if (f.getHelloResponse().getProtocolVersion() != PROTOCOL_VERSION) {
@@ -97,13 +93,24 @@ public final class DaemonClient implements Closeable {
     }
 
     /**
+     * Changes the read timeout for the following calls (e.g. a long Perfetto recording whose
+     * first answer arrives only when the trace is complete). 0 = wait forever.
+     */
+    public void setReadTimeout(int timeoutMs) throws IOException {
+        socket.setSoTimeout(timeoutMs);
+    }
+
+    /**
      * Sends one request. {@code body} must have its oneof body set (or be a bare builder for
      * operations without a body); request id, operation and device are filled in here.
      * Throws {@link DaemonException} for an error result.
      */
     public Response call(String operation, Request.Builder body) throws IOException, DaemonException {
-        String id = send(operation, body);
-        return readResponse(operation, id);
+        try {
+            return channel.call(operation, body);
+        } catch (FrameChannel.Failure f) {
+            throw DaemonException.of(f);
+        }
     }
 
     /** Receives the data of a download stream, chunk by chunk, in order. */
@@ -124,73 +131,28 @@ public final class DaemonClient implements Closeable {
      */
     public Response callDownload(String operation, Request.Builder body, ChunkConsumer sink)
             throws IOException, DaemonException {
-        String id = send(operation, body);
-        Response meta = readResponse(operation, id); // throws for an error: no chunks follow
-        long seq = 0;
-        while (true) {
-            Frame f = readFrame(in);
-            switch (f.getKindCase()) {
-                case STREAM_CHUNK: {
-                    StreamChunk c = f.getStreamChunk();
-                    if (!id.equals(c.getRequestId())) throw violation(operation, "stream chunk for another request");
-                    if (c.getSeq() != seq) throw violation(operation, "stream chunk " + c.getSeq() + " where " + seq + " was expected");
-                    if (c.getData().size() > MAX_CHUNK_DATA) throw violation(operation, "stream chunk is too large");
-                    seq++;
-                    try {
-                        sink.accept(c.getData().toByteArray());
-                    } catch (IOException | RuntimeException e) {
-                        broken = true; // the rest of the stream was not read
-                        throw e;
-                    }
-                    if (c.getLast()) return meta;
-                    break;
-                }
-                case RESPONSE: {
-                    Response r = f.getResponse();
-                    if (id.equals(r.getRequestId()) && r.getResultCase() == Response.ResultCase.ERROR) {
-                        throw DaemonException.from(r.getError()); // mid-stream failure; session in sync
-                    }
-                    throw violation(operation, "unexpected response in the middle of a stream");
-                }
-                case ERROR:
-                    broken = true;
-                    throw DaemonException.from(f.getError());
-                default:
-                    throw violation(operation, "unexpected frame in a stream");
-            }
+        try {
+            return channel.callDownload(operation, body, sink::accept);
+        } catch (FrameChannel.Failure f) {
+            throw DaemonException.of(f);
         }
     }
 
-    private String send(String operation, Request.Builder body) throws IOException, DaemonException {
-        if (broken) throw new DaemonException("TRANSPORT", operation, "the connection is out of sync after an earlier error");
-        String id = newRequestId();
-        Request req = body.setRequestId(id).setOperation(operation).setDevice("local").build();
-        writeFrame(out, Frame.newBuilder().setRequest(req).build());
-        return id;
-    }
-
-    private Response readResponse(String operation, String id) throws IOException, DaemonException {
-        Frame f = readFrame(in);
-        if (f.getKindCase() == Frame.KindCase.ERROR) {
-            broken = true; // session-level error: the daemon closes
-            throw DaemonException.from(f.getError());
+    /**
+     * Sends one request for an <b>upload</b> streaming operation (e.g. {@code fs.push}): waits
+     * for the daemon's StreamReady (a refusal is thrown and nothing is sent), then streams
+     * {@code data} to its end in chunks of at most {@link #MAX_CHUNK_DATA} bytes and returns
+     * the daemon's Response. {@code data} must hold exactly the size the request announces.
+     * If reading {@code data} fails the upload is abandoned and this client is unusable: close
+     * it (the daemon then discards the partial upload).
+     */
+    public Response callUpload(String operation, Request.Builder body, InputStream data)
+            throws IOException, DaemonException {
+        try {
+            return channel.callUpload(operation, body, data);
+        } catch (FrameChannel.Failure f) {
+            throw DaemonException.of(f);
         }
-        if (f.getKindCase() != Frame.KindCase.RESPONSE) {
-            throw violation(operation, "unexpected frame from the daemon");
-        }
-        Response r = f.getResponse();
-        if (!id.equals(r.getRequestId())) {
-            throw violation(operation, "response id does not match the request");
-        }
-        if (r.getResultCase() == Response.ResultCase.ERROR) {
-            throw DaemonException.from(r.getError());
-        }
-        return r;
-    }
-
-    private DaemonException violation(String operation, String reason) {
-        broken = true;
-        return new DaemonException("TRANSPORT", operation, reason);
     }
 
     @Override
@@ -202,27 +164,7 @@ public final class DaemonClient implements Closeable {
     }
 
     static String newRequestId() {
-        byte[] b = new byte[8];
-        RANDOM.nextBytes(b);
-        StringBuilder sb = new StringBuilder(16);
-        for (byte x : b) sb.append(String.format("%02x", x & 0xff));
-        return sb.toString();
-    }
-
-    private static void writeFrame(DataOutputStream o, Frame f) throws IOException {
-        byte[] body = f.toByteArray();
-        o.writeInt(body.length); // big-endian
-        o.write(body);
-        o.flush();
-    }
-
-    private static Frame readFrame(DataInputStream i) throws IOException {
-        int len = i.readInt();
-        // (a negative value is a length above 2 GiB as unsigned: also too large)
-        if (len < 0 || len > MAX_FRAME) throw new IOException("frame of " + len + " bytes is too large");
-        byte[] body = new byte[len];
-        i.readFully(body);
-        return Frame.parseFrom(body);
+        return FrameChannel.newRequestId();
     }
 
     /** A structured daemon error: code (e.g. PERMISSION_DENIED), operation, reason, target. */
@@ -247,6 +189,10 @@ public final class DaemonClient implements Closeable {
 
         static DaemonException from(Error e) {
             return new DaemonException(e.getCode().name(), e.getOperation(), e.getReason(), e.getTarget());
+        }
+
+        static DaemonException of(FrameChannel.Failure f) {
+            return new DaemonException(f.code, f.operation, f.reason, f.target);
         }
     }
 }

@@ -8,7 +8,8 @@ Output: dist/rhizome-manager-<v>.apk, dist/rhizome-demo-<v>.apk,
         manager signed with this key, so rebuild the module after the key changes).
 
 Pipeline per app: protoc (Java lite) -> javac -> d8 -> aapt2 link -> add dex -> zipalign
--> apksigner. Uses the Android SDK (ANDROID_HOME), a JDK (javac/keytool on PATH) and protoc.
+-> apksigner. Before the apps, the shared client's stream framing is unit-tested on this computer
+(android/apps/common/test, plain javac + java, no Android classes). Uses the Android SDK (ANDROID_HOME), a JDK (javac/keytool on PATH) and protoc.
 Downloads protobuf-javalite once into build/deps (SHA-1 checked against Maven Central).
 
 Signing key: keys/rhizome.jks, created on first run with a random password stored in
@@ -145,6 +146,24 @@ def compile_dex(name, src_dirs, android_jar, bt, proto_jar, gen):
     return work, dex
 
 
+def host_tests(proto_jar, gen):
+    """Pure-Java unit tests of the shared client's stream framing (no Android classes): plain
+    javac + java on this computer, against the generated protocol and protobuf-javalite."""
+    work = BUILD / "host-tests"
+    shutil.rmtree(work, ignore_errors=True)
+    classes = work / "classes"
+    classes.mkdir(parents=True)
+    client = APPS / "common" / "src" / "dev" / "rhizome" / "client"
+    sources = [str(p) for p in gen.rglob("*.java")]
+    sources += [str(client / "FrameChannel.java"), str(client / "DelimitedReader.java")]
+    sources += [str(p) for p in (APPS / "common" / "test").rglob("*.java")]
+    argfile = work / "sources.txt"
+    argfile.write_text("\n".join(f'"{s}"'.replace("\\", "/") for s in sources), encoding="utf-8")
+    run([jdk("javac"), "--release", "11", "-Xlint:-options", "-encoding", "UTF-8", "-classpath", str(proto_jar),
+         "-d", classes, f"@{argfile}"])
+    run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), "dev.rhizome.client.FrameChannelTest"])
+
+
 def build_helper(android_jar, bt, proto_jar, gen):
     """The root framework helper: a jar holding classes.dex, run with app_process.
     Shipped in the module as bin/helper.jar (see scripts/build_module.py)."""
@@ -189,6 +208,7 @@ def main() -> int:
     gen.mkdir(parents=True)
     run(["protoc", f"--java_out=lite:{gen}", "-I", ROOT / "proto", ROOT / "proto" / "rhizome" / "v1" / "protocol.proto"])
 
+    host_tests(proto_jar, gen)
     for app in ("manager", "demo", "example-module"):
         build_app(app, android_jar, bt, proto_jar, gen, ks, pw)
     build_helper(android_jar, bt, proto_jar, gen)
