@@ -8,7 +8,13 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -18,10 +24,40 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
+import com.google.protobuf.ByteString;
+
+import dev.rhizome.client.Capabilities;
 import dev.rhizome.client.DaemonClient;
+import dev.rhizome.client.DelimitedReader;
+import dev.rhizome.proto.Protocol.AppDetail;
+import dev.rhizome.proto.Protocol.AppInfoRequest;
+import dev.rhizome.proto.Protocol.AppInstallRequest;
+import dev.rhizome.proto.Protocol.AppList;
+import dev.rhizome.proto.Protocol.AppOpResult;
+import dev.rhizome.proto.Protocol.AppPermissionSetRequest;
+import dev.rhizome.proto.Protocol.AppSetEnabledRequest;
+import dev.rhizome.proto.Protocol.AppStopRequest;
+import dev.rhizome.proto.Protocol.AppStorage;
+import dev.rhizome.proto.Protocol.AppStorageRequest;
+import dev.rhizome.proto.Protocol.AppUninstallRequest;
+import dev.rhizome.proto.Protocol.AppsListRequest;
 import dev.rhizome.proto.Protocol.CapabilitiesDescribeRequest;
+import dev.rhizome.proto.Protocol.CapabilityInfo;
 import dev.rhizome.proto.Protocol.CapabilityList;
 import dev.rhizome.proto.Protocol.DiagRequest;
+import dev.rhizome.proto.Protocol.DiagSourcesSetRequest;
+import dev.rhizome.proto.Protocol.FileList;
+import dev.rhizome.proto.Protocol.FilePullInfo;
+import dev.rhizome.proto.Protocol.FileStat;
+import dev.rhizome.proto.Protocol.FsChmodRequest;
+import dev.rhizome.proto.Protocol.FsListRequest;
+import dev.rhizome.proto.Protocol.FsMkdirRequest;
+import dev.rhizome.proto.Protocol.FsPullRequest;
+import dev.rhizome.proto.Protocol.FsPushRequest;
+import dev.rhizome.proto.Protocol.FsRemoveRequest;
+import dev.rhizome.proto.Protocol.FsRenameRequest;
+import dev.rhizome.proto.Protocol.FsStatRequest;
+import dev.rhizome.proto.Protocol.FsWriteResult;
 import dev.rhizome.proto.Protocol.GrantDecideRequest;
 import dev.rhizome.proto.Protocol.GrantList;
 import dev.rhizome.proto.Protocol.GrantRevokeRequest;
@@ -29,25 +65,50 @@ import dev.rhizome.proto.Protocol.GrantsListRequest;
 import dev.rhizome.proto.Protocol.HelloResponse;
 import dev.rhizome.proto.Protocol.LogsReadInfo;
 import dev.rhizome.proto.Protocol.LogsReadRequest;
+import dev.rhizome.proto.Protocol.ModuleCall;
 import dev.rhizome.proto.Protocol.ModuleList;
 import dev.rhizome.proto.Protocol.ModuleSetEnabledRequest;
 import dev.rhizome.proto.Protocol.ModulesListRequest;
 import dev.rhizome.proto.Protocol.PerfSnapshot;
 import dev.rhizome.proto.Protocol.PerfSnapshotRequest;
+import dev.rhizome.proto.Protocol.PerfStreamRequest;
+import dev.rhizome.proto.Protocol.PerfTraceInfo;
+import dev.rhizome.proto.Protocol.PerfTraceRequest;
+import dev.rhizome.proto.Protocol.ProcessDetail;
+import dev.rhizome.proto.Protocol.ProcessInfoRequest;
 import dev.rhizome.proto.Protocol.ProcessList;
 import dev.rhizome.proto.Protocol.ProcessListRequest;
+import dev.rhizome.proto.Protocol.ProcessSignalRequest;
+import dev.rhizome.proto.Protocol.ProcessSignalResult;
 import dev.rhizome.proto.Protocol.Request;
 import dev.rhizome.proto.Protocol.Response;
+import dev.rhizome.proto.Protocol.SourceList;
 
-/** Manager-side calls to the daemon, run off the main thread with results posted back. */
+/**
+ * Manager-side calls to the daemon, run off the main thread with results posted back.
+ *
+ * Capabilities: every session asks for {@link #CAPS} (non-dangerous ones plus grants.manage,
+ * which the daemon gives the manager when its signing certificate matches). An action that
+ * needs a dangerous capability asks for it by name for that session only (like the CLI, which
+ * requests files.write only for write commands) and checks with {@link #need} that the daemon
+ * granted it before sending anything; the daemon decides, the manager never assumes.
+ */
 final class Daemon {
     static final String VERSION = "0.9.0";
-    /**
-     * What the manager asks for. The daemon gives the manager its non-dangerous detected
-     * capabilities plus grants.manage; names an older daemon does not know are ignored.
-     */
-    private static final List<String> CAPS = Arrays.asList("device.read", "grants.manage", "process.read", "logs.read", "network", "performance");
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    /** What every manager session asks for; names an older daemon does not know are ignored. */
+    static final List<String> CAPS = Collections.unmodifiableList(Arrays.asList(
+            "device.read", "grants.manage", "process.read", "logs.read", "network", "performance",
+            "packages.read", "files.read"));
+    /** Dangerous capabilities the manager's actions may ask for (one session at a time). */
+    static final List<String> DANGEROUS = Collections.unmodifiableList(Arrays.asList(
+            "packages.manage", "files.write", "process.control"));
+    static final int TIMEOUT_MS = 10_000;
+    /** Listing apps loads every label; installs run dexopt (the CLI waits as long). */
+    static final int SLOW_MS = 90_000;
+
+    private static final ExecutorService IO = Executors.newFixedThreadPool(3);
+    /** Long, cancellable jobs (streams, uploads, live views): never block the short calls. */
+    private static final ExecutorService LONG = Executors.newCachedThreadPool();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     interface Call<T> {
@@ -78,10 +139,25 @@ final class Daemon {
         };
     }
 
-    /** Opens a manager session (asks for grants.manage), runs {@code call}, closes. */
+    /** {@link #CAPS} plus {@code extra}. */
+    static List<String> caps(String... extra) {
+        List<String> l = new ArrayList<>(CAPS);
+        l.addAll(Arrays.asList(extra));
+        return l;
+    }
+
+    static void post(Runnable r) {
+        MAIN.post(r);
+    }
+
+    /** Opens a manager session (asks for {@link #CAPS}), runs {@code call}, closes. */
     static <T> void run(Call<T> call, Done<T> done) {
+        run(CAPS, TIMEOUT_MS, call, done);
+    }
+
+    static <T> void run(List<String> caps, int timeoutMs, Call<T> call, Done<T> done) {
         IO.execute(() -> {
-            try (DaemonClient c = DaemonClient.connect("Rhizome manager", VERSION, CAPS, 10_000)) {
+            try (DaemonClient c = DaemonClient.connect("Rhizome manager", VERSION, caps, timeoutMs)) {
                 T r = call.run(c);
                 HelloResponse h = c.hello();
                 MAIN.post(() -> done.ok(h, r));
@@ -89,6 +165,53 @@ final class Daemon {
                 MAIN.post(() -> done.failed(e));
             }
         });
+    }
+
+    /** The user cancelled a job (its connection was closed). */
+    static final class Cancelled extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        Cancelled() {
+            super("cancelled");
+        }
+    }
+
+    /**
+     * A long-running session that can be cancelled from the main thread: cancelling closes the
+     * connection, which ends a download or upload stream (the daemon discards a partial upload
+     * and stops a perf.stream / perf.trace).
+     */
+    static final class Job {
+        private volatile DaemonClient client;
+        private volatile boolean cancelled;
+
+        void cancel() {
+            cancelled = true;
+            DaemonClient c = client;
+            if (c != null) c.close();
+        }
+
+        boolean cancelled() {
+            return cancelled;
+        }
+    }
+
+    static <T> Job job(List<String> caps, int timeoutMs, Call<T> call, Done<T> done) {
+        Job job = new Job();
+        LONG.execute(() -> {
+            try (DaemonClient c = DaemonClient.connect("Rhizome manager", VERSION, caps, timeoutMs)) {
+                job.client = c;
+                if (job.cancelled) throw new Cancelled();
+                T r = call.run(c);
+                if (job.cancelled) throw new Cancelled();
+                HelloResponse h = c.hello();
+                MAIN.post(() -> done.ok(h, r));
+            } catch (Exception e) {
+                Exception x = job.cancelled ? new Cancelled() : e;
+                MAIN.post(() -> done.failed(x));
+            }
+        });
+        return job;
     }
 
     /** Throws unless the response carries the expected result (e.g. a newer daemon's new arm). */
@@ -101,6 +224,60 @@ final class Daemon {
 
     static boolean unsupported(Exception e) {
         return e instanceof DaemonClient.DaemonException && "UNSUPPORTED_OPERATION".equals(((DaemonClient.DaemonException) e).code);
+    }
+
+    static String code(Exception e) {
+        return e instanceof DaemonClient.DaemonException ? ((DaemonClient.DaemonException) e).code : "";
+    }
+
+    // ---- capability checks
+
+    /**
+     * The daemon did not grant a capability this action needs. Thrown before anything is sent,
+     * with the reason (from capabilities.describe when it is not detected) and the CLI command
+     * that does the same from a computer.
+     */
+    static final class NotGranted extends Exception {
+        private static final long serialVersionUID = 1L;
+        final String capability;
+        final String operation;
+        final boolean detected;
+        final String reason;
+        final String cli;
+
+        NotGranted(String capability, String operation, boolean detected, String reason, String cli) {
+            super(capability + " not granted for " + operation);
+            this.capability = capability;
+            this.operation = operation;
+            this.detected = detected;
+            this.reason = reason;
+            this.cli = cli;
+        }
+    }
+
+    /** Throws {@link NotGranted} unless this session holds {@code cap}. */
+    static void need(DaemonClient c, String cap, String op, String cli) throws Exception {
+        HelloResponse h = c.hello();
+        if (h.getGrantedCapabilitiesList().contains(cap)) return;
+        boolean detected = h.getCapabilitiesList().contains(cap);
+        String reason = "";
+        if (!detected) {
+            try {
+                CapabilityList l = describe(c);
+                if (l != null) {
+                    for (CapabilityInfo i : l.getCapabilitiesList()) {
+                        if (i.getName().equals(cap)) reason = i.getReason();
+                    }
+                }
+            } catch (DaemonClient.DaemonException ignored) {
+                // no reason available
+            }
+        }
+        throw new NotGranted(cap, op, detected, reason, cli);
+    }
+
+    static boolean dangerous(String cap) {
+        return Capabilities.isDangerous(cap) || cap.startsWith("mod.");
     }
 
     // ---- grants
@@ -135,6 +312,165 @@ final class Daemon {
         }
     }
 
+    // ---- apps (M2)
+
+    static AppList apps(DaemonClient c, boolean includeSystem) throws Exception {
+        need(c, "packages.read", "apps.list", "rhizome apps list" + (includeSystem ? " --system" : ""));
+        return expect(c.call("apps.list", Request.newBuilder().setAppsList(AppsListRequest.newBuilder().setIncludeSystem(includeSystem))),
+                Response.ResultCase.APP_LIST, "apps.list").getAppList();
+    }
+
+    static AppDetail appInfo(DaemonClient c, String pkg) throws Exception {
+        need(c, "packages.read", "apps.info", "rhizome apps info " + pkg);
+        return expect(c.call("apps.info", Request.newBuilder().setAppInfo(AppInfoRequest.newBuilder().setPackage(pkg))),
+                Response.ResultCase.APP_DETAIL, "apps.info").getAppDetail();
+    }
+
+    static AppStorage appStorage(DaemonClient c, String pkg) throws Exception {
+        return expect(c.call("apps.storage", Request.newBuilder().setAppStorage(AppStorageRequest.newBuilder().setPackage(pkg))),
+                Response.ResultCase.APP_STORAGE, "apps.storage").getAppStorage();
+    }
+
+    static AppOpResult appSetEnabled(DaemonClient c, String pkg, boolean enabled) throws Exception {
+        String op = enabled ? "apps.enable" : "apps.disable";
+        need(c, "packages.manage", op, "rhizome apps " + (enabled ? "enable " : "disable ") + pkg + " --confirm");
+        return expect(c.call(op, Request.newBuilder().setAppSetEnabled(AppSetEnabledRequest.newBuilder().setPackage(pkg).setEnabled(enabled))),
+                Response.ResultCase.APP_OP, op).getAppOp();
+    }
+
+    static AppOpResult appStop(DaemonClient c, String pkg) throws Exception {
+        need(c, "process.control", "apps.stop", "rhizome apps stop " + pkg + " --confirm");
+        return expect(c.call("apps.stop", Request.newBuilder().setAppStop(AppStopRequest.newBuilder().setPackage(pkg))),
+                Response.ResultCase.APP_OP, "apps.stop").getAppOp();
+    }
+
+    static AppOpResult appUninstall(DaemonClient c, String pkg, boolean keepData) throws Exception {
+        need(c, "packages.manage", "apps.uninstall", "rhizome apps uninstall " + pkg + (keepData ? " --keep-data" : "") + " --confirm");
+        return expect(c.call("apps.uninstall", Request.newBuilder().setAppUninstall(AppUninstallRequest.newBuilder().setPackage(pkg).setKeepData(keepData))),
+                Response.ResultCase.APP_OP, "apps.uninstall").getAppOp();
+    }
+
+    static AppOpResult appPermission(DaemonClient c, String pkg, String perm, boolean grant) throws Exception {
+        need(c, "packages.manage", "apps.permission", "rhizome apps " + (grant ? "perm-grant " : "perm-revoke ") + pkg + " " + perm + " --confirm");
+        AppPermissionSetRequest r = AppPermissionSetRequest.newBuilder().setPackage(pkg).setPermission(perm).setGrant(grant).build();
+        return expect(c.call("apps.permission", Request.newBuilder().setAppPermissionSet(r)), Response.ResultCase.APP_OP, "apps.permission").getAppOp();
+    }
+
+    /**
+     * Installs an APK from this phone: uploads it with fs.push to /data/local/tmp (like the CLI's
+     * adb push), then apps.install from that path with delete_after (the helper deletes it, also
+     * on failure). Needs files.write and packages.manage. {@code progress} gets bytes sent.
+     */
+    static AppOpResult installApk(DaemonClient c, InputStream apk, long size, boolean downgrade, Consumer<Long> progress) throws Exception {
+        need(c, "packages.manage", "apps.install", "rhizome apps install <file.apk> --confirm");
+        need(c, "files.write", "fs.push", "rhizome apps install <file.apk> --confirm");
+        String remote = "/data/local/tmp/rhizome-manager-" + Long.toHexString(System.nanoTime()) + ".apk";
+        FsPushRequest push = FsPushRequest.newBuilder().setPath(remote).setSize(size).setMode(0644).build();
+        fsPush(c, push, apk, progress);
+        try {
+            AppInstallRequest r = AppInstallRequest.newBuilder().setPath(remote).setAllowDowngrade(downgrade).setDeleteAfter(true).build();
+            return expect(c.call("apps.install", Request.newBuilder().setAppInstall(r)), Response.ResultCase.APP_OP, "apps.install").getAppOp();
+        } catch (DaemonClient.DaemonException e) {
+            // The helper deletes the upload itself; this covers a daemon that refused before that.
+            try {
+                fsRemove(c, remote, false);
+            } catch (Exception ignored) {
+                // already gone
+            }
+            throw e;
+        }
+    }
+
+    // ---- processes (M3)
+
+    static ProcessList processes(DaemonClient c) throws Exception {
+        return expect(c.call("process.list", Request.newBuilder().setProcessList(ProcessListRequest.getDefaultInstance())),
+                Response.ResultCase.PROCESS_LIST, "process.list").getProcessList();
+    }
+
+    static ProcessDetail processInfo(DaemonClient c, int pid) throws Exception {
+        return expect(c.call("process.info", Request.newBuilder().setProcessInfo(ProcessInfoRequest.newBuilder().setPid(pid))),
+                Response.ResultCase.PROCESS_DETAIL, "process.info").getProcessDetail();
+    }
+
+    static ProcessSignalResult processSignal(DaemonClient c, int pid, String signal) throws Exception {
+        need(c, "process.control", "process.signal", "rhizome process signal " + pid + " --signal " + signal + " --confirm");
+        return expect(c.call("process.signal", Request.newBuilder().setProcessSignal(ProcessSignalRequest.newBuilder().setPid(pid).setSignal(signal))),
+                Response.ResultCase.PROCESS_SIGNAL, "process.signal").getProcessSignal();
+    }
+
+    // ---- files (M4)
+
+    static FileList fsList(DaemonClient c, String path, boolean hidden) throws Exception {
+        need(c, "files.read", "fs.list", "rhizome fs ls " + path);
+        return expect(c.call("fs.list", Request.newBuilder().setFsList(FsListRequest.newBuilder().setPath(path).setIncludeHidden(hidden))),
+                Response.ResultCase.FILE_LIST, "fs.list").getFileList();
+    }
+
+    static FileStat fsStat(DaemonClient c, String path) throws Exception {
+        need(c, "files.read", "fs.stat", "rhizome fs stat " + path);
+        return expect(c.call("fs.stat", Request.newBuilder().setFsStat(FsStatRequest.newBuilder().setPath(path))),
+                Response.ResultCase.FILE_STAT, "fs.stat").getFileStat();
+    }
+
+    /** fs.pull into {@code out}; {@code progress} gets bytes received (and the total once known). */
+    static FilePullInfo fsPull(DaemonClient c, String path, boolean follow, OutputStream out, Consumer<Long> progress) throws Exception {
+        need(c, "files.read", "fs.pull", "rhizome fs pull " + path + (follow ? " -L" : ""));
+        long[] got = {0};
+        Response r = c.callDownload("fs.pull", Request.newBuilder().setFsPull(FsPullRequest.newBuilder().setPath(path).setFollowSymlinks(follow)), d -> {
+            out.write(d);
+            got[0] += d.length;
+            progress.accept(got[0]);
+        });
+        return expect(r, Response.ResultCase.FILE_PULL, "fs.pull").getFilePull();
+    }
+
+    static FsWriteResult fsPush(DaemonClient c, FsPushRequest req, InputStream data, Consumer<Long> progress) throws Exception {
+        need(c, "files.write", "fs.push", "rhizome fs push <file> " + req.getPath() + (req.getOverwrite() ? " --force" : ""));
+        InputStream counted = new java.io.FilterInputStream(data) {
+            long sent;
+
+            @Override
+            public int read(byte[] b, int off, int len) throws java.io.IOException {
+                int n = super.read(b, off, len);
+                if (n > 0) {
+                    sent += n;
+                    progress.accept(sent);
+                }
+                return n;
+            }
+        };
+        return expect(c.callUpload("fs.push", Request.newBuilder().setFsPush(req), counted), Response.ResultCase.FS_WRITE, "fs.push").getFsWrite();
+    }
+
+    static FsWriteResult fsMkdir(DaemonClient c, String path) throws Exception {
+        need(c, "files.write", "fs.mkdir", "rhizome fs mkdir " + path);
+        return expect(c.call("fs.mkdir", Request.newBuilder().setFsMkdir(FsMkdirRequest.newBuilder().setPath(path))),
+                Response.ResultCase.FS_WRITE, "fs.mkdir").getFsWrite();
+    }
+
+    static FsWriteResult fsRemove(DaemonClient c, String path, boolean recursive) throws Exception {
+        need(c, "files.write", "fs.remove", "rhizome fs rm " + path + (recursive ? " -r" : "") + " --confirm");
+        return expect(c.call("fs.remove", Request.newBuilder().setFsRemove(FsRemoveRequest.newBuilder().setPath(path).setRecursive(recursive))),
+                Response.ResultCase.FS_WRITE, "fs.remove").getFsWrite();
+    }
+
+    static FsWriteResult fsRename(DaemonClient c, String from, String to, boolean overwrite) throws Exception {
+        need(c, "files.write", "fs.rename", "rhizome fs mv " + from + " " + to + (overwrite ? " --force" : ""));
+        return expect(c.call("fs.rename", Request.newBuilder().setFsRename(FsRenameRequest.newBuilder().setFrom(from).setTo(to).setOverwrite(overwrite))),
+                Response.ResultCase.FS_WRITE, "fs.rename").getFsWrite();
+    }
+
+    static FsWriteResult fsChmod(DaemonClient c, String path, int mode) throws Exception {
+        need(c, "files.write", "fs.chmod", "rhizome fs chmod " + String.format("%04o", mode) + " " + path);
+        return expect(c.call("fs.chmod", Request.newBuilder().setFsChmod(FsChmodRequest.newBuilder().setPath(path).setMode(mode))),
+                Response.ResultCase.FS_WRITE, "fs.chmod").getFsWrite();
+    }
+
+    // CHOWN HOOK: `fs.chown` (FsChownRequest, capability files.write) is being added to the
+    // protocol on branch m8-gaps. When protocol.proto has it, add fsChown(c, path, uid, gid)
+    // here and an "Owner…" action in FilesTab.actions(); it is deliberately absent until then.
+
     // ---- modules
 
     static ModuleList modules(DaemonClient c) throws Exception {
@@ -149,11 +485,31 @@ final class Daemon {
         return expect(c.call(op, Request.newBuilder().setModuleSetEnabled(b)), Response.ResultCase.MODULE_LIST, op).getModuleList();
     }
 
-    // ---- processes
+    /** A root module operation {@code mod.<pkg>.<op>}; needs the capability {@code mod.<pkg>}. */
+    static byte[] moduleCall(DaemonClient c, String pkg, String op, byte[] payload) throws Exception {
+        String name = "mod." + pkg + "." + op;
+        String cli = "rhizome mod " + pkg + " " + op + (payload.length > 0 ? " --payload '…'" : "");
+        need(c, "mod." + pkg, name, cli);
+        Response r = c.call(name, Request.newBuilder().setModuleCall(ModuleCall.newBuilder().setPayload(ByteString.copyFrom(payload))));
+        return expect(r, Response.ResultCase.MODULE_RESULT, name).getModuleResult().getPayload().toByteArray();
+    }
 
-    static ProcessList processes(DaemonClient c) throws Exception {
-        return expect(c.call("process.list", Request.newBuilder().setProcessList(ProcessListRequest.getDefaultInstance())),
-                Response.ResultCase.PROCESS_LIST, "process.list").getProcessList();
+    /** UTF-8 text when the bytes are valid UTF-8, else null. */
+    static String utf8(byte[] b) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(b)).toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
+    static String hex(byte[] b) {
+        StringBuilder sb = new StringBuilder(b.length * 2);
+        for (byte x : b) sb.append(Character.forDigit((x >> 4) & 0xf, 16)).append(Character.forDigit(x & 0xf, 16));
+        return sb.toString();
     }
 
     // ---- performance (M6)
@@ -164,10 +520,48 @@ final class Daemon {
         return expect(c.call("perf.snapshot", Request.newBuilder().setPerfSnapshot(r)), Response.ResultCase.PERF_SNAPSHOT, "perf.snapshot").getPerfSnapshot();
     }
 
+    /**
+     * {@code perf.stream}: {@code count} samples every {@code intervalMs}; each one is posted to
+     * {@code sample} on the main thread as it arrives. Ends after count samples, or when the job
+     * is cancelled (closing the connection stops the daemon's stream).
+     */
+    static Void perfStream(DaemonClient c, int intervalMs, int count, int top, Consumer<PerfSnapshot> sample) throws Exception {
+        c.setReadTimeout(intervalMs + 30_000);
+        DelimitedReader reader = new DelimitedReader();
+        PerfStreamRequest r = PerfStreamRequest.newBuilder().setIntervalMs(intervalMs).setCount(count).setTopProcesses(top).build();
+        Response meta = c.callDownload("perf.stream", Request.newBuilder().setPerfStream(r), d -> {
+            for (byte[] m : reader.feed(d)) {
+                PerfSnapshot s = PerfSnapshot.parseFrom(m);
+                MAIN.post(() -> sample.accept(s));
+            }
+        });
+        expect(meta, Response.ResultCase.PERF_STREAM, "perf.stream");
+        return null;
+    }
+
+    /**
+     * {@code perf.trace}: records on the device (the first answer comes when perfetto is done),
+     * then streams the trace file into {@code out}. The read timeout covers the recording, the
+     * daemon's stop grace (15 s) and a margin, like the CLI.
+     */
+    static PerfTraceInfo perfTrace(DaemonClient c, int durationMs, String preset, OutputStream out, Consumer<Long> progress) throws Exception {
+        c.setReadTimeout(durationMs + 15_000 + 60_000);
+        PerfTraceRequest r = PerfTraceRequest.newBuilder().setDurationMs(durationMs).setPreset(preset).build();
+        long[] got = {0};
+        Response meta = c.callDownload("perf.trace", Request.newBuilder().setPerfTrace(r), d -> {
+            out.write(d);
+            got[0] += d.length;
+            progress.accept(got[0]);
+        });
+        return expect(meta, Response.ResultCase.PERF_TRACE, "perf.trace").getPerfTrace();
+    }
+
     // ---- diagnostics (M5): answered by the daemon's source layer, never by the helper directly
 
-    /** Topics shown by the Device tab, in order, with the result each must carry. */
-    static final String[] DIAG_TOPICS = {"security", "battery", "thermal", "display", "storage", "network", "sources"};
+    /** Topics shown on the Device overview, in order. */
+    static final String[] DIAG_TOPICS = {"security", "battery", "thermal", "display", "storage", "network"};
+    /** Every topic (`rhizome device <topic>`), for source management. */
+    static final String[] ALL_TOPICS = {"security", "properties", "mounts", "services", "battery", "thermal", "display", "storage", "network"};
 
     private static Response.ResultCase diagResult(String topic) {
         switch (topic) {
@@ -187,11 +581,24 @@ final class Daemon {
 
     /** {@code diag.<topic>} through the daemon's default source chain. */
     static Response diag(DaemonClient c, String topic) throws Exception {
-        String op = "diag." + topic;
-        return expect(c.call(op, Request.newBuilder().setDiag(DiagRequest.getDefaultInstance())), diagResult(topic), op);
+        return diag(c, topic, "", "");
     }
 
-    /** Every Device-tab topic in one session; each topic's failure is kept on its own. */
+    /** {@code diag.<topic>} from one {@code source} (empty = the chain) with a topic filter. */
+    static Response diag(DaemonClient c, String topic, String source, String filter) throws Exception {
+        String op = "diag." + topic;
+        DiagRequest d = DiagRequest.newBuilder().setSource(source).setFilter(filter).build();
+        return expect(c.call(op, Request.newBuilder().setDiag(d)), diagResult(topic), op);
+    }
+
+    /** {@code diag.sources.set}: a new chain for {@code topic}; empty = back to config/default. */
+    static SourceList setSources(DaemonClient c, String topic, List<String> chain) throws Exception {
+        DiagSourcesSetRequest r = DiagSourcesSetRequest.newBuilder().setTopic(topic).addAllChain(chain).build();
+        return expect(c.call("diag.sources.set", Request.newBuilder().setDiagSourcesSet(r)),
+                Response.ResultCase.DIAG_SOURCES, "diag.sources.set").getDiagSources();
+    }
+
+    /** Every overview topic in one session; each topic's failure is kept on its own. */
     static final class Diagnostics {
         final Map<String, Response> results = new LinkedHashMap<>();
         final Map<String, Exception> errors = new LinkedHashMap<>();
@@ -261,7 +668,7 @@ final class Daemon {
 
     /** Streams {@code log} (with its rotated copy first) with logs.read and keeps the last lines. */
     static LogTail readLog(DaemonClient c, String log, int maxLines) throws Exception {
-        TailBuffer buf = new TailBuffer(256 * 1024);
+        TailBuffer buf = new TailBuffer(Math.max(256 * 1024, Math.min(4 * 1024 * 1024, maxLines * 300)));
         Response r = c.callDownload("logs.read",
                 Request.newBuilder().setLogsRead(LogsReadRequest.newBuilder().setLog(log).setIncludeBackup(true)), buf);
         LogsReadInfo info = expect(r, Response.ResultCase.LOGS_READ, "logs.read").getLogsRead();
@@ -294,8 +701,38 @@ final class Daemon {
         return t;
     }
 
-    /** Explains a failure in one line for the UI. */
+    /** Streams the whole log (rotated copy first) into {@code out}; returns the bytes written. */
+    static Long exportLog(DaemonClient c, String log, OutputStream out) throws Exception {
+        long[] n = {0};
+        Response r = c.callDownload("logs.read",
+                Request.newBuilder().setLogsRead(LogsReadRequest.newBuilder().setLog(log).setIncludeBackup(true)), d -> {
+                    out.write(d);
+                    n[0] += d.length;
+                });
+        expect(r, Response.ResultCase.LOGS_READ, "logs.read");
+        return n[0];
+    }
+
+    /** Explains a failure in one line (or a short paragraph) for the UI. */
     static String explain(Exception e) {
+        if (e instanceof Cancelled) return "Cancelled.";
+        if (e instanceof NotGranted) {
+            NotGranted n = (NotGranted) e;
+            String desc = Capabilities.describe(n.capability);
+            String what = "“" + n.capability + "”" + (desc.equals(n.capability) ? "" : " (" + desc + ")");
+            if (!n.detected) {
+                return what + " is not available on this device"
+                        + (n.reason.isEmpty() ? " (or the installed Rhizome module does not know it yet: update the module)." : ": " + n.reason);
+            }
+            if (dangerous(n.capability)) {
+                return "The daemon does not give the manager app the dangerous capability " + what + ".\n\n"
+                        + "By design (docs/SECURITY.md) the manager holds Rhizome's non-dangerous capabilities plus "
+                        + "grants.manage. Dangerous capabilities are reserved for the host CLI over adb, root, and apps "
+                        + "you granted them to; the installed module has no switch that gives them to the manager."
+                        + (n.cli.isEmpty() ? "" : "\n\nDo this from a computer with:\n" + n.cli);
+            }
+            return "The daemon did not grant " + what + " to the manager.";
+        }
         if (e instanceof DaemonClient.DaemonException) {
             DaemonClient.DaemonException d = (DaemonClient.DaemonException) e;
             if ("PERMISSION_DENIED".equals(d.code) && ("handshake".equals(d.operation) || d.operation.isEmpty())) {
@@ -308,7 +745,8 @@ final class Daemon {
             if ("CAPABILITY_UNAVAILABLE".equals(d.code)) {
                 return "Not available on this device: " + d.reason;
             }
-            return d.code + ": " + d.reason;
+            // Refusals verbatim (protected paths, critical packages, ...).
+            return d.code + ": " + d.reason + (d.target.isEmpty() ? "" : "\n" + d.target);
         }
         if (e instanceof java.io.IOException) {
             return "Cannot reach the daemon (" + e.getMessage() + ").\nIs the Rhizome module installed and running?";

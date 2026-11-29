@@ -13,7 +13,10 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true">
+            <!-- configChanges: rotating keeps uploads, downloads, traces and live views running
+                 (the UI is built in code and lays itself out again). -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
