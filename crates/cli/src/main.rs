@@ -7,6 +7,7 @@ mod caps;
 mod device;
 mod files;
 mod logs;
+mod manager;
 mod modules;
 mod perf;
 mod process;
@@ -102,6 +103,11 @@ enum Cmd {
     /// Performance: one snapshot (CPU, memory, GPU, disks, network, power, thermal, top
     /// processes), `watch` (live) or `trace` (Perfetto). Needs the performance capability.
     Perf(perf::PerfArgs),
+    /// The manager app: `manager advanced [status|on|off] [--caps ...]` (manager advanced mode).
+    Manager {
+        #[command(subcommand)]
+        cmd: ManagerCmd,
+    },
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -111,6 +117,21 @@ enum Cmd {
         /// Payload sent to the module, as a UTF-8 string.
         #[arg(long)]
         payload: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ManagerCmd {
+    /// Manager advanced mode (off by default): while on, the manager app may be granted the
+    /// listed dangerous capabilities per action, so it can do what this CLI does.
+    Advanced {
+        #[arg(value_enum, default_value_t = manager::AdvancedAction::Status)]
+        action: manager::AdvancedAction,
+        /// With `on`: comma-separated dangerous capabilities (packages.manage, files.write,
+        /// process.control, system.control, kernel.interface, mod.* or mod.<package>), or `all`
+        /// (the default).
+        #[arg(long, value_delimiter = ',')]
+        caps: Vec<String>,
     },
 }
 
@@ -524,6 +545,12 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Modules { cmd } => modules::run(cli, &adb, cmd.as_ref(), timeout, log.as_ref()),
         Cmd::Perf(a) => perf::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Manager { cmd: ManagerCmd::Advanced { action, caps } } => {
+            if !caps.is_empty() && *action != manager::AdvancedAction::On {
+                return Err(ApiError::new(rhizome_core::ErrorCode::InvalidRequest, "manager.advanced.set", "--caps goes with `on`").backend("host"));
+            }
+            manager::advanced(cli, &adb, *action, caps, timeout, log.as_ref())
+        }
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
@@ -617,6 +644,19 @@ mod tests {
         assert!(matches!(&c.cmd, Cmd::Perf(a) if matches!(&a.cmd, Some(PerfCmd::Trace { duration, force: true, output: Some(_), .. }) if *duration == Duration::from_secs(30))));
         assert!(Cli::try_parse_from(["rhizome", "perf", "trace", "--preset", "everything"]).is_err());
         assert!(Cli::try_parse_from(["rhizome", "perf", "watch", "--interval", "soon"]).is_err());
+    }
+
+    #[test]
+    fn manager_commands_parse() {
+        use super::manager::AdvancedAction;
+        use super::{Cli, Cmd, ManagerCmd};
+        use clap::Parser;
+        let c = Cli::try_parse_from(["rhizome", "manager", "advanced"]).unwrap();
+        assert!(matches!(&c.cmd, Cmd::Manager { cmd: ManagerCmd::Advanced { action: AdvancedAction::Status, caps } } if caps.is_empty()));
+        let c = Cli::try_parse_from(["rhizome", "manager", "advanced", "on", "--caps", "packages.manage,files.write", "--json"]).unwrap();
+        assert!(c.json && matches!(&c.cmd, Cmd::Manager { cmd: ManagerCmd::Advanced { action: AdvancedAction::On, caps } } if caps.len() == 2));
+        assert!(matches!(Cli::try_parse_from(["rhizome", "manager", "advanced", "off"]).unwrap().cmd, Cmd::Manager { cmd: ManagerCmd::Advanced { action: AdvancedAction::Off, .. } }));
+        assert!(Cli::try_parse_from(["rhizome", "manager", "advanced", "maybe"]).is_err());
     }
 
     #[test]
