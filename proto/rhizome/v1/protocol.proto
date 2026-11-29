@@ -133,7 +133,8 @@ message Request {
     FsRemoveRequest fs_remove = 75;          // op "fs.remove"      (files.write)
     FsRenameRequest fs_rename = 76;          // op "fs.rename"      (files.write)
     FsChmodRequest fs_chmod = 77;            // op "fs.chmod"       (files.write)
-    // 78-79 reserved for files (M4)
+    FsChownRequest fs_chown = 78;            // op "fs.chown"       (files.write)
+    // 79 reserved for files (M4)
     DiagRequest diag = 80;                   // ops "diag.<topic>" (see Diagnostics below)
     DiagSourcesSetRequest diag_sources_set = 81; // op "diag.sources.set" (grants.manage)
     // 82-89 reserved for diagnostics (M5)
@@ -166,7 +167,7 @@ message Response {
     FileStat file_stat = 70;      // answer to fs.stat
     FileList file_list = 71;      // answer to fs.list
     FilePullInfo file_pull = 72;  // metadata sent before the file's StreamChunks
-    FsWriteResult fs_write = 73;  // answer to fs.push / fs.mkdir / fs.remove / fs.rename / fs.chmod
+    FsWriteResult fs_write = 73;  // answer to fs.push / fs.mkdir / fs.remove / fs.rename / fs.chmod / fs.chown
     SecurityInfo diag_security = 80;
     PropertyList diag_properties = 81;
     MountList diag_mounts = 82;
@@ -611,6 +612,26 @@ message FsChmodRequest {
   uint32 mode = 2;              // permission bits (mask 07777); setuid/setgid (06000) are refused
 }
 
+// Owner and/or group of one regular file or directory (not recursive). The set_* flags say
+// which id to change (uid_t -1 "leave unchanged" is not expressible in uint32); 4294967295 is
+// refused as an id. Instead of a numeric id, `user` / `group` may name it; the daemon resolves
+// the name on the device: Android's fixed AIDs (root, system, shell, media_rw, sdcard_rw, ...),
+// then bionic getpwnam/getgrnam (u0_a123, vendor AIDs), then an installed package name (its app
+// uid from packages.list, user 0; as a group, the same id). A non-empty name sets that id and
+// wins over the numeric field. At least one of uid/gid must be changed. Same rules as fs.chmod: the
+// final component is never followed, protected paths / mount points / special files refused;
+// also refused on filesystems without Unix owners (FUSE /sdcard, vfat, exfat, ...) and for a
+// regular file carrying setuid/setgid bits (the kernel would clear them silently).
+message FsChownRequest {
+  string path = 1;              // regular file or directory
+  uint32 uid = 2;               // new owner, used when set_uid
+  uint32 gid = 3;               // new group, used when set_gid
+  bool set_uid = 4;
+  bool set_gid = 5;
+  string user = 6;              // name to resolve on the device instead of uid (see above)
+  string group = 7;             // name to resolve on the device instead of gid
+}
+
 message FsWriteResult {
   FileStat stat = 1;            // the resulting path (fs.rename: `to`); unset for fs.remove
   uint64 removed = 2;           // fs.remove: entries removed (the path itself included)
@@ -780,6 +801,11 @@ message DisplayInfo {
   DiagMeta meta = 1;
   repeated Display displays = 2;
   uint32 brightness = 3;             // 0..255 as Android reports it; 0 = unknown
+  string brightness_source = 4;      // what gave `brightness`: "settings" (Settings.System.SCREEN_BRIGHTNESS) | "displaymanager" (from the float) | "" = unknown
+  float brightness_float = 5;        // DisplayManager.getBrightness(default display), 0..1; < 0 = unknown (older helpers leave 0)
+  uint32 backlight_level = 6;        // raw panel level from /sys/class/backlight/<device>/brightness (not linear to `brightness`)
+  uint32 backlight_max = 7;          // max_brightness of that device; 0 = no backlight reading
+  string backlight_device = 8;       // e.g. "panel0-backlight"
 }
 
 message Volume {

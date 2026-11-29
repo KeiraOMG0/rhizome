@@ -78,7 +78,7 @@ final class Hidden {
         boolean pkgSet = false;
         for (int i = 0; i < types.length; i++) {
             if (types[i] == IntentFilter.class) args[i] = filter;
-            else if (types[i] == String.class && !pkgSet) { args[i] = "android"; pkgSet = true; } // callerPackage
+            else if (types[i] == String.class && !pkgSet) { args[i] = callingPackage(); pkgSet = true; } // callerPackage: matches this uid
             else if (types[i] == int.class) args[i] = 0;
             else if (types[i] == boolean.class) args[i] = false;
             else if (types[i] == long.class) args[i] = 0L;
@@ -144,7 +144,7 @@ final class Hidden {
      * 31+: (AttributionSource source, String authority, String method, String arg, Bundle extras).
      */
     private static Bundle callProvider(Object provider, String method, String arg) throws Exception {
-        final String pkg = "com.android.shell";
+        final String pkg = callingPackage();
         for (Method m : provider.getClass().getMethods()) {
             if (!m.getName().equals("call") || m.getReturnType() != Bundle.class) continue;
             Class<?>[] t = m.getParameterTypes();
@@ -164,6 +164,46 @@ final class Hidden {
             }
         }
         throw new NoSuchMethodException("IContentProvider.call");
+    }
+
+    /**
+     * The package name to attribute binder calls to, matching the calling uid the way the
+     * platform's own command-line tools do (frameworks/base cmds/content Content.java and
+     * SettingsService resolveCallingPackage(): ROOT_UID -> "root", SHELL_UID ->
+     * "com.android.shell"). AppOpsManager.checkPackage(uid, pkg), which the settings provider and
+     * WifiServiceImpl run on the given package, accepts "root" only for uid 0 and
+     * "com.android.shell" only for uid 2000; any other pairing throws SecurityException ("Specified
+     * package ... under uid 0 but it is not"), which is why a hard-coded "com.android.shell" failed
+     * when the helper runs as root.
+     */
+    static String callingPackage() {
+        return DiagMap.callingPackage(Process.myUid());
+    }
+
+    /**
+     * IWifiManager.getConnectionInfo(callingPackage[, callingFeatureId]) called directly with the
+     * package that matches this uid. WifiServiceImpl un-redacts SSID/BSSID only when
+     * enforceCanAccessScanResults passes: checkPackage(uid, pkg), then a bypass for callers with
+     * NETWORK_SETTINGS (granted to uid 0). WifiManager from the system context sends "android",
+     * which fails checkPackage for uid 0, so the answer came back as "<unknown ssid>".
+     */
+    static Object wifiConnectionInfo() throws Exception {
+        Object wifi = service("wifi", "android.net.wifi.IWifiManager");
+        if (wifi == null) return null;
+        for (Method m : wifi.getClass().getMethods()) {
+            if (!m.getName().equals("getConnectionInfo")) continue;
+            Class<?>[] t = m.getParameterTypes();
+            Object[] args = new Object[t.length];
+            boolean ok = true;
+            for (int i = 0; i < t.length; i++) {
+                if (t[i] == String.class) args[i] = i == 0 ? callingPackage() : null;
+                else ok = false;
+            }
+            if (!ok) continue;
+            m.setAccessible(true);
+            return m.invoke(wifi, args);
+        }
+        throw new NoSuchMethodException("IWifiManager.getConnectionInfo");
     }
 
     // ---- small reflection helpers

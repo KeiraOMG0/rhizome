@@ -51,6 +51,28 @@ kernel ABI says so, but many drivers report the opposite, so the `sysfs` and `du
 flip the sign whenever it contradicts the reported status (charging with a negative value, or
 discharging with a positive one). With any other status the value is kept as reported.
 
+**Calling package of the `android` source.** The helper runs as uid 0 under app_process. Binder
+calls that take a calling package are attributed to the package that matches the uid, as the
+platform's `content`/`settings` commands do (`resolveCallingPackage()`: uid 0 → `root`, uid 2000
+→ `com.android.shell`): AppOpsManager.checkPackage(uid, pkg) rejects any other pairing with
+SecurityException. This is what makes the brightness setting and the Wi-Fi SSID readable:
+
+- **Brightness** (`DisplayInfo`): `brightness` = Settings.System `screen_brightness` (0..255, via
+  `IContentProvider.call("GET_system")` attributed to `root`), `brightness_source = settings`;
+  `brightness_float` = DisplayManager.getBrightness(default display) (hidden, API 31+, 0..1,
+  needs CONTROL_DISPLAY_BRIGHTNESS which uid 0 holds; -1 = unknown). When the setting is
+  unreadable, `brightness` is derived from the float with BrightnessSynchronizer's mapping
+  (1 + f × 254) and `brightness_source = displaymanager`. `backlight_level` / `backlight_max` /
+  `backlight_device` are the raw panel values from `/sys/class/backlight/<device>`
+  (`panel0-backlight` preferred), reported as is: the framework's mapping to the panel is not
+  linear, so they are not converted.
+- **Wi-Fi SSID** (`NetworkInfo`): `IWifiManager.getConnectionInfo("root", null)` directly.
+  WifiServiceImpl un-redacts SSID/BSSID when `enforceCanAccessScanResults` passes (checkPackage,
+  then the NETWORK_SETTINGS bypass, which uid 0 holds). `WifiManager` from the system context
+  sends `android`, fails checkPackage for uid 0 and got `<unknown ssid>` (shown as `-`). Falls
+  back to WifiManager and then the active network's TransportInfo. The SSID is still withheld
+  from app peers by the daemon (see Redaction).
+
 **What sysfs cannot know.** Transport, validation, metering, Wi-Fi details and DNS servers are
 ConnectivityManager concepts. The `sysfs` network answer leaves them empty (DNS is empty on
 purpose: there is no reliable kernel source for it). Thermal status and headroom are PowerManager

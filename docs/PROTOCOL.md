@@ -67,6 +67,7 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `fs.remove` | `files.write` | `FsRemoveRequest{path, recursive}` → `FsWriteResult{removed}` |
 | `fs.rename` | `files.write` | `FsRenameRequest{from, to, overwrite}` → `FsWriteResult` |
 | `fs.chmod` | `files.write` | `FsChmodRequest{path, mode}` → `FsWriteResult` |
+| `fs.chown` | `files.write` | `FsChownRequest{path, uid, gid, set_uid, set_gid, user, group}` → `FsWriteResult` |
 | `modules.list` | `grants.manage` | `ModulesListRequest` (or no body) → `ModuleList` |
 | `modules.enable` / `modules.disable` | `grants.manage` | `ModuleSetEnabledRequest{package, capabilities, allow_root}` → `ModuleList` |
 | `mod.<package>.<op>` | `mod.<package>` | `ModuleCall{payload}` (or no body) → `ModuleResult{payload}` |
@@ -271,7 +272,7 @@ separate (next section, capability `files.write`).
   CLI: `rhizome fs ls <path> [-a]`, `rhizome fs stat <path>`, `rhizome fs pull <device-path>
   [<local>] [--force] [-L]` (all with `--json`).
 
-### `fs.push` / `fs.mkdir` / `fs.remove` / `fs.rename` / `fs.chmod` (M4 writes)
+### `fs.push` / `fs.mkdir` / `fs.remove` / `fs.rename` / `fs.chmod` / `fs.chown` (M4 writes)
 Capability **`files.write`** (dangerous): detected when the daemon runs as root, never part of
 an empty request (the host/root client must name it; an app gets it only by an explicit user
 grant). Everything is done with syscalls by the daemon (`openat`, `mkdirat`, `unlinkat`,
@@ -339,6 +340,22 @@ and says so in `detail`. `stat` describes `to`.
 **`fs.chmod`**: regular files and directories only; the object is pinned with
 `O_PATH|O_NOFOLLOW`, re-checked (device + inode) and changed through `/proc/self/fd/N`.
 
+**`fs.chown`**: owner and/or group of one regular file or directory (not recursive). Same path
+rules as `fs.chmod` (protected paths, mount points, pseudo filesystems, final symlink never
+followed, no special files); the object is pinned with `O_PATH|O_NOFOLLOW`, re-checked (device,
+inode, type, setuid/setgid bits) and changed with `fchownat(fd, "", uid, gid, AT_EMPTY_PATH)`.
+`set_uid` / `set_gid` say which id changes (uid_t `-1` does not fit a `uint32`; `4294967295` is
+refused as an id; at least one must change). `user` / `group` name the id instead and win over
+the numbers; the daemon resolves them on the device, in order: all digits = the id; Android's
+fixed AIDs (`root` 0, `system` 1000, `media_rw` 1023, `sdcard_rw` 1015, `shell` 2000,
+`everybody` 9997, ... table in `fswrite.rs`) and `u<user>_a<n>` app names; bionic
+`getpwnam_r`/`getgrnam_r` (vendor/OEM AIDs); an installed package name (its app uid from
+packages.list, user 0; as a group the same id). Unknown names are `INVALID_REQUEST`. Also
+refused (`INVALID_REQUEST`): a filesystem without Unix owners (FUSE `/sdcard`, sdcardfs, vfat,
+exfat: ownership is emulated there) and a regular file carrying setuid/setgid bits (the kernel
+clears them on chown; clear them with `fs.chmod` first). `detail` = `owner <old> -> <new>` plus
+how each name was resolved; `stat` describes the path.
+
 **Audit**: every request for a write operation (served, refused or failed) is logged by the
 daemon at info level in `daemon.log`: `audit <op> path=... size=... mode=... peer=<class>
 [uid=N] result=<ok|CODE>`. The operation log (`operations.jsonl`) records it too, with the path
@@ -348,8 +365,10 @@ CLI (all with `--json`; request `files.write` explicitly): `rhizome fs push <loc
 <device-path> [--force] [--mode 0644] [-p]` (a device path ending in `/` keeps the local file
 name; progress on a TTY), `rhizome fs mkdir <path> [-p] [--mode 0755]`, `rhizome fs rm <path>
 [-r] --confirm` (refused without `--confirm`; prints the removed count), `rhizome fs mv <from>
-<to> [--force]`, `rhizome fs chmod <mode> <path>`. The CLI also refuses setuid/setgid modes
-locally.
+<to> [--force]`, `rhizome fs chmod <mode> <path>`, `rhizome fs chown <path> <owner>` (OWNER =
+`user`, `user:group`, `:group` or `user:` = group same as user; numbers or names as above;
+`<owner> <path>` in chown(1) order is accepted too: the argument starting with `/` is the path).
+The CLI also refuses setuid/setgid modes locally.
 
 ### `perf.snapshot` / `perf.stream` / `perf.trace` (M6)
 System-wide CPU (total and per core, frequencies, clusters, load), memory (meminfo, zram, PSI),

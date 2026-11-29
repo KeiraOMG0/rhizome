@@ -39,7 +39,7 @@ either way; the daemon's peer classes are.
   stay off. No secrets in config.
 
 ## Filesystem writes (M4)
-`fs.push`, `fs.mkdir`, `fs.remove`, `fs.rename` and `fs.chmod` run as root on the owner's real
+`fs.push`, `fs.mkdir`, `fs.remove`, `fs.rename`, `fs.chmod` and `fs.chown` run as root on the owner's real
 phone, so the rules refuse when in doubt (code: `android/daemon/src/fswrite.rs`).
 
 1. **Capability `files.write`** (dangerous). Detected when the daemon runs as root. Never given
@@ -77,6 +77,12 @@ phone, so the rules refuse when in doubt (code: `android/daemon/src/fswrite.rs`)
    chmod'ed, renamed or removed (a recursive remove that meets one is refused up front).
 5. **Modes**: permission bits only (`07777`); setuid/setgid bits are refused in every request,
    and a replaced file's setuid/setgid bits are not carried over to the new file.
+   **chown** (`fs.chown`): one object, never recursive, final symlink never followed (the
+   object is pinned with `O_PATH|O_NOFOLLOW` and changed with `fchownat(AT_EMPTY_PATH)`), same
+   protected-path / mount-point / special-file rules; refused on filesystems without Unix
+   owners (FUSE `/sdcard`, vfat, exfat) and for a regular file with setuid/setgid bits (the
+   kernel would clear them silently). Names (AIDs, `u0_a123`, package names) are resolved by
+   the daemon on the device, never by a shell.
 6. **Atomic push**: temporary file in the destination directory, exact byte count, `fsync`,
    then `rename` over the target; on any failure or disconnect the temporary file is deleted.
    Free space is checked first (size + 1 MiB).
@@ -94,7 +100,7 @@ phone, so the rules refuse when in doubt (code: `android/daemon/src/fswrite.rs`)
     `operations.jsonl` with the path(s) as `target`.
 
 CLI: `rhizome fs rm` needs `--confirm`; replacing an existing file (`push`) or destination
-(`mv`) needs `--force`. `mkdir`, `chmod` and pushing a new file need no extra flag beyond the
+(`mv`) needs `--force`. `mkdir`, `chmod`, `chown` and pushing a new file need no extra flag beyond the
 explicit `files.write` request.
 
 ## Performance (M6)

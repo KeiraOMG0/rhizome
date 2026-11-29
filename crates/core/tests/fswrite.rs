@@ -47,6 +47,8 @@ fn write_capability_must_be_detected_and_shell_never_gets_it() {
     let mut c = Client::handshake(s, "SER", &["files.read", "files.write"]).unwrap();
     let e = c.fs_chmod(v1::FsChmodRequest { path: "/f".into(), mode: 0o600 }, &NullLog).unwrap_err();
     assert_eq!(e.code, ErrorCode::CapabilityUnavailable);
+    let e = c.fs_chown(v1::FsChownRequest { path: "/f".into(), uid: 0, set_uid: true, ..Default::default() }, &NullLog).unwrap_err();
+    assert_eq!(e.code, ErrorCode::CapabilityUnavailable);
 
     let (s, _h) = spawn_server(fake(), PeerClass::Shell);
     let mut c = Client::handshake(s, "SER", &["files.write"]).unwrap_or_else(|e| panic!("{e:?}"));
@@ -161,6 +163,14 @@ fn mkdir_remove_rename_chmod_route_and_report_errors() {
     assert!(c.fs_chmod(v1::FsChmodRequest { path: "/f".into(), mode: 0o4755 }, &NullLog).unwrap_err().reason.contains("setuid"));
     assert!(c.fs_chmod(v1::FsChmodRequest { path: "/link".into(), mode: 0o600 }, &NullLog).unwrap_err().reason.contains("symbolic link"));
 
+    let st = c.fs_chown(v1::FsChownRequest { path: "/f".into(), uid: 1000, set_uid: true, group: "shell".into(), ..Default::default() }, &NullLog).unwrap().stat.unwrap();
+    assert_eq!((st.uid, st.gid), (1000, 2000));
+    assert!(c.fs_chown(v1::FsChownRequest { path: "/link".into(), uid: 0, set_uid: true, ..Default::default() }, &NullLog).unwrap_err().reason.contains("symbolic link"));
+    assert!(c.fs_chown(v1::FsChownRequest { path: "/f".into(), ..Default::default() }, &NullLog).unwrap_err().reason.contains("nothing to change"));
+    assert_eq!(c.fs_chown(v1::FsChownRequest { path: "/data/adb/x".into(), uid: 0, set_uid: true, ..Default::default() }, &NullLog).unwrap_err().code, ErrorCode::PermissionDenied);
+    let e = c.call("fs.chown", Some(v1::request::Body::FsChmod(Default::default())), &NullLog).unwrap_err();
+    assert_eq!(e.reason, "request body does not match the operation");
+
     // Wrong body for a write operation.
     let e = c.call("fs.chmod", Some(v1::request::Body::FsMkdir(Default::default())), &NullLog).unwrap_err();
     assert_eq!(e.reason, "request body does not match the operation");
@@ -176,5 +186,7 @@ fn mkdir_remove_rename_chmod_route_and_report_errors() {
     assert!(a.contains(&"fs.mkdir root ok".to_string()));
     assert!(a.contains(&"fs.mkdir root PERMISSION_DENIED".to_string()), "refusals are audited too: {a:?}");
     assert!(a.contains(&"fs.chmod root INVALID_REQUEST".to_string()), "{a:?}");
+    assert!(a.contains(&"fs.chown root ok".to_string()), "{a:?}");
+    assert!(a.contains(&"fs.chown root PERMISSION_DENIED".to_string()), "{a:?}");
     assert!(a.iter().all(|l| l.starts_with("fs.")), "{a:?}");
 }
