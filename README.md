@@ -54,22 +54,34 @@ Commands:
   [--duration 10s] [--preset default|cpu|memory|power] [--config file.pbtxt] [-o out.perfetto-trace]
   [--force]`: records a system trace with the device's Perfetto, to open at
   https://ui.perfetto.dev ([PERFORMANCE](docs/PERFORMANCE.md)).
+- `backup <pkg...> [-o dir] [--external] [--obb] [--include-cache] [--no-stop]`, `backup --all-user`,
+  `backup inspect <file>` (offline), `restore <file...> [--reinstall] [--force]
+  [--data-only|--apk-only] --confirm`: app backup & restore as `.rzb` archives ([BACKUP](docs/BACKUP.md)).
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
+- `manager advanced [status|on|off] [--caps packages.manage,files.write,...|all]`: manager
+  advanced mode (off by default): lets the manager app do the dangerous actions too
+  ([SECURITY](docs/SECURITY.md#manager-advanced-mode)).
 - `modules`, `modules enable <pkg> [--caps ...] [--allow-root] --confirm`, `modules disable <pkg>
   --confirm`, `mod <pkg> <op> [--payload TEXT]`: LSPosed-style modules ([MODULES](docs/MODULES.md)).
 - `shell [--root] [-c COMMAND]`: a shell on the device (advanced tier, off unless the daemon
   config enables it; [TERMINAL](docs/TERMINAL.md)). `~.` disconnects; `-c` returns the exit code.
+- `store repos|add|remove|search|info|install|updates|update`, `store repo keygen|build`: install and
+  update modules from signed repositories, and publish one ([STORE](docs/STORE.md)).
 - `logs {operations|host|daemon|crash|supervisor|device-operations|helper}`. Device logs come
   through the daemon (`logs.read`), or over adb when the daemon is down or too old.
+- `boot [--previous N] [--kmsg]`, `rescue status|disable-modules [--provider]|restore|killswitch
+  on|off --confirm`: boot timeline and reasons, earlier boots' logs, recovering from bad modules,
+  also without the daemon ([RESCUE](docs/RESCUE.md)).
 
 On the phone: the **Rhizome** manager app shows a prompt when an app asks for access, and
 mirrors the CLI: apps, files, processes, diagnostics and sources, live performance and Perfetto
-traces, modules, logs and capabilities ([MANAGER](docs/MANAGER.md)). The
+traces, modules, logs and capabilities ([MANAGER](docs/MANAGER.md)); changing actions need
+advanced mode (More › Advanced mode, off by default). The
 **Rhizome Demo** app is an example client.
 
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [TERMINAL](docs/TERMINAL.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [TERMINAL](docs/TERMINAL.md)

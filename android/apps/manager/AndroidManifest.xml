@@ -4,6 +4,9 @@
 
     <!-- To show the names and icons of apps that ask for access. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Module store (docs/STORE.md): the manager fetches signed repository indexes and APKs
+         over HTTPS. Only the manager uses the network; the daemon stays offline. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:label="Rhizome"

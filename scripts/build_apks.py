@@ -157,6 +157,8 @@ def host_tests(proto_jar, gen):
     sources = [str(p) for p in gen.rglob("*.java")]
     sources += [str(client / "FrameChannel.java"), str(client / "DelimitedReader.java"), str(client / "TerminalStream.java")]
     sources += [str(p) for p in (APPS / "common" / "test").rglob("*.java")]
+    # module store rules (pure Java, docs/STORE.md): Ed25519, index, URLs, updates, APK cert
+    sources += [str(p) for p in (APPS / "manager" / "src" / "dev" / "rhizome" / "manager" / "store").glob("*.java")]
     # The manager's terminal emulator (pure Java) and its tests.
     term = APPS / "manager" / "src" / "dev" / "rhizome" / "manager" / "term"
     sources += [str(p) for p in term.rglob("*.java")]
@@ -167,6 +169,7 @@ def host_tests(proto_jar, gen):
          "-d", classes, f"@{argfile}"])
     for test in ("dev.rhizome.client.FrameChannelTest", "dev.rhizome.client.TerminalStreamTest", "dev.rhizome.manager.term.VtScreenTest"):
         run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), test])
+    run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.store.StoreTest"])
 
 
 def build_helper(android_jar, bt, proto_jar, gen):

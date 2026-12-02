@@ -100,6 +100,8 @@ public final class Main {
                     return b.setAppStorage(p.storage(r.getAppStorage().getPackage())).build();
                 case "apps.stop":
                     return b.setAppOp(p.forceStop(r.getAppStop().getPackage())).build();
+                case "backup.install": // internal: only the daemon's backup.restore sends it
+                    return b.setAppOp(p.installApks(r.getBackupInstall())).build();
                 case "modules.scan": // internal: only the daemon itself sends it (never routed for clients)
                     return b.setModuleCandidates(m.scan()).build();
                 // the "android" diagnostics source (the daemon routes diag.<topic> here and fills meta)

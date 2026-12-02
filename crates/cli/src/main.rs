@@ -3,15 +3,21 @@
 #![allow(clippy::result_large_err)] // see crates/core/src/lib.rs
 
 mod apps;
+mod boot;
+mod backup;
 mod caps;
 mod device;
 mod files;
 mod logs;
+mod manager;
 mod modules;
 mod perf;
 mod process;
 mod shell;
+mod rescue;
 mod output;
+mod fetch;
+mod store;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -106,6 +112,41 @@ enum Cmd {
     /// Shell on the device (uid 2000, or --root): interactive, or `-c COMMAND` with its exit
     /// code. Advanced tier: off unless the daemon config enables the terminal (docs/TERMINAL.md).
     Shell(shell::ShellArgs),
+    /// The manager app: `manager advanced [status|on|off] [--caps ...]` (manager advanced mode).
+    Manager {
+        #[command(subcommand)]
+        cmd: ManagerCmd,
+    },
+    /// Module store: signed repositories, search, install, updates; repository builder (docs/STORE.md).
+    Store(store::StoreArgs),
+    /// Boot report: timeline, boot reason, the previous boot's Rhizome logs, last kernel log,
+    /// reboot-loop guard (docs/RESCUE.md). Needs boot.read.
+    Boot {
+        /// Report archived boot N instead (1 = the previous boot; up to 5 are kept).
+        #[arg(long, default_value_t = 0)]
+        previous: u32,
+        /// Include the last kernel log (pstore console-ramoops / last_kmsg).
+        #[arg(long)]
+        kmsg: bool,
+        /// Bytes kept from the end of each log (default 65536, at most 1048576).
+        #[arg(long, default_value_t = 0)]
+        max_bytes: u32,
+    },
+    /// Recover from bad modules: status, disable-modules [--provider], restore, killswitch on|off.
+    /// Works without the daemon (over adb with root) when it is down (docs/RESCUE.md).
+    Rescue {
+        #[command(subcommand)]
+        cmd: rescue::RescueCmd,
+        /// Do not try the daemon; go straight to adb + root.
+        #[arg(long, global = true)]
+        offline: bool,
+    },
+    /// Back up apps (APKs + data) into .rzb archives here; `backup inspect <file>` checks one
+    /// offline. Needs the backup capability (docs/BACKUP.md).
+    Backup(backup::BackupArgs),
+    /// Restore .rzb archives: installs the APKs when needed and replaces the app's data.
+    /// Needs the backup capability and --confirm.
+    Restore(backup::RestoreArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -115,6 +156,21 @@ enum Cmd {
         /// Payload sent to the module, as a UTF-8 string.
         #[arg(long)]
         payload: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ManagerCmd {
+    /// Manager advanced mode (off by default): while on, the manager app may be granted the
+    /// listed dangerous capabilities per action, so it can do what this CLI does.
+    Advanced {
+        #[arg(value_enum, default_value_t = manager::AdvancedAction::Status)]
+        action: manager::AdvancedAction,
+        /// With `on`: comma-separated dangerous capabilities (packages.manage, files.write,
+        /// process.control, system.control, kernel.interface, terminal, terminal.root, mod.* or
+        /// mod.<package>), or `all` (the default; it leaves the terminal out).
+        #[arg(long, value_delimiter = ',')]
+        caps: Vec<String>,
     },
 }
 
@@ -533,6 +589,17 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
             let _ = std::io::Write::flush(&mut std::io::stdout());
             std::process::exit(code.clamp(0, 255));
         }
+        Cmd::Manager { cmd: ManagerCmd::Advanced { action, caps } } => {
+            if !caps.is_empty() && *action != manager::AdvancedAction::On {
+                return Err(ApiError::new(rhizome_core::ErrorCode::InvalidRequest, "manager.advanced.set", "--caps goes with `on`").backend("host"));
+            }
+            manager::advanced(cli, &adb, *action, caps, timeout, log.as_ref())
+        }
+        Cmd::Store(a) => store::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Boot { previous, kmsg, max_bytes } => boot::run(cli, &adb, *previous, *kmsg, *max_bytes, timeout, log.as_ref()),
+        Cmd::Rescue { cmd, offline } => rescue::run(cli, &adb, cmd, *offline, timeout, log.as_ref()),
+        Cmd::Backup(a) => backup::backup(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Restore(a) => backup::restore(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
@@ -624,6 +691,22 @@ mod tests {
     }
 
     #[test]
+    fn boot_and_rescue_commands_parse() {
+        use super::rescue::{OnOff, RescueCmd};
+        use super::{Cli, Cmd};
+        use clap::Parser;
+        let c = Cli::try_parse_from(["rhizome", "boot", "--previous", "2", "--kmsg"]).unwrap();
+        assert!(matches!(c.cmd, Cmd::Boot { previous: 2, kmsg: true, max_bytes: 0 }));
+        let c = Cli::try_parse_from(["rhizome", "rescue", "disable-modules", "--provider", "--confirm"]).unwrap();
+        assert!(matches!(c.cmd, Cmd::Rescue { cmd: RescueCmd::DisableModules { provider: true, confirm: true }, offline: false }));
+        let c = Cli::try_parse_from(["rhizome", "rescue", "killswitch", "on", "--offline", "--confirm"]).unwrap();
+        assert!(matches!(c.cmd, Cmd::Rescue { cmd: RescueCmd::Killswitch { state: OnOff::On, confirm: true }, offline: true }));
+        assert!(matches!(Cli::try_parse_from(["rhizome", "rescue", "status"]).unwrap().cmd, Cmd::Rescue { cmd: RescueCmd::Status, .. }));
+        assert!(Cli::try_parse_from(["rhizome", "rescue", "killswitch", "maybe"]).is_err());
+        assert!(Cli::try_parse_from(["rhizome", "rescue", "restore", "--confirm"]).is_ok());
+    }
+
+    #[test]
     fn perf_commands_parse() {
         use super::perf::PerfCmd;
         use super::{Cli, Cmd};
@@ -640,8 +723,30 @@ mod tests {
     }
 
     #[test]
+    fn manager_commands_parse() {
+        use super::manager::AdvancedAction;
+        use super::{Cli, Cmd, ManagerCmd};
+        use clap::Parser;
+        let c = Cli::try_parse_from(["rhizome", "manager", "advanced"]).unwrap();
+        assert!(matches!(&c.cmd, Cmd::Manager { cmd: ManagerCmd::Advanced { action: AdvancedAction::Status, caps } } if caps.is_empty()));
+        let c = Cli::try_parse_from(["rhizome", "manager", "advanced", "on", "--caps", "packages.manage,files.write", "--json"]).unwrap();
+        assert!(c.json && matches!(&c.cmd, Cmd::Manager { cmd: ManagerCmd::Advanced { action: AdvancedAction::On, caps } } if caps.len() == 2));
+        assert!(matches!(Cli::try_parse_from(["rhizome", "manager", "advanced", "off"]).unwrap().cmd, Cmd::Manager { cmd: ManagerCmd::Advanced { action: AdvancedAction::Off, .. } }));
+        assert!(Cli::try_parse_from(["rhizome", "manager", "advanced", "maybe"]).is_err());
+    }
+
+    #[test]
     fn write_commands_parse() {
         use clap::Parser;
+        let c = super::Cli::try_parse_from(["rhizome", "backup", "com.a", "com.b", "-o", "out", "--external", "--no-stop"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Backup(a) if a.packages == ["com.a", "com.b"] && a.external && a.no_stop && a.cmd.is_none()));
+        let c = super::Cli::try_parse_from(["rhizome", "backup", "inspect", "x.rzb"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Backup(a) if matches!(a.cmd, Some(super::backup::BackupCmd::Inspect { .. }))));
+        assert!(super::Cli::try_parse_from(["rhizome", "backup", "--all-user"]).is_ok());
+        assert!(super::Cli::try_parse_from(["rhizome", "backup"]).is_err());
+        assert!(super::Cli::try_parse_from(["rhizome", "restore", "a.rzb", "--data-only", "--apk-only"]).is_err());
+        let c = super::Cli::try_parse_from(["rhizome", "restore", "a.rzb", "b.rzb", "--reinstall", "--confirm"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Restore(a) if a.files.len() == 2 && a.reinstall && a.confirm));
         let c = super::Cli::try_parse_from(["rhizome", "fs", "rm", "/data/local/tmp/x", "-r", "--confirm"]).unwrap();
         assert!(matches!(c.cmd, super::Cmd::Fs { cmd: super::FsCmd::Rm { recursive: true, confirm: true, .. } }));
         let c = super::Cli::try_parse_from(["rhizome", "fs", "push", "a.bin", "/data/local/tmp/", "--force", "--mode", "0600", "-p"]).unwrap();

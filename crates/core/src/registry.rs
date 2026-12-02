@@ -49,6 +49,18 @@ pub enum BodyKind {
     PerfStream,
     PerfTrace,
     TerminalOpen,
+    ManagerAdvancedGet,
+    ManagerAdvancedSet,
+    BootReport,
+    RescueStatus,
+    RescueDisable,
+    RescueRestore,
+    RescueKillswitch,
+    BackupCreate,
+    BackupRestore,
+    BackupInspect,
+    /// Internal daemon -> helper body; no client operation accepts it.
+    BackupInstall,
 }
 
 impl BodyKind {
@@ -90,6 +102,17 @@ impl BodyKind {
             Body::PerfStream(_) => BodyKind::PerfStream,
             Body::PerfTrace(_) => BodyKind::PerfTrace,
             Body::TerminalOpen(_) => BodyKind::TerminalOpen,
+            Body::ManagerAdvancedGet(_) => BodyKind::ManagerAdvancedGet,
+            Body::ManagerAdvancedSet(_) => BodyKind::ManagerAdvancedSet,
+            Body::BootReport(_) => BodyKind::BootReport,
+            Body::RescueStatus(_) => BodyKind::RescueStatus,
+            Body::RescueDisable(_) => BodyKind::RescueDisable,
+            Body::RescueRestore(_) => BodyKind::RescueRestore,
+            Body::RescueKillswitch(_) => BodyKind::RescueKillswitch,
+            Body::BackupCreate(_) => BodyKind::BackupCreate,
+            Body::BackupRestore(_) => BodyKind::BackupRestore,
+            Body::BackupInspect(_) => BodyKind::BackupInspect,
+            Body::BackupInstall(_) => BodyKind::BackupInstall,
         }
     }
 }
@@ -124,6 +147,14 @@ pub enum Route {
     /// row: matched by [`lookup_module_op`] after the static rows, with the per-module
     /// capability `mod.<package>` (see [`required_capability_for`]).
     Module,
+    /// `DeviceBackend::manager_advanced`: `manager.advanced.get` / `manager.advanced.set`
+    /// (manager advanced mode, crate::advanced).
+    Manager,
+    /// `DeviceBackend::boot`: `boot.report` (docs/RESCUE.md).
+    Boot,
+    /// `DeviceBackend::rescue`: `rescue.status` / `rescue.disable_modules` / `rescue.restore` /
+    /// `rescue.killswitch` (docs/RESCUE.md).
+    Rescue,
 }
 
 /// Whether (and in which direction) an operation streams bytes (A4, docs/PROTOCOL.md
@@ -141,6 +172,15 @@ pub enum StreamKind {
     /// -> StreamChunk* (daemon to host) interleaved with TerminalInput frames (host to daemon)
     /// -> the `last` chunk -> a final Response; ends when the host has sent `close`.
     Duplex,
+    /// Like `None` (Request -> one Response, served by the row's route), unless the body asks
+    /// for an upload ([`wants_upload`]): then exactly like `Upload`, served by
+    /// `DeviceBackend::upload`. Only `apps.install` (a path on the device, or the APK's bytes).
+    CallOrUpload,
+}
+
+/// Whether `body` asks its (`CallOrUpload`) operation to receive an upload stream.
+pub fn wants_upload(body: Option<&Body>) -> bool {
+    matches!(body, Some(Body::AppInstall(r)) if r.upload)
 }
 
 /// One registry row.
@@ -167,6 +207,16 @@ impl OperationSpec {
             Some(b) => self.bodies.contains(&BodyKind::of(b)),
         }
     }
+
+    /// The streaming kind of one request: the row's kind, with `CallOrUpload` resolved by the
+    /// body to `Upload` or `None`.
+    pub fn stream_for(&self, body: Option<&Body>) -> StreamKind {
+        match self.stream {
+            StreamKind::CallOrUpload if wants_upload(body) => StreamKind::Upload,
+            StreamKind::CallOrUpload => StreamKind::None,
+            k => k,
+        }
+    }
 }
 
 const fn op(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind], allow_no_body: bool, route: Route) -> OperationSpec {
@@ -191,6 +241,11 @@ const fn duplex_advanced(name: &'static str, capability: Option<Capability>, bod
     OperationSpec { name, capability, tier: Tier::Advanced, bodies, allow_no_body: false, route: Route::Stream, stream: StreamKind::Duplex }
 }
 
+/// A normal call that may instead receive an upload (see [`StreamKind::CallOrUpload`]).
+const fn call_or_upload(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind], route: Route) -> OperationSpec {
+    OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body: false, route, stream: StreamKind::CallOrUpload }
+}
+
 use BodyKind as B;
 use Capability as C;
 
@@ -203,7 +258,7 @@ static OPERATIONS: &[OperationSpec] = &[
     op("apps.list", Some(C::PackagesRead), &[B::AppsList], false, Route::Packages),
     op("apps.info", Some(C::PackagesRead), &[B::AppInfo], false, Route::Packages),
     op("apps.storage", Some(C::PackagesRead), &[B::AppStorage], false, Route::Packages),
-    op("apps.install", Some(C::PackagesManage), &[B::AppInstall], false, Route::Packages),
+    call_or_upload("apps.install", Some(C::PackagesManage), &[B::AppInstall], Route::Packages),
     op("apps.uninstall", Some(C::PackagesManage), &[B::AppUninstall], false, Route::Packages),
     op("apps.enable", Some(C::PackagesManage), &[B::AppSetEnabled], false, Route::Packages),
     op("apps.disable", Some(C::PackagesManage), &[B::AppSetEnabled], false, Route::Packages),
@@ -244,6 +299,18 @@ static OPERATIONS: &[OperationSpec] = &[
     // only behind a dangerous advanced-tier capability that is off unless the owner enables it.
     duplex_advanced("terminal.open", Some(C::Terminal), &[B::TerminalOpen]),
     duplex_advanced("terminal.open.root", Some(C::TerminalRoot), &[B::TerminalOpen]),
+    op("manager.advanced.get", Some(C::DeviceRead), &[B::ManagerAdvancedGet], true, Route::Manager),
+    op("manager.advanced.set", Some(C::GrantsManage), &[B::ManagerAdvancedSet], false, Route::Manager),
+    // Boot & rescue (docs/RESCUE.md): reads under boot.read, changes under the dangerous rescue.
+    op("boot.report", Some(C::BootRead), &[B::BootReport], true, Route::Boot),
+    op("rescue.status", Some(C::BootRead), &[B::RescueStatus], true, Route::Rescue),
+    op("rescue.disable_modules", Some(C::Rescue), &[B::RescueDisable], false, Route::Rescue),
+    op("rescue.restore", Some(C::Rescue), &[B::RescueRestore], false, Route::Rescue),
+    op("rescue.killswitch", Some(C::Rescue), &[B::RescueKillswitch], false, Route::Rescue),
+    // App backup & restore (docs/BACKUP.md): the .rzb file is the stream.
+    download("backup.create", Some(C::Backup), &[B::BackupCreate]),
+    upload("backup.restore", Some(C::Backup), &[B::BackupRestore]),
+    upload("backup.inspect", Some(C::Backup), &[B::BackupInspect]),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -344,10 +411,14 @@ mod tests {
         // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4),
         // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), fs.chown, diag.* (M5: nine
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
+        // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect;
         // terminal.open/terminal.open.root (advanced tier).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 30);
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 40);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
-            assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
+            // apps.install streams only when its body asks for an upload.
+            let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
+            assert_eq!(o.stream, expected, "{} must not start streaming", o.name);
+            assert_eq!(o.stream_for(None), StreamKind::None, "{}", o.name);
         }
     }
 
@@ -423,7 +494,7 @@ mod tests {
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
         let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
         expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
-        expected.extend(["perf.snapshot", "perf.stream", "perf.trace"]);
+        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "manager.advanced.get", "boot.report", "rescue.status"]);
         assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
@@ -474,6 +545,17 @@ mod tests {
             Body::ModuleSetEnabled(Default::default()),
             Body::ModuleCall(Default::default()),
             Body::TerminalOpen(Default::default()),
+            Body::ManagerAdvancedGet(Default::default()),
+            Body::ManagerAdvancedSet(Default::default()),
+            Body::BootReport(Default::default()),
+            Body::RescueStatus(Default::default()),
+            Body::RescueDisable(Default::default()),
+            Body::RescueRestore(Default::default()),
+            Body::RescueKillswitch(Default::default()),
+            Body::BackupCreate(Default::default()),
+            Body::BackupRestore(Default::default()),
+            Body::BackupInspect(Default::default()),
+            Body::BackupInstall(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -485,7 +567,7 @@ mod tests {
     fn operations_for_lists_registry_rows() {
         assert_eq!(operations_for(&Capability::ProcessControl), vec!["apps.stop", "process.signal"]);
         let mut device_read = vec!["device.info"];
-        device_read.extend(DIAG_TOPIC_OPS.iter().copied().filter(|o| *o != "diag.network").chain(["diag.sources"]));
+        device_read.extend(DIAG_TOPIC_OPS.iter().copied().filter(|o| *o != "diag.network").chain(["diag.sources", "manager.advanced.get"]));
         assert_eq!(operations_for(&Capability::DeviceRead), device_read);
         assert_eq!(operations_for(&Capability::Network), vec!["diag.network"]);
         assert_eq!(operations_for(&Capability::FilesRead), vec!["fs.stat", "fs.list", "fs.pull"]);
@@ -509,6 +591,48 @@ mod tests {
             assert!(!o.accepts(Some(&Body::PerfSnapshot(Default::default()))), "{name}");
             assert_eq!(o.tier, Tier::Standard);
         }
+    }
+
+    #[test]
+    fn boot_and_rescue_rows() {
+        let b = lookup("boot.report").unwrap();
+        assert_eq!((b.route, b.stream, b.capability.clone()), (Route::Boot, StreamKind::None, Some(Capability::BootRead)));
+        assert!(b.accepts(None) && b.accepts(Some(&Body::BootReport(Default::default()))));
+        let s = lookup("rescue.status").unwrap();
+        assert_eq!((s.route, s.capability.clone()), (Route::Rescue, Some(Capability::BootRead)));
+        assert!(s.accepts(None));
+        for (name, body) in [
+            ("rescue.disable_modules", Body::RescueDisable(Default::default())),
+            ("rescue.restore", Body::RescueRestore(Default::default())),
+            ("rescue.killswitch", Body::RescueKillswitch(Default::default())),
+        ] {
+            let o = lookup(name).unwrap();
+            assert_eq!(o.capability, Some(Capability::Rescue), "{name}");
+            assert_eq!((o.route, o.stream, o.tier), (Route::Rescue, StreamKind::None, Tier::Standard), "{name}");
+            assert!(!o.accepts(None), "{name}: a change needs its body");
+            assert!(o.accepts(Some(&body)), "{name}");
+            assert!(!o.accepts(Some(&Body::RescueStatus(Default::default()))), "{name}");
+        }
+        assert_eq!(operations_for(&Capability::BootRead), vec!["boot.report", "rescue.status"]);
+        assert_eq!(operations_for(&Capability::Rescue), vec!["rescue.disable_modules", "rescue.restore", "rescue.killswitch"]);
+    }
+
+    #[test]
+    fn backup_rows() {
+        assert!(Capability::Backup.is_dangerous());
+        assert_eq!(operations_for(&Capability::Backup), vec!["backup.create", "backup.restore", "backup.inspect"]);
+        assert_eq!(stream_kind("backup.create"), Some(StreamKind::Download));
+        assert_eq!(stream_kind("backup.restore"), Some(StreamKind::Upload));
+        assert_eq!(stream_kind("backup.inspect"), Some(StreamKind::Upload));
+        for n in ["backup.create", "backup.restore", "backup.inspect"] {
+            let o = lookup(n).unwrap();
+            assert!(!o.accepts(None), "{n} needs a body");
+            assert!(!o.accepts(Some(&Body::BackupInstall(Default::default()))), "{n}");
+            assert_eq!(o.tier, Tier::Standard);
+        }
+        // the helper-internal install is never a client operation
+        assert!(lookup("backup.install").is_none());
+        assert!(OPERATIONS.iter().all(|o| !o.bodies.contains(&BodyKind::BackupInstall)));
     }
 
     #[test]
@@ -538,7 +662,7 @@ mod tests {
     #[test]
     fn stream_route_matches_stream_kind() {
         for o in OPERATIONS {
-            assert_eq!(o.route == Route::Stream, o.stream != StreamKind::None, "{}", o.name);
+            assert_eq!(o.route == Route::Stream, matches!(o.stream, StreamKind::Download | StreamKind::Upload | StreamKind::Duplex), "{}", o.name);
         }
         let l = lookup("logs.read").unwrap();
         assert_eq!(l.stream, StreamKind::Download);
@@ -579,5 +703,32 @@ mod tests {
         }
         // files.read alone never reaches a write operation.
         assert_ne!(lookup("fs.mkdir").unwrap().capability, Some(Capability::FilesRead));
+    }
+
+    #[test]
+    fn apps_install_is_a_call_or_an_upload() {
+        let o = lookup("apps.install").unwrap();
+        assert_eq!((o.route, o.stream, o.capability.clone()), (Route::Packages, StreamKind::CallOrUpload, Some(Capability::PackagesManage)));
+        let path = Body::AppInstall(v1::AppInstallRequest { path: "/data/local/tmp/a.apk".into(), ..Default::default() });
+        let upload = Body::AppInstall(v1::AppInstallRequest { upload: true, size: 10, ..Default::default() });
+        assert_eq!(o.stream_for(Some(&path)), StreamKind::None);
+        assert_eq!(o.stream_for(Some(&upload)), StreamKind::Upload);
+        assert!(wants_upload(Some(&upload)) && !wants_upload(Some(&path)) && !wants_upload(None));
+        // Only apps.install is resolved by its body.
+        for other in OPERATIONS.iter().filter(|x| x.name != "apps.install") {
+            assert_ne!(other.stream, StreamKind::CallOrUpload, "{}", other.name);
+            assert_eq!(other.stream_for(Some(&upload)), other.stream, "{}", other.name);
+        }
+    }
+
+    #[test]
+    fn manager_advanced_rows() {
+        let g = lookup("manager.advanced.get").unwrap();
+        assert_eq!((g.capability.clone(), g.route, g.stream), (Some(Capability::DeviceRead), Route::Manager, StreamKind::None));
+        assert!(g.accepts(None) && g.accepts(Some(&Body::ManagerAdvancedGet(Default::default()))));
+        let s = lookup("manager.advanced.set").unwrap();
+        assert_eq!((s.capability.clone(), s.route), (Some(Capability::GrantsManage), Route::Manager));
+        assert!(!s.accepts(None) && s.accepts(Some(&Body::ManagerAdvancedSet(Default::default()))));
+        assert!(!s.accepts(Some(&Body::ManagerAdvancedGet(Default::default()))));
     }
 }

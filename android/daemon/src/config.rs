@@ -55,11 +55,15 @@ pub struct Config {
     /// `terminal.enabled` / `terminal.root` / `terminal.max_sessions` / `terminal.idle_timeout`
     /// (advanced tier, docs/TERMINAL.md). Off unless set.
     pub terminal: crate::terminal::TerminalConfig,
+    /// `manager.allow_self_advanced`: whether the manager app may turn manager advanced mode on
+    /// itself (`manager.advanced.set`). Default true; an invalid value means false (the
+    /// restrictive choice). Host and root can always change it; turning it off is always allowed.
+    pub manager_allow_self_advanced: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30, files_allow_protected: false, source_chains: BTreeMap::new(), terminal: Default::default() }
+        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30, files_allow_protected: false, source_chains: BTreeMap::new(), manager_allow_self_advanced: true, terminal: Default::default() }
     }
 }
 
@@ -138,6 +142,14 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             "terminal.idle_timeout" => match v.parse::<u64>() {
                 Ok(t) if t <= 7 * 24 * 3600 => cfg.terminal.idle_timeout_secs = t,
                 _ => bad(&mut problems),
+            },
+            "manager.allow_self_advanced" => match parse_bool(v) {
+                Some(b) => cfg.manager_allow_self_advanced = b,
+                None => {
+                    // Fail restrictive: a typo must not leave self-enable on.
+                    cfg.manager_allow_self_advanced = false;
+                    problems.push(format!("line {}: invalid value `{v}` for `{k}`, using false", n + 1));
+                }
             },
             other if other.starts_with("source.") => {
                 let topic = &other["source.".len()..];
@@ -226,5 +238,15 @@ terminal.idle_timeout = -1
         assert!(!Config::default().files_allow_protected);
         assert!(parse("files.allow_protected = true").0.files_allow_protected);
         assert!(!parse("files.allow_protected = false").0.files_allow_protected);
+    }
+
+    #[test]
+    fn manager_self_advanced_defaults_on_and_fails_restrictive() {
+        assert!(Config::default().manager_allow_self_advanced);
+        assert!(!parse("manager.allow_self_advanced = false").0.manager_allow_self_advanced);
+        assert!(parse("manager.allow_self_advanced = true").0.manager_allow_self_advanced);
+        let (c, p) = parse("manager.allow_self_advanced = perhaps");
+        assert!(!c.manager_allow_self_advanced);
+        assert_eq!(p.len(), 1);
     }
 }

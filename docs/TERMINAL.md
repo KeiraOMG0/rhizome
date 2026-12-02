@@ -2,7 +2,8 @@
 
 A shell on the device through the daemon: `rhizome shell` on a computer, More › Terminal in
 the manager. Two capabilities, both **dangerous**, both tier **advanced**, both **off unless the
-daemon config enables them**, and neither can ever be granted to an app:
+daemon config enables them**, and neither can ever be granted to an ordinary app (the manager
+gets them only through manager advanced mode, by name):
 
 | Capability | Operation | Runs as |
 |---|---|---|
@@ -36,7 +37,7 @@ value falls back to the default (off), like every config key.
 |---|---|
 | host CLI over adb (adbd), root | yes, when enabled and named in `Hello` |
 | uid 2000 that is not adbd (adb shell, Shizuku) | no (`device.read` only) |
-| the manager app | no: it holds only non-dangerous capabilities plus `grants.manage` |
+| the manager app | only while **manager advanced mode** is on and lists `terminal` / `terminal.root` **by name** (`rhizome manager advanced on --caps terminal`, or More › Advanced mode); "all" leaves them out; and still only when enabled in the config |
 | any other app | no: `is_app_grantable()` is false; `grants.set` / `rhizome grant` refuse them |
 
 Like every dangerous capability, it is never granted by an empty request: the client names
@@ -44,8 +45,11 @@ it in `Hello` (`rhizome shell` asks for exactly the one it needs).
 
 So on a stock install the manager's Terminal screen ends in the standard refusal ("The daemon
 does not give the manager app the dangerous capability ...") with **Copy command**
-(`rhizome shell` / `rhizome shell --root`). The screen is complete and works unchanged if a
-future daemon policy lets the manager hold the capability.
+(`rhizome shell` / `rhizome shell --root`) and, when the terminal is enabled in the config,
+**Turn on advanced mode**. Once the owner ticks `terminal` (or `terminal.root`) in More ›
+Advanced mode (device credential required, like every advanced-mode change), the screen
+connects. The terminal entries are never ticked by default and are not part of "all"
+(`core::advanced::default_list`): they must be chosen one by one.
 
 ## CLI
 

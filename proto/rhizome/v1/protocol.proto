@@ -147,6 +147,21 @@ message Request {
     // 93-99 reserved for performance (M6)
     TerminalOpenRequest terminal_open = 130; // ops "terminal.open" (terminal) / "terminal.open.root" (terminal.root); duplex stream
     // 131-139 reserved for the terminal
+    // 140-149: boot & rescue (docs/RESCUE.md)
+    BootReportRequest boot_report = 140;         // op "boot.report"            (boot.read)
+    RescueStatusRequest rescue_status = 141;     // op "rescue.status"          (boot.read)
+    RescueDisableRequest rescue_disable = 142;   // op "rescue.disable_modules" (rescue)
+    RescueRestoreRequest rescue_restore = 143;   // op "rescue.restore"         (rescue)
+    RescueKillswitchRequest rescue_killswitch = 144; // op "rescue.killswitch"  (rescue)
+    ManagerAdvancedGetRequest manager_advanced_get = 150; // op "manager.advanced.get" (device.read)
+    ManagerAdvancedSetRequest manager_advanced_set = 151; // op "manager.advanced.set" (grants.manage)
+    // 152-154 reserved for manager advanced mode
+    // App backup & restore (capability backup, dangerous; docs/BACKUP.md). 100-109 reserved.
+    BackupCreateRequest backup_create = 100;   // op "backup.create"  (backup; download stream: the .rzb file)
+    BackupRestoreRequest backup_restore = 101; // op "backup.restore" (backup; upload stream: the .rzb file)
+    BackupInspectRequest backup_inspect = 102; // op "backup.inspect" (backup; upload stream, or a device path)
+    // Internal: daemon -> framework helper only (operation "backup.install", never routed for clients).
+    BackupInstallRequest backup_install = 103;
   }
 }
 
@@ -191,6 +206,16 @@ message Response {
     TerminalOpenInfo terminal_open = 130;  // metadata before the terminal's output StreamChunks
     TerminalExit terminal_exit = 131;      // final Response of a terminal session (after the `last` chunk)
     // 132-139 reserved for the terminal
+    // 140-149: boot & rescue (docs/RESCUE.md)
+    BootReport boot_report = 140;        // answer to boot.report
+    RescueStatus rescue_status = 141;    // answer to rescue.status
+    RescueResult rescue_result = 142;    // answer to rescue.disable_modules / rescue.restore / rescue.killswitch
+    ManagerAdvanced manager_advanced = 150; // answer to manager.advanced.get / manager.advanced.set
+    // 151-154 reserved for manager advanced mode
+    BackupCreateInfo backup_create = 100;       // metadata before backup.create's StreamChunks
+    BackupRestoreResult backup_restore = 101;   // answer to backup.restore
+    BackupInspectResult backup_inspect = 102;   // answer to backup.inspect
+    // 103-109 reserved for backup
   }
 }
 
@@ -243,6 +268,32 @@ message GrantDecideRequest {
   bool allow = 2;
   repeated string capabilities = 3;     // subset of what was requested; empty = all requested
   bool remember = 4;                    // store the decision; otherwise it applies to this connection only
+}
+
+// ---- Manager advanced mode. Off by default. While on, the manager app (pinned certificate)
+// may be granted the dangerous capabilities listed here when it names them in Hello, like the
+// host CLI does per command. Host and root can always change it; the manager itself only when
+// the daemon config allows it (manager.allow_self_advanced, default true) and only to turn it
+// on/widen it - turning it off is always allowed. docs/SECURITY.md "Manager advanced mode".
+
+message ManagerAdvancedGetRequest {}
+
+message ManagerAdvancedSetRequest {
+  bool enabled = 1;
+  // With enabled: the dangerous capabilities the manager may be granted ("packages.manage",
+  // "files.write", "process.control", "system.control", "kernel.interface", "mod.*" = every
+  // enabled root module's mod.<package>, or one "mod.<package>"). Empty or "all" = all of them.
+  // Ignored when turning it off (the stored list is kept for next time).
+  repeated string capabilities = 2;
+}
+
+message ManagerAdvanced {
+  bool enabled = 1;
+  repeated string capabilities = 2;     // stored allowed list (applies only while enabled)
+  uint64 changed_at_ms = 3;             // 0 = never changed
+  string changed_by = 4;                // peer class of the last change: "host", "root", "manager"
+  bool self_enable_allowed = 5;         // config manager.allow_self_advanced
+  repeated string available = 6;        // what may be listed: the advanceable names plus "mod.*"
 }
 
 enum ErrorCode {
@@ -327,11 +378,17 @@ message AppDetail {
   string enabled_state = 9;               // "default", "enabled", "disabled", "disabled_user", ...
 }
 
-// Install an APK that is already on the device (the host pushes it to /data/local/tmp first).
+// Install an APK that is already on the device (the host pushes it to /data/local/tmp first),
+// or, with `upload`, one whose bytes follow as an upload stream (docs/PROTOCOL.md "Streaming":
+// Request -> StreamReady -> StreamChunk* -> Response). The daemon writes the upload to its own
+// temporary file (<state>/tmp, 0600), installs it and always deletes it; `path` and
+// `delete_after` are ignored then. Exactly `size` bytes must follow (at most 2 GiB).
 message AppInstallRequest {
   string path = 1;
   bool allow_downgrade = 2;
   bool delete_after = 3;     // remove `path` when done (host uploads)
+  bool upload = 4;           // the APK arrives as an upload stream (no fs.push / files.write needed)
+  uint64 size = 5;           // with `upload`: exact byte count of the APK
 }
 
 message AppUninstallRequest {
@@ -1063,4 +1120,237 @@ message TerminalExit {
   uint32 signal = 2;             // terminating signal number; 0 = exited normally
   string reason = 3;             // "exited", "signaled", "closed", "idle timeout", "client gone", "violation"
   uint64 duration_ms = 4;
+}
+
+// ---- Boot & rescue (docs/RESCUE.md). Request/Response fields 140-149.
+// boot.report and rescue.status need the non-dangerous capability `boot.read`; the rescue
+// changes need the dangerous `rescue` (never part of an empty request, never granted to an app).
+
+message BootReportRequest {
+  // 0 = this boot (its timeline, plus the Rhizome logs of the boot before it);
+  // N = archived boot N (1 = the previous boot, up to 5): its recorded timeline and its logs.
+  uint32 previous = 1;
+  // Add the last kernel log (pstore console-ramoops*/dmesg-ramoops*, or /proc/last_kmsg).
+  // Withheld from app peers (it can name other apps and kernel details).
+  bool include_kmsg = 2;
+  // Cap for each log text (the end of the log is kept). 0 = 65536; at most 1048576.
+  uint32 max_bytes = 3;
+}
+
+message BootEvent {
+  string name = 1;          // e.g. "kernel start", "init first stage", "service zygote", "daemon start"
+  string source = 2;        // "proc", "props", "bootloader", "daemon", "daemon.log", "supervisor.log"
+  int64 since_boot_ms = 3;  // ms after the kernel started; -1 = unknown
+  int64 duration_ms = 4;    // for stages; -1 = not a duration
+  int64 wall_ms = 5;        // unix ms; 0 = unknown
+  string wall_text = 6;     // the time as the source logged it (supervisor.log: device local time)
+  string detail = 7;
+}
+
+message BootReasonEntry {
+  string reason = 1;
+  int64 time_s = 2;         // unix seconds; 0 = unknown
+}
+
+message BootReason {
+  string bootloader = 1;    // ro.boot.bootreason
+  string system = 2;        // sys.boot.reason (bootstat's reason for this boot)
+  string last = 3;          // sys.boot.reason.last (the previous boot's reason)
+  string persist = 4;       // persist.sys.boot.reason (recorded by the system before the last shutdown)
+  repeated BootReasonEntry history = 5;  // persist.sys.boot.reason.history, newest first
+}
+
+message BootLog {
+  string name = 1;          // "supervisor", "daemon", "console-ramoops-0", "dmesg-ramoops-0", "last_kmsg"
+  string path = 2;
+  uint64 size = 3;          // bytes in the file
+  bool truncated = 4;       // only the last max_bytes are in `text`
+  string text = 5;          // UTF-8 (invalid bytes replaced)
+}
+
+message BootGuard {
+  uint32 count = 1;         // <state>/boot_guard: boots in a row that ended within 3 min of the daemon starting
+  uint32 limit = 2;         // the supervisor auto-disables at this count (3)
+  bool killswitch = 3;      // <state>/disable exists (the guard creates it when it trips)
+}
+
+message BootSummary {
+  uint32 index = 1;         // 0 = this boot, 1 = previous, ...
+  string boot_id = 2;       // /proc/sys/kernel/random/boot_id
+  int64 btime_s = 3;        // kernel start, unix seconds (/proc/stat btime)
+  string boot_reason = 4;   // sys.boot.reason as recorded during that boot
+  int64 last_log_ms = 5;    // newest write to its archived logs (about when that boot ended); 0 = unknown
+  int64 archived_ms = 6;    // when the archive was made (start of the next boot); 0 = not archived
+}
+
+message BootReport {
+  BootSummary boot = 1;              // the reported boot
+  repeated BootEvent timeline = 2;
+  BootReason reason = 3;
+  uint32 logs_from = 4;              // index of the boot whose Rhizome logs are in `logs`
+  repeated BootLog logs = 5;         // supervisor + daemon logs of boot `logs_from`
+  repeated BootLog kmsg = 6;         // last kernel log (include_kmsg)
+  BootGuard guard = 7;
+  repeated BootSummary archived = 8; // every archived boot, newest first
+  repeated string notes = 9;         // what is missing and why
+}
+
+message RescueStatusRequest {}
+
+message ProviderModule {
+  string id = 1;                 // directory name under /data/adb/modules
+  string name = 2;               // module.prop name=
+  string version = 3;            // module.prop version=
+  bool disabled = 4;             // `disable` marker present
+  bool remove = 5;               // `remove` marker present (deleted at the next boot)
+  bool rhizome = 6;              // Rhizome's own module: rescue never touches it
+  bool disabled_by_rescue = 7;   // in the pending rescue record (rescue.restore re-enables it)
+}
+
+message RescueRecord {
+  int64 created_ms = 1;
+  repeated string provider_modules = 2;  // module ids whose `disable` marker rescue created
+  repeated string rhizome_modules = 3;   // Rhizome modules (packages) rescue disabled
+}
+
+message RescueStatus {
+  bool killswitch = 1;                       // <state>/disable exists
+  string killswitch_path = 2;
+  BootGuard guard = 3;
+  repeated string rhizome_modules = 4;       // enabled Rhizome modules (packages)
+  repeated ProviderModule provider_modules = 5;
+  string modules_dir = 6;                    // /data/adb/modules
+  string provider = 7;                       // root provider name
+  RescueRecord pending = 8;                  // what rescue.restore would undo; unset = nothing
+  repeated string notes = 9;
+}
+
+message RescueDisableRequest {
+  // "rhizome": disable every enabled Rhizome module (like modules.disable for each).
+  // "provider": create the `disable` marker in every /data/adb/modules/<id>/ except Rhizome's
+  // own module (KernelSU, Magisk and APatch skip such a module from the next boot on).
+  string scope = 1;
+}
+
+message RescueRestoreRequest {}
+
+message RescueKillswitchRequest {
+  bool on = 1;   // true = create <state>/disable, false = remove it
+}
+
+message RescueAction {
+  string target = 1;   // module id, package or path
+  string action = 2;   // "disabled" | "enabled" | "skipped" | "created" | "removed" | "failed"
+  string detail = 3;
+}
+
+message RescueResult {
+  string operation = 1;
+  repeated RescueAction actions = 2;
+  RescueStatus status = 3;   // the state after the change
+  string note = 4;           // e.g. "provider markers take effect at the next reboot"
+}
+
+// ---- App backup & restore. Capability `backup` (dangerous: backups hold app secrets and
+// tokens; restore replaces an app's data). Detected when the daemon runs as root and the
+// framework helper is installed. Archive format: docs/BACKUP.md (".rzb", gzip'ed tar with a
+// manifest first and per-part checksums last). User 0 only for now (the `user` fields are
+// there for multi-user; anything else is refused). Never for Rhizome's own packages, root
+// provider managers and the adb bridge app; system apps only with allow_system.
+
+message BackupCreateRequest {
+  string package = 1;
+  uint32 user = 2;               // Android user; only 0 is supported
+  bool no_stop = 3;              // do not force-stop the app first (copy may be inconsistent)
+  bool include_external = 4;     // Android/data/<pkg> (read on the lower filesystem /data/media)
+  bool include_obb = 5;          // Android/obb/<pkg>
+  bool include_cache = 6;        // cache/ and code_cache/ (no_backup/ is never included)
+  bool allow_system = 7;         // system apps (data, plus APKs only when updated under /data/app)
+  uint32 compression_level = 8;  // gzip 1..9; 0 = 3
+}
+
+// Sent before the archive bytes. The stream is the whole .rzb file.
+message BackupCreateInfo {
+  string package = 1;
+  string file_name = 2;          // suggested name: <pkg>-<versionCode>-<YYYYMMDD-HHMMSS>.rzb (UTC)
+  int64 version_code = 3;
+  string version_name = 4;
+  uint64 estimated_bytes = 5;    // uncompressed APK + data bytes (for progress; output is compressed)
+  repeated string parts = 6;     // data parts included: ce, de, external, obb
+  repeated string apks = 7;      // base.apk, split_*.apk
+  string manifest_json = 8;      // the archive's manifest entry
+  bool stopped = 9;              // the app was force-stopped first
+  repeated string warnings = 10;
+}
+
+// Upload stream: the whole .rzb file. Checked as it arrives: manifest and policy first (a
+// refusal is sent as soon as the manifest is read), APKs verified against the manifest and
+// installed when needed, data extracted into staging directories, and swapped in only after
+// the trailer's checksums matched. Any failure leaves the app's data as it was.
+message BackupRestoreRequest {
+  uint32 user = 1;               // only 0
+  bool reinstall = 2;            // install the backup's APKs even though the app is installed
+  bool force = 3;                // restore data although the installed app's signer differs
+  bool data_only = 4;
+  bool apk_only = 5;
+  bool allow_downgrade = 6;      // older APK over a newer one / newer data over an older app
+  bool allow_system = 7;
+  string expected_package = 8;   // refuse an archive for another package (empty = any)
+}
+
+message BackupRestoreResult {
+  string package = 1;
+  bool installed = 2;            // the APKs were installed
+  string install_message = 3;
+  repeated string restored_parts = 4;
+  uint64 entries = 5;            // data entries restored
+  uint64 bytes = 6;              // data bytes restored
+  uint32 uid = 7;                // the app's current uid, owner of the restored files
+  string selinux = 8;            // how labels were set (restorecon result)
+  repeated string warnings = 9;
+  string manifest_json = 10;
+}
+
+message BackupInspectRequest {
+  string path = 1;               // a .rzb on the device (absolute); then the upload stream is empty
+  bool head_only = 2;            // read only the manifest (the client may send just the file's start)
+  uint32 max_entries = 3;        // list up to this many entries (0 = none; capped at 10000)
+}
+
+message BackupPart {
+  string name = 1;               // "apk:<name>" or a data part
+  uint64 entries = 2;
+  uint64 bytes = 3;
+  string sha256 = 4;
+  bool verified = 5;
+  string problem = 6;
+}
+
+message BackupEntry {
+  string path = 1;               // apk/<name> or <part>/<path>
+  string type = 2;               // file | dir | symlink | hardlink | other
+  uint64 size = 3;
+  uint32 mode = 4;
+}
+
+message BackupInspectResult {
+  string manifest_json = 1;      // empty when the manifest could not be read
+  string package = 2;
+  int64 version_code = 3;
+  string version_name = 4;
+  uint64 created_at_ms = 5;
+  repeated BackupPart parts = 6;
+  bool complete = 7;             // read up to the trailer
+  bool verified = 8;             // complete and every checksum matched
+  repeated string problems = 9;
+  repeated BackupEntry entries = 10;
+  bool entries_truncated = 11;
+}
+
+// Internal (daemon -> framework helper, operation "backup.install"): one PackageInstaller
+// session with base.apk and its splits, answered with AppOpResult.
+message BackupInstallRequest {
+  repeated string apk_paths = 1; // base.apk first
+  bool allow_downgrade = 2;
+  string package = 3;            // expected package name (the session refuses another)
 }

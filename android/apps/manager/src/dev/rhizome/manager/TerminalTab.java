@@ -27,8 +27,9 @@ import dev.rhizome.proto.Protocol.TerminalOpenInfo;
 /**
  * More > Terminal (advanced tier, docs/TERMINAL.md): a shell (uid 2000) or root shell on the
  * device, drawn by {@link VtScreen}. The daemon only offers it when its config enables the
- * terminal, and by design does not give these dangerous capabilities to the manager app, so on
- * a default install "Connect" ends in the refusal with "Copy command" ({@code rhizome shell}).
+ * terminal, and gives it to the manager only when manager advanced mode lists {@code terminal}
+ * / {@code terminal.root} by name; otherwise "Connect" ends in the refusal with "Copy command"
+ * ({@code rhizome shell}) and "Turn on advanced mode".
  *
  * Threads: the session runs as a cancellable job (reads output); input is written on a single
  * background thread; the screen is fed and drawn on the UI thread only.
