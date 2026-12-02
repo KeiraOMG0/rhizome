@@ -33,5 +33,15 @@
             android:taskAffinity=""
             android:launchMode="singleInstance"
             android:theme="@android:style/Theme.DeviceDefault.Dialog.Alert" />
+
+        <!-- Shizuku access prompt with the level choice (docs/SHIZUKU.md); same rules as above. -->
+        <activity
+            android:name=".ShizukuPromptActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.Alert" />
     </application>
 </manifest>

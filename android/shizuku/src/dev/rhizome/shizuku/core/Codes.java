@@ -1,0 +1,143 @@
+package dev.rhizome.shizuku.core;
+
+/**
+ * Wire constants of the Shizuku server API that Rhizome implements (docs/SHIZUKU.md).
+ *
+ * Source: RikkaApps/Shizuku-API (MIT), commit 5ab1d6f: aidl/.../IShizukuService.aidl,
+ * IShizukuApplication.aidl, IRemoteProcess.aidl, api/.../ShizukuApiConstants.java,
+ * provider/.../ShizukuProvider.java. Transaction codes are FIRST_CALL_TRANSACTION (1) + the
+ * AIDL method id. These strings are protocol identifiers that client apps compiled against the
+ * Shizuku API look for; Rhizome uses them only to be compatible, not as branding.
+ */
+public final class Codes {
+    private Codes() {}
+
+    /** ShizukuApiConstants.SERVER_VERSION / SERVER_PATCH_VERSION implemented here. */
+    public static final int SERVER_VERSION = 13;
+    public static final int SERVER_PATCH_VERSION = 6;
+    /** Reported to clients that attach with the pre-13 call (no api version): they expect 12. */
+    public static final int LEGACY_SERVER_VERSION = 12;
+
+    public static final String SERVICE = "moe.shizuku.server.IShizukuService";
+    public static final String APPLICATION = "moe.shizuku.server.IShizukuApplication";
+    public static final String REMOTE_PROCESS = "moe.shizuku.server.IRemoteProcess";
+
+    // IShizukuService
+    public static final int TRANSACT_REMOTE = 1; // ShizukuApiConstants.BINDER_TRANSACTION_transact
+    public static final int GET_VERSION = 3;
+    public static final int GET_UID = 4;
+    public static final int CHECK_PERMISSION = 5;
+    public static final int NEW_PROCESS = 8;
+    public static final int GET_SELINUX_CONTEXT = 9;
+    public static final int GET_SYSTEM_PROPERTY = 10;
+    public static final int SET_SYSTEM_PROPERTY = 11;
+    public static final int ADD_USER_SERVICE = 12;
+    public static final int REMOVE_USER_SERVICE = 13;
+    public static final int ATTACH_APPLICATION_LEGACY = 14; // API <= 12: (IShizukuApplication, String packageName)
+    public static final int REQUEST_PERMISSION = 15;
+    public static final int CHECK_SELF_PERMISSION = 16;
+    public static final int SHOULD_SHOW_RATIONALE = 17;
+    public static final int ATTACH_APPLICATION = 18;
+    public static final int EXIT = 101;
+    public static final int ATTACH_USER_SERVICE = 102;
+    public static final int DISPATCH_PACKAGE_CHANGED = 103;
+    public static final int IS_HIDDEN = 104;
+    public static final int DISPATCH_PERMISSION_CONFIRMATION_RESULT = 105;
+    public static final int GET_FLAGS_FOR_UID = 106;
+    public static final int UPDATE_FLAGS_FOR_UID = 107;
+
+    // IShizukuApplication (oneway)
+    public static final int APP_BIND_APPLICATION = 2;
+    public static final int APP_DISPATCH_REQUEST_PERMISSION_RESULT = 3;
+
+    // IRemoteProcess
+    public static final int RP_GET_OUTPUT_STREAM = 1;
+    public static final int RP_GET_INPUT_STREAM = 2;
+    public static final int RP_GET_ERROR_STREAM = 3;
+    public static final int RP_WAIT_FOR = 4;
+    public static final int RP_EXIT_VALUE = 5;
+    public static final int RP_DESTROY = 6;
+    public static final int RP_ALIVE = 7;
+    public static final int RP_WAIT_FOR_TIMEOUT = 8;
+
+    // Bundle keys
+    public static final String ATTACH_PACKAGE_NAME = "shizuku:attach-package-name";
+    public static final String ATTACH_API_VERSION = "shizuku:attach-api-version";
+    public static final String REPLY_VERSION = "shizuku:attach-reply-version";
+    public static final String REPLY_PATCH_VERSION = "shizuku:attach-reply-patch-version";
+    public static final String REPLY_UID = "shizuku:attach-reply-uid";
+    public static final String REPLY_SECONTEXT = "shizuku:attach-reply-secontext";
+    public static final String REPLY_PERMISSION_GRANTED = "shizuku:attach-reply-permission-granted";
+    public static final String REPLY_SHOULD_SHOW_RATIONALE = "shizuku:attach-reply-should-show-request-permission-rationale";
+    public static final String PERMISSION_REPLY_ALLOWED = "shizuku:request-permission-reply-allowed";
+    public static final String PERMISSION_REPLY_ONETIME = "shizuku:request-permission-reply-is-onetime";
+
+    // Client discovery and binder delivery (ShizukuProvider)
+    public static final String CLIENT_PERMISSION = "moe.shizuku.manager.permission.API_V23";
+    public static final String PROVIDER_SUFFIX = ".shizuku";
+    public static final String PROVIDER_METHOD_SEND_BINDER = "sendBinder";
+    public static final String EXTRA_BINDER = "moe.shizuku.privileged.api.intent.extra.BINDER";
+
+    /** Name of the method behind a transaction code, for logs. */
+    public static String name(int code) {
+        switch (code) {
+            case TRANSACT_REMOTE: return "transactRemote";
+            case GET_VERSION: return "getVersion";
+            case GET_UID: return "getUid";
+            case CHECK_PERMISSION: return "checkPermission";
+            case NEW_PROCESS: return "newProcess";
+            case GET_SELINUX_CONTEXT: return "getSELinuxContext";
+            case GET_SYSTEM_PROPERTY: return "getSystemProperty";
+            case SET_SYSTEM_PROPERTY: return "setSystemProperty";
+            case ADD_USER_SERVICE: return "addUserService";
+            case REMOVE_USER_SERVICE: return "removeUserService";
+            case ATTACH_APPLICATION_LEGACY: return "attachApplication(legacy)";
+            case REQUEST_PERMISSION: return "requestPermission";
+            case CHECK_SELF_PERMISSION: return "checkSelfPermission";
+            case SHOULD_SHOW_RATIONALE: return "shouldShowRequestPermissionRationale";
+            case ATTACH_APPLICATION: return "attachApplication";
+            case EXIT: return "exit";
+            case ATTACH_USER_SERVICE: return "attachUserService";
+            case DISPATCH_PACKAGE_CHANGED: return "dispatchPackageChanged";
+            case IS_HIDDEN: return "isHidden";
+            case DISPATCH_PERMISSION_CONFIRMATION_RESULT: return "dispatchPermissionConfirmationResult";
+            case GET_FLAGS_FOR_UID: return "getFlagsForUid";
+            case UPDATE_FLAGS_FOR_UID: return "updateFlagsForUid";
+            default: return "code " + code;
+        }
+    }
+
+    /** Whether the method needs an approved caller (mirrors the upstream server's enforceCallingPermission). */
+    public static boolean privileged(int code) {
+        switch (code) {
+            case TRANSACT_REMOTE:
+            case GET_VERSION:
+            case GET_UID:
+            case CHECK_PERMISSION:
+            case NEW_PROCESS:
+            case GET_SELINUX_CONTEXT:
+            case GET_SYSTEM_PROPERTY:
+            case SET_SYSTEM_PROPERTY:
+            case ADD_USER_SERVICE:
+            case REMOVE_USER_SERVICE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Methods only the Shizuku manager app may call upstream; Rhizome has no such app: always refused. */
+    public static boolean managerOnly(int code) {
+        return code == EXIT || code == ATTACH_USER_SERVICE || code == GET_FLAGS_FOR_UID || code == UPDATE_FLAGS_FOR_UID;
+    }
+
+    /** Version a client is told in bindApplication. */
+    public static int replyVersion(int clientApiVersion) {
+        return clientApiVersion == -1 ? LEGACY_SERVER_VERSION : SERVER_VERSION;
+    }
+
+    /** transactRemote carries an explicit flags int only for clients of API 13 or later. */
+    public static boolean transactCarriesFlags(int clientApiVersion) {
+        return clientApiVersion >= 13;
+    }
+}

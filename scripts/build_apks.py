@@ -4,6 +4,7 @@
 Usage: python scripts/build_apks.py
 Output: dist/rhizome-manager-<v>.apk, dist/rhizome-demo-<v>.apk,
         dist/rhizome-example-module-<v>.apk (docs/MODULES.md), build/apps/helper.jar,
+        build/apps/shizuku-server.jar + dist/rhizome-shizuku-test-<v>.apk (docs/SHIZUKU.md),
         module/manager.cert (SHA-256 of the signing certificate; the daemon trusts only a
         manager signed with this key, so rebuild the module after the key changes).
 
@@ -164,11 +165,40 @@ def host_tests(proto_jar, gen):
     run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), "dev.rhizome.client.FrameChannelTest"])
 
 
+def shizuku_host_tests(proto_jar, gen):
+    """Pure-Java unit tests of the Shizuku server's core (Codes, Policy, Channel; docs/SHIZUKU.md):
+    plain javac + java on this computer, no Android classes."""
+    work = BUILD / "shizuku-host-tests"
+    shutil.rmtree(work, ignore_errors=True)
+    classes = work / "classes"
+    classes.mkdir(parents=True)
+    core = ROOT / "android" / "shizuku" / "src" / "dev" / "rhizome" / "shizuku" / "core"
+    sources = [str(p) for p in gen.rglob("*.java")]
+    sources += [str(p) for p in core.rglob("*.java")]
+    sources += [str(p) for p in (ROOT / "android" / "shizuku" / "test").rglob("*.java")]
+    argfile = work / "sources.txt"
+    argfile.write_text("\n".join(f'"{s}"'.replace("\\", "/") for s in sources), encoding="utf-8")
+    run([jdk("javac"), "--release", "11", "-Xlint:-options", "-encoding", "UTF-8", "-classpath", str(proto_jar),
+         "-d", classes, f"@{argfile}"])
+    run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), "dev.rhizome.shizuku.core.ShizukuCoreTest"])
+
+
 def build_helper(android_jar, bt, proto_jar, gen):
     """The root framework helper: a jar holding classes.dex, run with app_process.
     Shipped in the module as bin/helper.jar (see scripts/build_module.py)."""
     work, dex = compile_dex("helper", [ROOT / "android" / "helper" / "src"], android_jar, bt, proto_jar, gen)
     out = BUILD / "helper.jar"
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for d in sorted(dex.glob("*.dex")):
+            z.write(d, d.name)
+    print(f"wrote {out} ({out.stat().st_size} bytes)")
+
+
+def build_shizuku(android_jar, bt, proto_jar, gen):
+    """Rhizome's Shizuku-compatible server (docs/SHIZUKU.md): a jar holding classes.dex, run with
+    app_process by the daemon at the root and shell levels. Shipped as bin/shizuku-server.jar."""
+    work, dex = compile_dex("shizuku", [ROOT / "android" / "shizuku" / "src"], android_jar, bt, proto_jar, gen)
+    out = BUILD / "shizuku-server.jar"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for d in sorted(dex.glob("*.dex")):
             z.write(d, d.name)
@@ -209,9 +239,11 @@ def main() -> int:
     run(["protoc", f"--java_out=lite:{gen}", "-I", ROOT / "proto", ROOT / "proto" / "rhizome" / "v1" / "protocol.proto"])
 
     host_tests(proto_jar, gen)
-    for app in ("manager", "demo", "example-module"):
+    shizuku_host_tests(proto_jar, gen)
+    for app in ("manager", "demo", "example-module", "shizuku-test"):
         build_app(app, android_jar, bt, proto_jar, gen, ks, pw)
     build_helper(android_jar, bt, proto_jar, gen)
+    build_shizuku(android_jar, bt, proto_jar, gen)
 
     (ROOT / "module" / "manager.cert").write_text(cert + "\n", encoding="utf-8")
     print(f"manager certificate SHA-256: {cert} -> module/manager.cert (rebuild the module)")

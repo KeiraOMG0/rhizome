@@ -28,6 +28,7 @@ MODULE = ROOT / "module"
 # cargo-ndk ABI -> (Rust target dir, Magisk/KernelSU/APatch $ARCH name)
 ABIS = {"arm64-v8a": ("aarch64-linux-android", "arm64"), "x86_64": ("x86_64-linux-android", "x64")}
 HELPER = ROOT / "build" / "apps" / "helper.jar"  # from scripts/build_apks.py
+SHIZUKU = ROOT / "build" / "apps" / "shizuku-server.jar"  # from scripts/build_apks.py (docs/SHIZUKU.md)
 MIN_API = "29"  # Android 10; bionic property callback API needs >= 26
 
 INSTALLER = "META-INF/com/google/android/update-binary"
@@ -70,7 +71,7 @@ def add(z: zipfile.ZipFile, name: str, data: bytes) -> None:
     z.writestr(info, data)
 
 
-def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: bytes, arch: str = "arm64") -> None:
+def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: bytes, arch: str = "arm64", shizuku: bytes = None) -> None:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(module.rglob("*")):
             if f.is_dir() or f.name == ".gitkeep":
@@ -78,6 +79,8 @@ def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: by
             add(z, f.relative_to(module).as_posix(), f.read_bytes())
         add(z, "bin/rhizome-daemon", daemon)
         add(z, "bin/helper.jar", helper)
+        if shizuku is not None:
+            add(z, "bin/shizuku-server.jar", shizuku)  # optional: capability `shizuku` needs it
         if arch != "arm64":
             add(z, "bin/ARCH", (arch + "\n").encode())
 
@@ -172,7 +175,10 @@ def main() -> int:
     suffix = "" if arch == "arm64" else f"-{args.abi}"
     out = dist / f"rhizome-module-{version}{suffix}.zip"
 
-    build_zip(out, MODULE, bin_path.read_bytes(), HELPER.read_bytes(), arch)
+    if not SHIZUKU.is_file():
+        print(f"missing {SHIZUKU}; run scripts/build_apks.py first", file=sys.stderr)
+        return 1
+    build_zip(out, MODULE, bin_path.read_bytes(), HELPER.read_bytes(), arch, SHIZUKU.read_bytes())
     problems = check_zip(out)
     for p in problems:
         print(f"FAIL: {p}", file=sys.stderr)
