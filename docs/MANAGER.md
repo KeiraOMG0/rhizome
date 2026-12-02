@@ -50,6 +50,9 @@ restart the activity, so jobs keep running.
 | More › Logs: daemon, crash, supervisor, device-operations, helper, module:&lt;pkg&gt;; tail size, search, share, export | `logs <stream> [-n]` | `logs.read` (download stream) | logs.read |
 | More › Capabilities | `capabilities` | `capabilities.describe` | none |
 | More › App access | `grants`, `revoke` (and the prompt answers `grant`) | `grants.list/revoke/decide` | grants.manage |
+| More › Backup & restore: pick user apps (search, multi-select), options (Android/data, obb, caches, no stop), folder (system folder picker), progress per app, cancel | `backup <pkg...> [-o dir] [--external] [--obb] [--include-cache] [--no-stop]` | `apps.list`; `backup.create` (download stream into a new document) | packages.read; backup ⚠ |
+| More › Backup & restore: pick .rzb files, preview each manifest, options (data only / APKs only, reinstall, downgrade, other signer), restore | `restore <file...> [--data-only/--apk-only] [--reinstall] [--allow-downgrade] [--force] --confirm` | `backup.restore` (upload stream) | backup ⚠ |
+| Apps: detail › Back up | `backup <pkg>` | `backup.create` | backup ⚠ |
 
 Not applicable on the phone: `rhizome devices` (lists adb devices of a computer) and the host
 logs `logs operations` / `logs host` (files on the computer).

@@ -54,6 +54,9 @@ Commands:
   [--duration 10s] [--preset default|cpu|memory|power] [--config file.pbtxt] [-o out.perfetto-trace]
   [--force]`: records a system trace with the device's Perfetto, to open at
   https://ui.perfetto.dev ([PERFORMANCE](docs/PERFORMANCE.md)).
+- `backup <pkg...> [-o dir] [--external] [--obb] [--include-cache] [--no-stop]`, `backup --all-user`,
+  `backup inspect <file>` (offline), `restore <file...> [--reinstall] [--force]
+  [--data-only|--apk-only] --confirm`: app backup & restore as `.rzb` archives ([BACKUP](docs/BACKUP.md)).
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
@@ -70,4 +73,4 @@ traces, modules, logs and capabilities ([MANAGER](docs/MANAGER.md)). The
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [BACKUP](docs/BACKUP.md)

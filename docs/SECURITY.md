@@ -113,6 +113,21 @@ duration (120 s) and buffers (256 MiB), kills perfetto if it overruns, records o
 time in its own 0700 directory, and deletes the file whatever happens to the stream
 ([PERFORMANCE](PERFORMANCE.md#custom-configs)).
 
+## App backup & restore
+`backup` is dangerous: an archive holds every secret of the app (session cookies, tokens,
+databases), and a restore replaces app data and may install APKs. It is never granted by an
+empty request; the CLI also needs `--confirm` for `restore`, and the manager confirms every run
+and asks for the capability in its own session. The daemon treats an uploaded archive as
+untrusted: strict tar parsing (path, header and xattr limits; no absolute paths or `..`),
+extraction only through `openat`/`O_NOFOLLOW`/`O_EXCL` into a staging directory inside the app's
+own directory (no symlink or hard-link escape, no special files, setuid stripped), ownership
+set to the app's current uid (cache gid for `cache`/`code_cache`), SELinux labels recomputed
+(`restorecon -RF`), and nothing swapped in before every checksum matched. APKs are checked against
+the manifest digests and the base APK against the manifest's signer, then installed in one
+PackageInstaller session pinned to the package name. Rhizome itself, root manager apps, the adb
+bridge and (without `allow_system`) system apps are refused. Checksums give integrity, not
+authenticity: restore only archives you trust ([BACKUP](BACKUP.md#limits-read-before-relying-on-a-backup)).
+
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop
 guard (5 crashes / 60 s → stop until next boot). The module never modifies `/system`. Disable
