@@ -7,16 +7,18 @@ import android.widget.TextView;
 
 /** More: a menu of the less frequent screens, one open at a time. */
 final class MoreTab extends HostTab {
-    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4;
-    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access"};
+    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, ADVANCED = 5;
+    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Advanced mode"};
     private static final String[] HINTS = {
             "Running processes: sort, search, tree, live monitor, details, signals",
             "Rhizome modules: enable, permissions, sources, root operations, logs",
             "Daemon, crash, supervisor, operations, helper and module logs",
             "What this device supports and what the manager may use",
             "Apps that use Rhizome: approve requests, revoke access",
+            "Let the manager install apps, write files and signal processes (off by default)",
     };
     private TextView accessHint;
+    private TextView advancedHint;
 
     MoreTab(MainActivity a) {
         super(a, NAMES, true);
@@ -24,7 +26,7 @@ final class MoreTab extends HostTab {
 
     @Override
     MainActivity.Tab[] children() {
-        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a)};
+        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new AdvancedTab(a)};
     }
 
     LogsTab logs() {
@@ -47,6 +49,7 @@ final class MoreTab extends HostTab {
             TextView hint = Ui.muted(a, HINTS[i], 13);
             row.addView(hint);
             if (i == ACCESS) accessHint = hint;
+            if (i == ADVANCED) advancedHint = hint;
             content.addView(Ui.divider(a));
             content.addView(row);
         }
@@ -65,6 +68,16 @@ final class MoreTab extends HostTab {
                 accessHint.setAlpha(1f);
             } else {
                 accessHint.setText(HINTS[ACCESS]);
+            }
+        }, e -> { });
+        call(Daemon::advancedGet, (h, m) -> {
+            if (advancedHint == null || m == null) return;
+            if (m.getEnabled()) {
+                advancedHint.setText("ON: " + String.join(", ", m.getCapabilitiesList()));
+                advancedHint.setTextColor(Ui.AMBER);
+                advancedHint.setAlpha(1f);
+            } else {
+                advancedHint.setText(HINTS[ADVANCED]);
             }
         }, e -> { });
     }
