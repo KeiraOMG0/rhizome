@@ -18,6 +18,7 @@ from `SO_PEERCRED` + `SO_PEERSEC`:
 | uid 0 | all detected capabilities |
 | uid 2000, not adbd (adb shell, Shizuku-in-adb-mode) | `device.read` only, to prevent Shizuku apps escalating to root |
 | any app | **nothing** unless the user granted that app (grant store: M1.5) |
+| the manager app (pinned certificate) | non-dangerous + `grants.manage`; dangerous ones only in [advanced mode](#manager-advanced-mode) |
 
 Dangerous capabilities need an explicit request in the handshake **and** an explicit CLI flag.
 
@@ -102,6 +103,50 @@ phone, so the rules refuse when in doubt (code: `android/daemon/src/fswrite.rs`)
 CLI: `rhizome fs rm` needs `--confirm`; replacing an existing file (`push`) or destination
 (`mv`) needs `--force`. `mkdir`, `chmod`, `chown` and pushing a new file need no extra flag beyond the
 explicit `files.write` request.
+
+## Manager advanced mode
+Two tiers for the manager app (owner decision): **standard** (default) and **advanced (off by
+default)**. Standard: the manager, recognised by package name **and** its pinned signing
+certificate, holds the detected non-dangerous capabilities plus `grants.manage`. Advanced: it
+may additionally be granted the dangerous capabilities in a stored allowed list
+(`packages.manage`, `files.write`, `process.control`, `system.control`, `kernel.interface`,
+`mod.*` = every enabled root module's `mod.<package>`, or one `mod.<package>`); never
+`grants.manage` widening or anything else. Code: `crates/core/src/advanced.rs` (rules),
+`android/daemon/src/manager_mode.rs` (state).
+
+- **Still per action.** Advanced mode only widens what the manager *may* be granted. Each
+  dangerous capability is granted only when the session names it in `Hello` (an empty request
+  never gets one), exactly like the CLI asks for `files.write` only for write commands. The
+  manager opens a separate session per dangerous action, after its own confirmation dialog.
+- **Who can change it.** Host and root always (`rhizome manager advanced on|off [--caps ...]`).
+  The manager itself through `manager.advanced.set` (needs `grants.manage`), unless the daemon
+  config sets `manager.allow_self_advanced = false` (default true; an invalid value counts as
+  false). Turning it **off** is always allowed for the manager. Ordinary apps can never hold
+  `grants.manage`, so they cannot reach it; shell peers only read it (`manager.advanced.get`,
+  `device.read`).
+- **Why self-enable is allowed by default.** The manager is pinned by certificate (a
+  re-signed or look-alike app is an ordinary app); the user must confirm in the app with the
+  device's lock-screen credential (`KeyguardManager.createConfirmDeviceCredentialIntent`), or
+  type a confirmation word when the phone has no secure lock screen; the choice is audited and
+  can be revoked from the host or root at any time, and the config can take self-enable away.
+  Residual risk: code running *as* the manager (or something that can drive its UI, which the
+  confirm buttons resist with `filterTouchesWhenObscured`) gets what the list allows; the
+  credential check is enforced by the app, not the daemon.
+- **State** `<state>/manager.json`: `{enabled, capabilities, changed_at_ms, changed_by}`,
+  mode 0600, written atomically (tmp + fsync + rename) **before** the change takes effect (a
+  failed save changes nothing). Fail closed: a missing file is off; a corrupt file, an invalid
+  capability list, or a file writable by group/others or not owned by the daemon is moved
+  aside to `manager.json.corrupt` (or ignored) and the mode starts off, with a warning. A
+  change applies to new sessions; the daemon logs a warning at start while it is on.
+- **Audit.** Every `manager.advanced.set` (served or refused) is in `daemon.log` (an `audit`
+  line with the peer and result, plus `manager advanced mode on: ... (changed by manager)`)
+  and in `operations.jsonl` with target `on: <list>` or `off`.
+
+`apps.install` from an upload (used by the manager) needs only `packages.manage`: the bytes go
+to a daemon-chosen file in `<state>/tmp` (directory 0700, file 0600, `O_EXCL|O_NOFOLLOW`),
+exactly the announced size (at most 2 GiB, free space checked first), and the file is deleted
+after the install whatever the outcome, also when the client disconnects. No client-chosen path
+is involved, so it needs no `files.write`.
 
 ## Performance (M6)
 `performance` is not dangerous: it reads counters (CPU, memory, I/O, power, thermal) and process
