@@ -53,8 +53,20 @@ public final class Fetch {
         return c.getInputStream();
     }
 
+    private static StoreException net(String u, IOException e) {
+        return new StoreException("Network error for " + u + ": " + e.getMessage());
+    }
+
     /** GET into memory, at most {@code max} bytes. */
-    public static byte[] get(String u, long max) throws IOException, StoreException {
+    public static byte[] get(String u, long max) throws StoreException {
+        try {
+            return getRaw(u, max);
+        } catch (IOException e) {
+            throw net(u, e);
+        }
+    }
+
+    private static byte[] getRaw(String u, long max) throws IOException, StoreException {
         try (InputStream in = open(u, max)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[16 * 1024];
@@ -71,7 +83,15 @@ public final class Fetch {
      * GET an APK of exactly {@code size} bytes into {@code dest}; returns its SHA-256 (hex).
      * {@code progress} gets bytes received; {@code cancelled} is polled between reads.
      */
-    public static String download(String u, long size, File dest, LongConsumer progress, BooleanSupplier cancelled) throws IOException, StoreException {
+    public static String download(String u, long size, File dest, LongConsumer progress, BooleanSupplier cancelled) throws StoreException {
+        try {
+            return downloadRaw(u, size, dest, progress, cancelled);
+        } catch (IOException e) {
+            throw net(u, e);
+        }
+    }
+
+    private static String downloadRaw(String u, long size, File dest, LongConsumer progress, BooleanSupplier cancelled) throws IOException, StoreException {
         MessageDigest sha;
         try {
             sha = MessageDigest.getInstance("SHA-256");
