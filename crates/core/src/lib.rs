@@ -4,6 +4,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod adb;
+pub mod backup;
 pub mod capability;
 pub mod client;
 pub mod connect;
