@@ -61,7 +61,7 @@ impl Extractor {
         let staging_name = c(&format!("{STAGING_PREFIX}{id:016x}"))?;
         sys::mkdir_at(target_fd.as_raw_fd(), &staging_name, 0o700)?;
         let staging = sys::open_subdir(target_fd.as_raw_fd(), &staging_name)?;
-        let mut x = Self {
+        let x = Self {
             part: part.into(),
             target: target.into(),
             target_fd,
@@ -262,7 +262,7 @@ impl Extractor {
         for (key, dir) in [(c"user.inode_cache", c"cache"), (c"user.inode_code_cache", c"code_cache")] {
             if sys::get_xattr_fd(t, key).is_some_and(|v| v.len() == 8) {
                 if let Ok(Some(st)) = sys::lstat_at(t, dir) {
-                    let _ = sys::set_xattr_fd(t, key, &(st.st_ino as u64).to_ne_bytes());
+                    let _ = sys::set_xattr_fd(t, key, &st.st_ino.to_ne_bytes());
                 }
             }
         }

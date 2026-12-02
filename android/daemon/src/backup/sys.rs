@@ -75,13 +75,13 @@ pub fn lstat_at(dir: RawFd, name: &CStr) -> io::Result<Option<libc::stat>> {
 }
 
 pub fn is_dir(st: &libc::stat) -> bool {
-    (st.st_mode as u32 & libc::S_IFMT as u32) == libc::S_IFDIR as u32
+    (st.st_mode & libc::S_IFMT) == libc::S_IFDIR
 }
 pub fn is_reg(st: &libc::stat) -> bool {
-    (st.st_mode as u32 & libc::S_IFMT as u32) == libc::S_IFREG as u32
+    (st.st_mode & libc::S_IFMT) == libc::S_IFREG
 }
 pub fn is_lnk(st: &libc::stat) -> bool {
-    (st.st_mode as u32 & libc::S_IFMT as u32) == libc::S_IFLNK as u32
+    (st.st_mode & libc::S_IFMT) == libc::S_IFLNK
 }
 
 /// Names in a directory (without `.` / `..`), sorted bytewise.
@@ -205,10 +205,10 @@ pub fn entry_meta(rel: &str, st: &libc::stat, kind: Kind, xattrs: Vec<(String, V
         path: rel.into(),
         size: if kind == Kind::File { st.st_size as u64 } else { 0 },
         kind,
-        mode: st.st_mode as u32 & 0o7777,
+        mode: st.st_mode & 0o7777,
         uid: st.st_uid,
         gid: st.st_gid,
-        mtime: st.st_mtime as i64,
+        mtime: st.st_mtime,
         xattrs,
     }
 }
