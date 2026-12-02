@@ -155,6 +155,26 @@ public final class DaemonClient implements Closeable {
         }
     }
 
+    /**
+     * Starts a terminal session ({@code terminal.open}, or {@code terminal.open.root} when
+     * {@code root}; advanced tier, docs/TERMINAL.md). The session must have been granted the
+     * capability {@code terminal} / {@code terminal.root}. The connection then belongs to the
+     * returned stream: read it on one thread ({@link TerminalStream#next}), write input from any
+     * other; {@link #close} ends it (the daemon then kills the shell's process group). Sets the
+     * read timeout to 0 (the daemon has its own idle timeout).
+     */
+    public TerminalStream openTerminal(boolean root, String command, boolean pty, int rows, int cols, String term)
+            throws IOException, DaemonException {
+        try {
+            TerminalStream t = TerminalStream.open(new DataInputStream(socket.getInputStream()),
+                    new DataOutputStream(socket.getOutputStream()), root, command, pty, rows, cols, term);
+            socket.setSoTimeout(0);
+            return t;
+        } catch (FrameChannel.Failure f) {
+            throw DaemonException.of(f);
+        }
+    }
+
     @Override
     public void close() {
         try {

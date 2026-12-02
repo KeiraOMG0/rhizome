@@ -19,6 +19,8 @@ public final class Capabilities {
             case "kernel.interface": return "Use kernel and root-provider interfaces";
             case "grants.manage": return "Manage which apps may use Rhizome and answer their requests";
             case "logs.read": return "Read Rhizome's own logs";
+            case "terminal": return "Open a shell as uid 2000 (adb shell user) on the device";
+            case "terminal.root": return "Open a root shell on the device (full control)";
             default: return cap;
         }
     }
@@ -32,6 +34,8 @@ public final class Capabilities {
             case "system.control":
             case "kernel.interface":
             case "grants.manage":
+            case "terminal":
+            case "terminal.root":
                 return true;
             default:
                 return false;
