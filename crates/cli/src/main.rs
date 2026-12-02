@@ -11,6 +11,8 @@ mod modules;
 mod perf;
 mod process;
 mod output;
+mod fetch;
+mod store;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -102,6 +104,8 @@ enum Cmd {
     /// Performance: one snapshot (CPU, memory, GPU, disks, network, power, thermal, top
     /// processes), `watch` (live) or `trace` (Perfetto). Needs the performance capability.
     Perf(perf::PerfArgs),
+    /// Module store: signed repositories, search, install, updates; repository builder (docs/STORE.md).
+    Store(store::StoreArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -524,6 +528,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Modules { cmd } => modules::run(cli, &adb, cmd.as_ref(), timeout, log.as_ref()),
         Cmd::Perf(a) => perf::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Store(a) => store::run(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;

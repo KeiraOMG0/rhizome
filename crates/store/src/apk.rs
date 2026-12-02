@@ -64,6 +64,25 @@ pub fn read_bytes(data: &[u8]) -> Result<ApkInfo, StoreError> {
     Ok(info)
 }
 
+/// The downloaded bytes must be exactly what the signed index describes.
+pub fn verify_download(data: &[u8], m: &crate::index::Module, v: &crate::index::Version) -> Result<(), StoreError> {
+    if data.len() as u64 != v.size {
+        return Err(StoreError::Apk(format!("{} bytes, the index says {}", data.len(), v.size)));
+    }
+    let sha = crate::sha256_hex(data);
+    if sha != v.sha256 {
+        return Err(StoreError::Apk(format!("SHA-256 {sha} does not match the index ({})", v.sha256)));
+    }
+    let info = read_bytes(data)?;
+    if info.cert_sha256 != v.cert_sha256 {
+        return Err(StoreError::Apk(format!("signed by {}, the index says {}", info.cert_sha256, v.cert_sha256)));
+    }
+    if info.package != m.package || info.version_code != v.version_code {
+        return Err(StoreError::Apk(format!("contains {} {} but the index says {} {}", info.package, info.version_code, m.package, v.version_code)));
+    }
+    Ok(())
+}
+
 fn u16_at(b: &[u8], at: usize) -> Result<u16, StoreError> {
     b.get(at..at + 2).map(|x| u16::from_le_bytes([x[0], x[1]])).ok_or_else(|| err("truncated"))
 }
@@ -144,7 +163,7 @@ fn string_pool(b: &[u8], chunk: usize) -> Result<Vec<String>, StoreError> {
         let s = if flags & UTF8_FLAG != 0 {
             // u8 lengths (1 or 2 bytes each): chars, then bytes.
             let mut q = off;
-            let mut len8 = |q: &mut usize| -> Result<usize, StoreError> {
+            let len8 = |q: &mut usize| -> Result<usize, StoreError> {
                 let a = *b.get(*q).ok_or_else(|| err("truncated"))? as usize;
                 *q += 1;
                 if a & 0x80 != 0 {
@@ -325,5 +344,30 @@ mod tests {
         if let Ok(want) = std::fs::read_to_string(root.join("module/manager.cert")) {
             assert_eq!(i.cert_sha256, want.trim());
         }
+    }
+
+    #[test]
+    fn download_must_match_the_index() {
+        let data = testapk::apk(&testapk::module_manifest("dev.rhizome.example", 9, "0.9.0", true, false), b"CERT", true);
+        let mut m = crate::index::tests::sample().modules.remove(0);
+        let v = &mut m.versions[0];
+        v.size = data.len() as u64;
+        v.sha256 = crate::sha256_hex(&data);
+        v.cert_sha256 = crate::sha256_hex(b"CERT");
+        let good = m.clone();
+        verify_download(&data, &good, &good.versions[0]).unwrap();
+        let mut bad = data.clone();
+        bad[40] ^= 1;
+        assert!(verify_download(&bad, &good, &good.versions[0]).is_err());
+        assert!(verify_download(&data[..data.len() - 1], &good, &good.versions[0]).is_err());
+        let mut wrong_cert = good.clone();
+        wrong_cert.versions[0].cert_sha256 = "e".repeat(64);
+        assert!(verify_download(&data, &wrong_cert, &wrong_cert.versions[0]).unwrap_err().to_string().contains("signed by"));
+        let mut wrong_pkg = good.clone();
+        wrong_pkg.package = "com.other.pkg".into();
+        assert!(verify_download(&data, &wrong_pkg, &wrong_pkg.versions[0]).is_err());
+        let mut wrong_code = good.clone();
+        wrong_code.versions[0].version_code = 10;
+        assert!(verify_download(&data, &wrong_code, &wrong_code.versions[0]).is_err());
     }
 }

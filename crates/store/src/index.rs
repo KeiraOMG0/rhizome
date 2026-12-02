@@ -83,7 +83,7 @@ impl Module {
     /// Versions, newest (highest version code) first.
     pub fn versions_desc(&self) -> Vec<&Version> {
         let mut v: Vec<&Version> = self.versions.iter().collect();
-        v.sort_by(|a, b| b.version_code.cmp(&a.version_code));
+        v.sort_by_key(|x| std::cmp::Reverse(x.version_code));
         v
     }
 }

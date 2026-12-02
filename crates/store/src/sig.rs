@@ -29,7 +29,7 @@ pub fn parse_public_key(s: &str) -> Result<VerifyingKey, StoreError> {
 /// Fingerprint shown when a repository is added: first 16 bytes of SHA-256(key), grouped.
 pub fn fingerprint(key: &[u8; 32]) -> String {
     let h = crate::sha256_hex(key);
-    h[..32].as_bytes().chunks(4).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(" ")
+    h.as_bytes()[..32].chunks(4).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(" ")
 }
 
 /// Verifies the detached signature text (`index.json.sig`) over `message`.

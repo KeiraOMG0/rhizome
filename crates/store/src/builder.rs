@@ -133,7 +133,7 @@ pub fn build_index(apks: &[(PathBuf, ApkInfo)], meta: &RepoMeta) -> Result<(Inde
         });
     }
     for m in modules.values_mut() {
-        m.versions.sort_by(|a, b| b.version_code.cmp(&a.version_code));
+        m.versions.sort_by_key(|v| std::cmp::Reverse(v.version_code));
     }
     let ix = Index {
         format: index::FORMAT,
