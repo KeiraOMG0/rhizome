@@ -16,6 +16,7 @@ use crate::oplog::{OperationLog, OperationRecord};
 use crate::peer::{allowed_capabilities, PeerClass};
 use crate::registry::{self, OperationSpec, Route, StreamKind};
 use crate::stream::{self, Download, UploadSink};
+use crate::terminal::{self, DuplexFactory, TerminalSession};
 use crate::{DAEMON_NAME, VERSION};
 
 /// Facts reported in the handshake. Gathered once per daemon start.
@@ -80,6 +81,12 @@ pub trait DeviceBackend {
     /// sent: an `Err` here refuses the upload without the host transferring anything.
     fn upload(&self, req: &v1::Request) -> Result<Box<dyn UploadSink + '_>, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no upload backend for the operation"))
+    }
+    /// `terminal.open` / `terminal.open.root` (advanced tier, docs/TERMINAL.md): starts a shell
+    /// and returns its two halves; the session runs the duplex stream. Called after capability
+    /// checks. `peer_class` is the class reported in the handshake (for the audit log).
+    fn terminal(&self, req: &v1::Request, _peer: &PeerClass, _peer_class: &str) -> Result<TerminalSession, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no terminal backend"))
     }
     /// modules.list / modules.enable / modules.disable. Called after capability checks.
     fn modules(&self, operation: &str, _body: Option<&request::Body>) -> Result<v1::ModuleList, ApiError> {
@@ -204,6 +211,24 @@ where
     S: Read + Write,
     B: DeviceBackend + ?Sized,
 {
+    serve_inner(stream, None, peer, backend, log, extra)
+}
+
+/// [`serve`] on a transport that can open a second (write) handle on the same connection,
+/// which duplex operations (the terminal) need. Without one they are refused.
+pub fn serve_split<S, B>(stream: &mut S, split: DuplexFactory<'_>, peer: &PeerClass, backend: &B, log: &dyn OperationLog, extra: &[OperationSpec]) -> SessionEnd
+where
+    S: Read + Write,
+    B: DeviceBackend + ?Sized,
+{
+    serve_inner(stream, Some(split), peer, backend, log, extra)
+}
+
+fn serve_inner<S, B>(stream: &mut S, split: Option<DuplexFactory<'_>>, peer: &PeerClass, backend: &B, log: &dyn OperationLog, extra: &[OperationSpec]) -> SessionEnd
+where
+    S: Read + Write,
+    B: DeviceBackend + ?Sized,
+{
     // ---- handshake
     let hello = match read_frame(stream) {
         Ok(Frame { kind: Some(frame::Kind::Hello(h)) }) => h,
@@ -290,6 +315,7 @@ where
         let (outcome, end) = match check(&req, &granted, backend, extra) {
             Ok(spec) if spec.stream_for(req.body.as_ref()) == StreamKind::Download => stream::serve_download(stream, &req, backend),
             Ok(spec) if spec.stream_for(req.body.as_ref()) == StreamKind::Upload => stream::serve_upload(stream, &req, backend),
+            Ok(spec) if spec.stream_for(req.body.as_ref()) == StreamKind::Duplex => terminal::serve_duplex(stream, split, &req, backend, peer, class_name),
             checked => {
                 let result = match checked {
                     Ok(spec) => dispatch(spec, &req, &granted, backend, class_name),

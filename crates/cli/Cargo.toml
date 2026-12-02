@@ -20,3 +20,10 @@ serde_json.workspace = true
 # module store (docs/STORE.md): index/signature rules, and HTTPS fetching on the host
 rhizome-store.workspace = true
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
+
+# `rhizome shell` (raw console). Windows: console VT modes; unix hosts: termios.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

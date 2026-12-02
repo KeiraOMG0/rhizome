@@ -108,6 +108,12 @@ final class AdvancedTab extends MainActivity.Tab {
 
         content.addView(Ui.bold(a, "Capabilities the manager may be given", 15));
         List<String> current = m.getEnabled() || m.getCapabilitiesCount() > 0 ? m.getCapabilitiesList() : m.getAvailableList();
+        // The terminal (advanced tier) is never ticked by default: it must be chosen by name.
+        if (!(m.getEnabled() || m.getCapabilitiesCount() > 0)) {
+            List<String> d = new ArrayList<>(current);
+            d.removeIf(c -> c.startsWith("terminal"));
+            current = d;
+        }
         Map<String, CheckBox> boxes = new LinkedHashMap<>();
         for (String cap : m.getAvailableList()) {
             CheckBox cb = Ui.check(a, cap + "  ⚠", current.contains(cap));
@@ -146,6 +152,8 @@ final class AdvancedTab extends MainActivity.Tab {
             }
             Ui.confirm(a, "Turn on advanced mode?", "The manager app may then be granted, per action:\n\n• "
                             + String.join("\n• ", picked) + "\n\nThese run as root on this phone and can break apps or data. "
+                            + (picked.stream().anyMatch(c -> c.startsWith("terminal")) ? "The terminal gives the manager a shell"
+                            + (picked.contains("terminal.root") ? " (and a root shell)" : "") + " on this phone, only while the daemon config enables it. " : "")
                             + "Only turn this on if you understand the risk.", "Continue", true,
                     () -> confirmUser(() -> set(true, picked)));
         });

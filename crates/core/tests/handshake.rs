@@ -159,7 +159,11 @@ fn describe_needs_no_requested_capability_and_lists_every_core_capability() {
     let mut c = Client::handshake(s, "SER", &[]).unwrap();
     let l = c.describe(&NullLog).unwrap();
     let names: Vec<&str> = l.capabilities.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names.len(), 16); // + boot.read, rescue (boot & rescue), backup
+    assert_eq!(names.len(), 18); // + boot.read, rescue (boot & rescue), backup; terminal, terminal.root (advanced)
+    let t = find(&l, "terminal.root");
+    assert!(!t.detected && !t.granted && t.dangerous);
+    assert_eq!(t.tier, "advanced");
+    assert_eq!(t.operations, vec!["terminal.open.root"]);
     assert_eq!(names[0], "device.read");
     assert!(names.contains(&"grants.manage") && names.contains(&"kernel.interface"));
 

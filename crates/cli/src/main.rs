@@ -13,6 +13,7 @@ mod manager;
 mod modules;
 mod perf;
 mod process;
+mod shell;
 mod rescue;
 mod output;
 mod fetch;
@@ -108,6 +109,9 @@ enum Cmd {
     /// Performance: one snapshot (CPU, memory, GPU, disks, network, power, thermal, top
     /// processes), `watch` (live) or `trace` (Perfetto). Needs the performance capability.
     Perf(perf::PerfArgs),
+    /// Shell on the device (uid 2000, or --root): interactive, or `-c COMMAND` with its exit
+    /// code. Advanced tier: off unless the daemon config enables the terminal (docs/TERMINAL.md).
+    Shell(shell::ShellArgs),
     /// The manager app: `manager advanced [status|on|off] [--caps ...]` (manager advanced mode).
     Manager {
         #[command(subcommand)]
@@ -163,8 +167,8 @@ enum ManagerCmd {
         #[arg(value_enum, default_value_t = manager::AdvancedAction::Status)]
         action: manager::AdvancedAction,
         /// With `on`: comma-separated dangerous capabilities (packages.manage, files.write,
-        /// process.control, system.control, kernel.interface, mod.* or mod.<package>), or `all`
-        /// (the default).
+        /// process.control, system.control, kernel.interface, terminal, terminal.root, mod.* or
+        /// mod.<package>), or `all` (the default; it leaves the terminal out).
         #[arg(long, value_delimiter = ',')]
         caps: Vec<String>,
     },
@@ -580,6 +584,11 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Modules { cmd } => modules::run(cli, &adb, cmd.as_ref(), timeout, log.as_ref()),
         Cmd::Perf(a) => perf::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Shell(a) => {
+            let code = shell::run(cli, &adb, a, timeout, log.as_ref())?;
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+            std::process::exit(code.clamp(0, 255));
+        }
         Cmd::Manager { cmd: ManagerCmd::Advanced { action, caps } } => {
             if !caps.is_empty() && *action != manager::AdvancedAction::On {
                 return Err(ApiError::new(rhizome_core::ErrorCode::InvalidRequest, "manager.advanced.set", "--caps goes with `on`").backend("host"));
@@ -636,6 +645,17 @@ mod tests {
     fn cli_definition_is_valid() {
         use clap::CommandFactory;
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn shell_command_parses() {
+        use clap::Parser;
+        let c = super::Cli::try_parse_from(["rhizome", "shell"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Shell(a) if !a.root && a.command.is_none()));
+        let c = super::Cli::try_parse_from(["rhizome", "shell", "--root", "-c", "id; exit 3"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Shell(a) if a.root && a.command.as_deref() == Some("id; exit 3")));
+        assert!(matches!(super::Cli::try_parse_from(["rhizome", "shell", "-t", "-c", "top"]).unwrap().cmd, super::Cmd::Shell(a) if a.tty));
+        assert!(super::Cli::try_parse_from(["rhizome", "shell", "-t", "-T"]).is_err());
     }
 
     #[test]

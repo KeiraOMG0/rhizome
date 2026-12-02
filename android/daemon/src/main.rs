@@ -40,6 +40,7 @@ mod procs;
 mod provider;
 mod rescue;
 mod rotate;
+mod terminal;
 #[cfg(unix)]
 mod server;
 mod workers;
@@ -65,7 +66,7 @@ mod unix_main {
     use rhizome_core::oplog::{JsonLinesLog, NullLog, OperationLog};
     use rhizome_core::peer::PeerClass;
     use rhizome_core::capability::Capability;
-    use rhizome_core::session::{serve, AppAccess, DeviceBackend, DeviceFacts};
+    use rhizome_core::session::{AppAccess, DeviceBackend, DeviceFacts};
     use rhizome_core::{ApiError, DAEMON_SOCKET};
     use rhizome_protocol::v1;
 
@@ -143,6 +144,8 @@ mod unix_main {
         diag: crate::diag::Diag,
         /// Performance (M6): perf.snapshot / perf.stream / perf.trace.
         perf: crate::perf::Perf,
+        /// Terminal (advanced tier): terminal.open / terminal.open.root.
+        terminals: crate::terminal::Terminals,
         /// Manager advanced mode (`<state>/manager.json`).
         mode: crate::manager_mode::ManagerMode,
         /// `<state>/tmp` for apps.install uploads; `None` without --state-dir.
@@ -341,6 +344,14 @@ mod unix_main {
             let r = if let Some(v1::request::Body::PerfSnapshot(r)) = &req.body { Some(r) } else { None };
             self.perf.snapshot(r).map(v1::response::Result::PerfSnapshot)
         }
+        fn terminal(&self, req: &v1::Request, peer: &PeerClass, peer_class: &str) -> Result<rhizome_core::terminal::TerminalSession, ApiError> {
+            let who = match peer {
+                PeerClass::App { uid } => format!("{peer_class} uid={uid}"),
+                other => other.as_str().to_string(),
+            };
+            self.terminals.open(req, &who)
+        }
+
         fn manager_advanced(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
             let r = self.mode.handle(&req.operation, req.body.as_ref(), peer_class);
             if req.operation == "manager.advanced.set" {
@@ -515,6 +526,13 @@ mod unix_main {
             snap.detected.insert(Capability::Network);
             // perf.* (M6): procfs/sysfs metrics and the platform perfetto; read-only.
             snap.detected.insert(Capability::Performance);
+            // Terminal (advanced tier): only when the owner switched it on in the config.
+            if cfg.terminal.shell_enabled() {
+                snap.detected.insert(Capability::Terminal);
+            }
+            if cfg.terminal.root_enabled() {
+                snap.detected.insert(Capability::TerminalRoot);
+            }
         }
         if log_dir.is_some() {
             snap.detected.insert(Capability::LogsRead);
@@ -659,6 +677,10 @@ mod unix_main {
         }
         let tmp_dir = args.state_dir.as_ref().map(|d| d.join("tmp"));
         let perf = crate::perf::Perf::new(crate::perf::Sampler::default(), crate::perf::trace::Tracer::new(args.state_dir.as_ref().map(|d| d.join("tmp")), snap.facts.android_api));
+        if cfg.terminal.shell_enabled() {
+            warn!("terminal.enabled = true: the advanced-tier terminal is available (root: {})", cfg.terminal.root_enabled());
+        }
+        let terminals = crate::terminal::Terminals::new(cfg.terminal.clone(), args.state_dir.as_deref(), detect::selinux_mode() != v1::SelinuxMode::Disabled);
         let backup = crate::backup::Backup::new(crate::backup::Ctx {
             workers: workers.clone(),
             tmp_dir: args.state_dir.as_ref().map(|d| d.join("tmp")).unwrap_or_else(|| "/data/local/tmp".into()),
@@ -666,12 +688,13 @@ mod unix_main {
             android_release: snap.facts.android_release.clone(),
             model: snap.facts.model.clone(),
         });
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.
             let mut stdio = StdioStream;
-            let end = serve(&mut stdio, &PeerClass::Root, backend.as_ref(), oplog.as_ref());
+            let split = || -> std::io::Result<Box<dyn rhizome_core::terminal::DuplexWriter>> { Ok(Box::new(StdioStream)) };
+            let end = rhizome_core::session::serve_split(&mut stdio, &split, &PeerClass::Root, backend.as_ref(), oplog.as_ref(), &[]);
             info!("stdio session ended: {end:?}");
             return 0;
         }
@@ -739,5 +762,11 @@ mod unix_main {
         fn flush(&mut self) -> std::io::Result<()> {
             std::io::stdout().lock().flush()
         }
+    }
+    /// The terminal's second handle in --stdio mode: stdout (stdin is the read side). There
+    /// is no socket to shut down: a vanished host ends stdin, which ends the session.
+    impl rhizome_core::terminal::DuplexWriter for StdioStream {
+        fn shutdown(&mut self) {}
+        fn set_idle_read_timeout(&mut self, _enabled: bool) {}
     }
 }

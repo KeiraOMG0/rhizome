@@ -52,6 +52,9 @@ pub struct Config {
     /// name -> source names. Names are checked by the source layer (unknown ones are skipped
     /// with a warning); a runtime chain from `diag.sources.set` overrides these.
     pub source_chains: BTreeMap<String, Vec<String>>,
+    /// `terminal.enabled` / `terminal.root` / `terminal.max_sessions` / `terminal.idle_timeout`
+    /// (advanced tier, docs/TERMINAL.md). Off unless set.
+    pub terminal: crate::terminal::TerminalConfig,
     /// `manager.allow_self_advanced`: whether the manager app may turn manager advanced mode on
     /// itself (`manager.advanced.set`). Default true; an invalid value means false (the
     /// restrictive choice). Host and root can always change it; turning it off is always allowed.
@@ -60,7 +63,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30, files_allow_protected: false, source_chains: BTreeMap::new(), manager_allow_self_advanced: true }
+        Self { enabled: true, autostart: true, log_level: LogLevel::Info, max_connections: 8, webui_enabled: false, diagnostics_enabled: false, prompt_timeout_secs: 30, files_allow_protected: false, source_chains: BTreeMap::new(), manager_allow_self_advanced: true, terminal: Default::default() }
     }
 }
 
@@ -123,6 +126,22 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             "files.allow_protected" => match parse_bool(v) {
                 Some(b) => cfg.files_allow_protected = b,
                 None => bad(&mut problems),
+            },
+            "terminal.enabled" => match parse_bool(v) {
+                Some(b) => cfg.terminal.enabled = b,
+                None => bad(&mut problems),
+            },
+            "terminal.root" => match parse_bool(v) {
+                Some(b) => cfg.terminal.root = b,
+                None => bad(&mut problems),
+            },
+            "terminal.max_sessions" => match v.parse::<usize>() {
+                Ok(m) if (1..=16).contains(&m) => cfg.terminal.max_sessions = m,
+                _ => bad(&mut problems),
+            },
+            "terminal.idle_timeout" => match v.parse::<u64>() {
+                Ok(t) if t <= 7 * 24 * 3600 => cfg.terminal.idle_timeout_secs = t,
+                _ => bad(&mut problems),
             },
             "manager.allow_self_advanced" => match parse_bool(v) {
                 Some(b) => cfg.manager_allow_self_advanced = b,
@@ -190,6 +209,28 @@ mod tests {
         assert_eq!(c.source_chains.get("thermal").unwrap(), &vec!["dumpsys".to_string()]);
         assert!(!c.source_chains.contains_key("weather") && !c.source_chains.contains_key("display"));
         assert!(Config::default().source_chains.is_empty());
+    }
+
+    #[test]
+    fn terminal_is_off_unless_set() {
+        let d = Config::default().terminal;
+        assert!(!d.enabled && !d.root && d.max_sessions == 4 && d.idle_timeout_secs == 3600);
+        let (c, p) = parse("terminal.enabled = true
+terminal.root = yes
+terminal.max_sessions = 2
+terminal.idle_timeout = 0
+");
+        assert!(p.is_empty(), "{p:?}");
+        assert!(c.terminal.root_enabled() && c.terminal.max_sessions == 2 && c.terminal.idle_timeout_secs == 0);
+        // A corrupt value never switches the terminal on.
+        let (c, p) = parse("terminal.enabled = maybe
+terminal.root = 1
+terminal.max_sessions = 99
+terminal.idle_timeout = -1
+");
+        assert_eq!(p.len(), 3, "{p:?}");
+        assert!(!c.terminal.shell_enabled() && !c.terminal.root_enabled(), "root alone does not enable it");
+        assert_eq!(c.terminal.max_sessions, 4);
     }
 
     #[test]
