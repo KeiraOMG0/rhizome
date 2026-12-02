@@ -16,12 +16,23 @@
 use rhizome_protocol::v1;
 use serde::{Deserialize, Serialize};
 
-use crate::capability::{Capability, CapabilitySet};
+use crate::capability::{Capability, CapabilitySet, Tier};
 use crate::error::{ApiError, ErrorCode};
 
 /// Core dangerous capabilities that advanced mode can give the manager. `grants.manage` is not
-/// listed: the manager holds it anyway.
-pub const ADVANCEABLE: &[Capability] = &[Capability::PackagesManage, Capability::FilesWrite, Capability::ProcessControl, Capability::SystemControl, Capability::KernelInterface];
+/// listed: the manager holds it anyway. The advanced-tier terminal (`terminal`,
+/// `terminal.root`, docs/TERMINAL.md) can be listed, but only by name: "all" (or an empty
+/// list) leaves it out ([`default_list`]), and it is granted only while the daemon config
+/// enables it (it is not detected otherwise, and negotiation needs detected capabilities).
+pub const ADVANCEABLE: &[Capability] = &[
+    Capability::PackagesManage,
+    Capability::FilesWrite,
+    Capability::ProcessControl,
+    Capability::SystemControl,
+    Capability::KernelInterface,
+    Capability::Terminal,
+    Capability::TerminalRoot,
+];
 
 /// Stored list entry meaning "every root module's `mod.<package>`".
 pub const ALL_MODULES: &str = "mod.*";
@@ -92,13 +103,21 @@ pub fn available() -> Vec<String> {
     ADVANCEABLE.iter().map(|c| c.as_str().to_string()).chain([ALL_MODULES.to_string()]).collect()
 }
 
+/// What "all" (or an empty list) means: [`available`] without the advanced-tier capabilities
+/// (the terminal), which must be named one by one.
+pub fn default_list() -> Vec<String> {
+    let mut v: Vec<String> = ADVANCEABLE.iter().filter(|c| c.tier() != Tier::Advanced).map(|c| c.as_str().to_string()).chain([ALL_MODULES.to_string()]).collect();
+    v.sort();
+    v
+}
+
 /// Validates and normalises a requested list: each entry an [`ADVANCEABLE`] name,
-/// [`ALL_MODULES`] or one `mod.<package>`; empty or containing "all" = everything
-/// ([`available`]). Sorted, without duplicates; `mod.<package>` entries covered by `mod.*`
+/// [`ALL_MODULES`] or one `mod.<package>`; empty or containing "all" = everything except the
+/// advanced tier ([`default_list`]). Sorted, without duplicates; `mod.<package>` entries covered by `mod.*`
 /// are dropped.
 pub fn parse_capabilities(op: &str, names: &[String]) -> Result<Vec<String>, ApiError> {
     if names.is_empty() || names.iter().any(|n| n.trim() == "all") {
-        return Ok(available());
+        return Ok(default_list());
     }
     let mut out: Vec<String> = Vec::new();
     for raw in names {
@@ -192,13 +211,33 @@ mod tests {
 
     #[test]
     fn parse_lists() {
-        assert_eq!(parse_capabilities("t", &[]).unwrap(), available());
-        assert_eq!(parse_capabilities("t", &strings(&["all"])).unwrap(), available());
+        assert_eq!(parse_capabilities("t", &[]).unwrap(), default_list());
+        assert_eq!(parse_capabilities("t", &strings(&["all"])).unwrap(), default_list());
         assert_eq!(parse_capabilities("t", &strings(&["process.control", " files.write", "files.write"])).unwrap(), strings(&["files.write", "process.control"]));
         assert_eq!(parse_capabilities("t", &strings(&["mod.dev.x.y", "mod.*"])).unwrap(), strings(&["mod.*"]));
         for bad in ["grants.manage", "device.read", "nonsense", "mod.x"] {
             assert_eq!(parse_capabilities("t", &strings(&[bad])).unwrap_err().code, ErrorCode::InvalidRequest, "{bad}");
         }
+    }
+
+    #[test]
+    fn terminal_only_by_name() {
+        assert!(available().iter().any(|c| c == "terminal") && available().iter().any(|c| c == "terminal.root"));
+        assert!(!default_list().iter().any(|c| c.starts_with("terminal")), "\"all\" leaves the terminal out");
+        let st = on(&["terminal", "files.write"]);
+        assert_eq!(st.capabilities, strings(&["files.write", "terminal"]));
+        assert!(st.permits(&Capability::Terminal));
+        assert!(!st.permits(&Capability::TerminalRoot));
+        assert!(on(&["terminal.root"]).permits(&Capability::TerminalRoot));
+        assert!(!on(&["all"]).permits(&Capability::Terminal));
+        // Still advanced tier, dangerous, and never grantable to an ordinary app.
+        for c in [Capability::Terminal, Capability::TerminalRoot] {
+            assert!(c.tier() == Tier::Advanced && c.is_dangerous() && !c.is_app_grantable());
+        }
+        // Granted only when requested (and, in negotiation, detected).
+        let base = caps(&["device.read"]);
+        assert_eq!(st.manager_allowed(&base, &caps(&["device.read"])), base);
+        assert_eq!(st.manager_allowed(&base, &caps(&["terminal"])), caps(&["device.read", "terminal"]));
     }
 
     #[test]
