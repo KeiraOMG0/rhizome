@@ -295,7 +295,7 @@ mod unix_main {
         }
         fn boot(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
             use crate::diag::props::PropReader;
-            let r = if let Some(v1::request::Body::BootReport(r)) = &req.body { r.clone() } else { Default::default() };
+            let r = if let Some(v1::request::Body::BootReport(r)) = &req.body { *r } else { Default::default() };
             let live = crate::boot::Live::read(crate::diag::props::Bionic.all().unwrap_or_default());
             self.boot.report(&r, peer_class, &live).map(v1::response::Result::BootReport)
         }
