@@ -21,7 +21,8 @@ use std::time::Duration;
 
 use rhizome_core::oplog::OperationLog;
 use rhizome_core::peer::{classify, PeerCred};
-use rhizome_core::session::{serve, DeviceBackend, SessionEnd};
+use rhizome_core::session::{serve_split, DeviceBackend, SessionEnd};
+use rhizome_core::terminal::DuplexWriter;
 use rhizome_core::{ApiError, ErrorCode};
 use rhizome_protocol::v1::{frame, Frame};
 use rhizome_protocol::write_frame;
@@ -38,6 +39,27 @@ impl Drop for Slot {
 
 /// Idle limit per connection, so abandoned clients do not pin threads forever.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// The terminal's second handle on a connection (a dup of the socket): written by the
+/// terminal's output pump while the connection thread reads (core terminal.rs).
+struct SocketWriter(UnixStream);
+impl io::Write for SocketWriter {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.0.write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+impl DuplexWriter for SocketWriter {
+    fn shutdown(&mut self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
+    fn set_idle_read_timeout(&mut self, enabled: bool) {
+        // Socket options are shared by the dup'd handles. The terminal has its own idle timeout.
+        let _ = self.0.set_read_timeout(if enabled { Some(IDLE_TIMEOUT) } else { None });
+    }
+}
 
 pub fn peer_cred(s: &UnixStream) -> io::Result<PeerCred> {
     let fd = s.as_raw_fd();
@@ -144,7 +166,14 @@ where
             // A client that stops reading (but keeps the connection open) must not hold this
             // thread forever, e.g. in the middle of a perf.stream or a download.
             stream.set_write_timeout(Some(IDLE_TIMEOUT)).ok();
-            let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| serve(&mut stream, &class, backend.as_ref(), oplog.as_ref())));
+            let split_from = stream.try_clone();
+            let split = || -> io::Result<Box<dyn DuplexWriter>> {
+                match &split_from {
+                    Ok(s) => Ok(Box::new(SocketWriter(s.try_clone()?))),
+                    Err(e) => Err(io::Error::new(e.kind(), e.to_string())),
+                }
+            };
+            let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| serve_split(&mut stream, &split, &class, backend.as_ref(), oplog.as_ref(), &[])));
             match served {
                 Ok(SessionEnd::Closed) => debug!("session closed uid={}", cred.uid),
                 Ok(SessionEnd::Rejected(e)) => info!("session rejected uid={}: {e}", cred.uid),
