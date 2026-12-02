@@ -113,6 +113,14 @@ duration (120 s) and buffers (256 MiB), kills perfetto if it overruns, records o
 time in its own 0700 directory, and deletes the file whatever happens to the stream
 ([PERFORMANCE](PERFORMANCE.md#custom-configs)).
 
+## Shizuku compatibility
+Rhizome can serve apps built on the Shizuku API at shell (uid 2000, `u:r:shell:s0`) or root
+level. Off until `shizuku.enable`; every app needs an approval (package + signing certificate,
+`shizuku.json`) with a level, given in the manager's non-exported prompt or by
+`rhizome shizuku allow`; a server never serves above an app's approved level; privileged calls
+are audited (interface + code / argv[0], never data). On KernelSU the shell level is not a hard
+boundary (shell is allowed `su` by default). Details: [SHIZUKU](SHIZUKU.md#security-model).
+
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop
 guard (5 crashes / 60 s → stop until next boot). The module never modifies `/system`. Disable

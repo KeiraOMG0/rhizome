@@ -50,6 +50,7 @@ restart the activity, so jobs keep running.
 | More › Logs: daemon, crash, supervisor, device-operations, helper, module:&lt;pkg&gt;; tail size, search, share, export | `logs <stream> [-n]` | `logs.read` (download stream) | logs.read |
 | More › Capabilities | `capabilities` | `capabilities.describe` | none |
 | More › App access | `grants`, `revoke` (and the prompt answers `grant`) | `grants.list/revoke/decide` | grants.manage |
+| More › Shizuku: on / off, servers, per-app allow (shell / root ⚠) / deny / revoke; prompt with the level choice | `shizuku [status/apps/allow [--root]/deny/revoke/enable/disable]` | `shizuku.*` ([SHIZUKU](SHIZUKU.md)) | grants.manage |
 
 Not applicable on the phone: `rhizome devices` (lists adb devices of a computer) and the host
 logs `logs operations` / `logs host` (files on the computer).

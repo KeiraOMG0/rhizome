@@ -24,6 +24,9 @@ pub const LOGS: &[(&str, &str)] = &[
     ("supervisor", "supervisor.log"),
     ("operations", "operations.jsonl"),
     ("helper", "helper.log"),
+    // Shizuku servers' stderr (docs/SHIZUKU.md)
+    ("shizuku-root", "shizuku-root.log"),
+    ("shizuku-shell", "shizuku-shell.log"),
 ];
 
 /// Prefix of a root module worker's log name: `module:<package>` -> `module-<package>.log`.

@@ -59,6 +59,8 @@ Commands:
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
 - `modules`, `modules enable <pkg> [--caps ...] [--allow-root] --confirm`, `modules disable <pkg>
   --confirm`, `mod <pkg> <op> [--payload TEXT]`: LSPosed-style modules ([MODULES](docs/MODULES.md)).
+- `shizuku [status|apps|allow <pkg> [--root]|deny <pkg>|revoke <pkg>|enable|disable]`: apps built
+  on the Shizuku API get shell or root through Rhizome, approved per app ([SHIZUKU](docs/SHIZUKU.md)).
 - `logs {operations|host|daemon|crash|supervisor|device-operations|helper}`. Device logs come
   through the daemon (`logs.read`), or over adb when the daemon is down or too old.
 
@@ -70,4 +72,4 @@ traces, modules, logs and capabilities ([MANAGER](docs/MANAGER.md)). The
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [SHIZUKU](docs/SHIZUKU.md)

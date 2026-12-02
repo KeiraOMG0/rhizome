@@ -19,6 +19,7 @@ Nothing is inferred from Android version or root provider.
 | `kernel.interface` | **yes** | kernel / root-provider interfaces | later |
 | `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |
 | `logs.read` | no | read the daemon's own logs (`logs.read`: daemon, crash, supervisor, operations, helper) | **implemented (A4)**: detected when the daemon has a state dir (`--state-dir`); backend `logfiles`; fixed log names only, never a path |
+| `shizuku` | **yes** | Shizuku API compatibility: apps built on the Shizuku API get shell or root through Rhizome's Shizuku servers, approved per app ([SHIZUKU](SHIZUKU.md)); managed with `shizuku.*` (grants.manage) | **implemented**: detected when root and `bin/shizuku-server.jar` + app_process exist; backend `shizuku`; never app-grantable (apps get access only through a Shizuku approval with a level) |
 | `mod.<package>` | **yes** | call the root operations `mod.<package>.<op>` of one root module ([MODULES](MODULES.md)) | **implemented (P3)**: one per module, detected only while that module is enabled with root and its signer matches the pin; backend `module:<package>`; never granted by an empty request; the module's own app gets it on enable, other apps only by explicit grant |
 
 Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `apatch.*` (M7), `shizuku.*`

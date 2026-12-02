@@ -78,6 +78,8 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `perf.snapshot` | `performance` | `PerfSnapshotRequest{window_ms, top_processes}` (or no body) → `PerfSnapshot` |
 | `perf.stream` | `performance` | `PerfStreamRequest{interval_ms, count, top_processes}` (or no body) → `PerfStreamInfo{interval_ms, count}` + **live download stream** of length-delimited `PerfSnapshot`s |
 | `perf.trace` | `performance` | `PerfTraceRequest{duration_ms, preset, config, buffer_kb}` (or no body) → `PerfTraceInfo{size, duration_ms, preset, perfetto_version, note}` + **download stream** (the Perfetto trace file) |
+| `shizuku.status` / `shizuku.enable` / `shizuku.disable` | `grants.manage` | `ShizukuStatusRequest` / `ShizukuEnableRequest` (or no body) → `ShizukuStatus` ([SHIZUKU](SHIZUKU.md)) |
+| `shizuku.apps` / `shizuku.allow` / `shizuku.deny` / `shizuku.revoke` / `shizuku.decide` | `grants.manage` | `ShizukuAppsRequest` (or no body) / `ShizukuSetRequest{package, level}` / `ShizukuDecideRequest{pending_id, allow, level, remember}` → `ShizukuAppList` |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
 (`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
