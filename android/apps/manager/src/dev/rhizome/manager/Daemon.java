@@ -713,6 +713,24 @@ final class Daemon {
         return n[0];
     }
 
+    // ---- terminal (advanced tier, docs/TERMINAL.md)
+
+    /** The capability for a shell ({@code terminal}) or a root shell ({@code terminal.root}). */
+    static String terminalCap(boolean root) {
+        return root ? "terminal.root" : "terminal";
+    }
+
+    /**
+     * Opens a terminal session on {@code c} (which must have asked for {@link #terminalCap});
+     * throws {@link NotGranted} with the CLI command when the daemon did not grant it. The
+     * daemon never grants these dangerous capabilities to the manager app by default, so this
+     * normally ends in the refusal with "Copy command".
+     */
+    static dev.rhizome.client.TerminalStream openTerminal(DaemonClient c, boolean root, int rows, int cols) throws Exception {
+        need(c, terminalCap(root), dev.rhizome.client.TerminalStream.operation(root), "rhizome shell" + (root ? " --root" : ""));
+        return c.openTerminal(root, "", true, rows, cols, "xterm-256color");
+    }
+
     /** Explains a failure in one line (or a short paragraph) for the UI. */
     static String explain(Exception e) {
         if (e instanceof Cancelled) return "Cancelled.";
