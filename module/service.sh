@@ -29,7 +29,11 @@ touch "$LOG" 2>/dev/null; chmod 600 "$LOGS"/* 2>/dev/null
 if [ -f "$LOG" ] && [ "$(wc -c <"$LOG" 2>/dev/null || echo 0)" -gt 262144 ]; then
   mv -f "$LOG" "$LOG.1"
 fi
-say() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >>"$LOG" 2>/dev/null; }
+# Each line: local time, seconds since boot (boot.report places it on the boot timeline), message.
+say() {
+  up=?; read -r up _ </proc/uptime 2>/dev/null
+  echo "$(date '+%Y-%m-%d %H:%M:%S') [up ${up}s] $*" >>"$LOG" 2>/dev/null
+}
 
 say "--- boot: supervisor start (module $(grep '^version=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2))"
 [ -f "$DISABLE" ] && { say "disabled by $DISABLE; not starting (rm it to re-enable)"; exit 0; }

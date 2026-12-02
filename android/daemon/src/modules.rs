@@ -570,6 +570,82 @@ impl Modules {
         Ok(self.scan().map(|d| self.merged(&d)).unwrap_or_default())
     }
 
+    /// Packages of the enabled modules (rescue.status).
+    pub fn enabled_packages(&self) -> Vec<String> {
+        self.lock().store.records().iter().filter(|r| r.enabled).map(|r| r.package.clone()).collect()
+    }
+
+    /// rescue.disable_modules scope `rhizome`: [`Modules::disable`] for every enabled module,
+    /// returning the removed records verbatim (for rescue.restore) and what happened to each.
+    pub fn rescue_disable_all(&self, op: &str, grants: &Grants) -> (Vec<serde_json::Value>, Vec<v1::RescueAction>) {
+        let records: Vec<ModuleRecord> = self.lock().store.records().to_vec();
+        let mut saved = Vec::new();
+        let mut actions = Vec::new();
+        for r in records {
+            let removed = {
+                let mut st = self.lock();
+                let res = st.store.remove(&r.package);
+                st.signer_changed.remove(&r.package);
+                self.unroute(&mut st, &r.package);
+                res
+            };
+            match removed.map_err(|e| store_err(op, e)).and_then(|_| grants.remove(op, &r.package)) {
+                Ok(_) => {
+                    info!("rescue: module {} disabled", r.package);
+                    actions.push(crate::rescue::action(&r.package, "disabled", if r.root_enabled { "grant revoked, root worker stopped" } else { "grant revoked" }));
+                    saved.push(serde_json::to_value(&r).expect("plain record"));
+                }
+                Err(e) => actions.push(crate::rescue::action(&r.package, "failed", e.reason)),
+            }
+        }
+        (saved, actions)
+    }
+
+    /// rescue.restore: puts recorded modules back exactly as they were (record, grant, root
+    /// worker), if the installed app still has the pinned certificate. Failures are returned.
+    pub fn rescue_reenable(&self, op: &str, recs: Vec<serde_json::Value>, grants: &Grants) -> (Vec<serde_json::Value>, Vec<v1::RescueAction>) {
+        let mut failed = Vec::new();
+        let mut actions = Vec::new();
+        for v in recs {
+            let r: ModuleRecord = match serde_json::from_value(v.clone()) {
+                Ok(r) => r,
+                Err(e) => {
+                    actions.push(crate::rescue::action("?", "failed", format!("unreadable module record: {e}")));
+                    failed.push(v);
+                    continue;
+                }
+            };
+            let res = (|| -> Result<&'static str, ApiError> {
+                let (who, apk) = self.identify(op, &r.package)?;
+                if who.cert_sha256 != r.cert_sha256 {
+                    return Err(ApiError::new(ErrorCode::PermissionDenied, op, "its signing certificate changed since the rescue; enable it again by hand (`rhizome modules enable`)").target(&r.package).backend(BACKEND));
+                }
+                let (caps, _unknown) = CapabilitySet::parse_lenient(&r.capabilities);
+                grants.set_exact(op, &who, &caps)?;
+                let mut st = self.lock();
+                st.store.upsert(r.clone()).map_err(|e| store_err(op, e))?;
+                st.signer_changed.remove(&r.package);
+                if r.root_enabled && !r.worker_class.is_empty() {
+                    self.route(&mut st, &r.package, &r.worker_class, &apk)?;
+                    Ok("enabled again with its grant and root worker")
+                } else {
+                    Ok("enabled again with its grant")
+                }
+            })();
+            match res {
+                Ok(d) => {
+                    info!("rescue: module {} restored", r.package);
+                    actions.push(crate::rescue::action(&r.package, "enabled", d));
+                }
+                Err(e) => {
+                    actions.push(crate::rescue::action(&r.package, "failed", e.reason));
+                    failed.push(v);
+                }
+            }
+        }
+        (failed, actions)
+    }
+
     /// Serves `mod.<package>.<op>` (the session already checked `mod.<package>`): verifies
     /// the module is enabled with root and still signed by the pinned certificate, refreshes
     /// its worker after an app update, then forwards the request with `operation` = `<op>`.
@@ -692,6 +768,24 @@ impl crate::diag::ModuleSources for Arc<Modules> {
     }
     fn call_source(&self, package: &str, topic: crate::diag::Topic, payload: Vec<u8>) -> Result<Vec<u8>, ApiError> {
         self.as_ref().call_source(package, topic, payload)
+    }
+}
+
+/// The Rhizome-module side of `rescue.*` (rescue.rs) over the module and grant stores.
+pub struct RescueModules<'a> {
+    pub modules: &'a Modules,
+    pub grants: &'a Grants,
+}
+
+impl crate::rescue::RhizomeModules for RescueModules<'_> {
+    fn enabled(&self) -> Vec<String> {
+        self.modules.enabled_packages()
+    }
+    fn disable_all(&self, op: &str) -> (Vec<serde_json::Value>, Vec<v1::RescueAction>) {
+        self.modules.rescue_disable_all(op, self.grants)
+    }
+    fn reenable(&self, op: &str, recs: Vec<serde_json::Value>) -> (Vec<serde_json::Value>, Vec<v1::RescueAction>) {
+        self.modules.rescue_reenable(op, recs, self.grants)
     }
 }
 
@@ -1145,3 +1239,4 @@ mod tests {
         assert!(dev.spawner.seen_ops.lock().unwrap().contains(&"status".to_string()), "reached the worker");
     }
 }
+

@@ -1084,7 +1084,7 @@ not a log line\n";
         let d = tmp("report");
         let a = Archive::new(&d);
         write(&d.join("logs/daemon.log"), "1 info rhizome-daemon starting\n");
-        write(&d.join("logs/supervisor.log"), "2026-11-27 10:00:00 --- boot: supervisor start\n2026-11-27 10:00:01 daemon exited rc=101 after 1s\n");
+        write(&d.join("logs/supervisor.log"), "2026-11-27 10:00:00 --- boot: supervisor start\n2026-11-27 10:00:01 daemon exited rc=101 after 1s\n2026-11-28 09:00:00 [up 9.00s] --- boot: supervisor start\n");
         a.write_current(&current_meta(&Live { boot_id: "B1".into(), ..live() })).unwrap();
         a.rotate("B2", 5).unwrap();
         let mut l = live();
