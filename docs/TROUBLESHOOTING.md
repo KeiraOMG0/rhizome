@@ -71,6 +71,7 @@
 - Set `daemon.enabled = false` in `/data/adb/rhizome/config`.
 - Disable the module in the KernelSU/Magisk/APatch manager, or `touch /data/adb/modules/rhizome/disable`.
 - Provider safe mode (KernelSU: press volume-down repeatedly during boot) disables all modules.
+- `rhizome rescue disable-modules [--provider] --confirm` / `restore --confirm` / `killswitch on --confirm`, over adb with root when the daemon is down; `rhizome boot --previous 1 --kmsg` shows what the last boot did. Per-provider details: [RESCUE.md](RESCUE.md).
 
 ## Logs
 - Host: `rhizome logs operations` (`%LOCALAPPDATA%\rhizome\logs\operations.jsonl`).

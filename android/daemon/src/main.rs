@@ -19,6 +19,7 @@
 mod apksig;
 mod appupload;
 mod apps;
+mod boot;
 mod capinfo;
 mod config;
 mod crash;
@@ -36,6 +37,7 @@ mod modules;
 mod perf;
 mod procs;
 mod provider;
+mod rescue;
 mod rotate;
 #[cfg(unix)]
 mod server;
@@ -144,6 +146,9 @@ mod unix_main {
         mode: crate::manager_mode::ManagerMode,
         /// `<state>/tmp` for apps.install uploads; `None` without --state-dir.
         tmp_dir: Option<PathBuf>,
+        /// Boot & rescue (docs/RESCUE.md): boot.report and rescue.*.
+        boot: crate::boot::Boot,
+        rescue: crate::rescue::Rescue,
     }
 
     impl DeviceBackend for Backend {
@@ -292,7 +297,8 @@ mod unix_main {
                 PeerClass::App { uid } => format!("app uid={uid}"),
                 other => other.as_str().to_string(),
             };
-            info!("audit {} {} peer={who} result={outcome}", req.operation, crate::fswrite::audit_details(req));
+            let details = if req.operation.starts_with("rescue.") { crate::rescue::audit_details(req) } else { crate::fswrite::audit_details(req) };
+            info!("audit {} {details} peer={who} result={outcome}", req.operation);
         }
         fn modules(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::ModuleList, ApiError> {
             let r = self.modules.handle(operation, body, &self.grants);
@@ -335,6 +341,27 @@ mod unix_main {
         }
         fn dynamic_capabilities(&self) -> CapabilitySet {
             self.modules.dynamic_capabilities()
+        }
+        fn boot(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
+            use crate::diag::props::PropReader;
+            let r = if let Some(v1::request::Body::BootReport(r)) = &req.body { *r } else { Default::default() };
+            let live = crate::boot::Live::read(crate::diag::props::Bionic.all().unwrap_or_default());
+            self.boot.report(&r, peer_class, &live).map(v1::response::Result::BootReport)
+        }
+        fn rescue(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
+            let rhz = crate::modules::RescueModules { modules: &self.modules, grants: &self.grants };
+            let r = self.rescue.handle(req, &rhz, crate::boot::now_ms() as u64);
+            match &r {
+                Ok(_) if req.operation == "rescue.status" => {}
+                Ok(v1::response::Result::RescueResult(x)) => {
+                    for a in &x.actions {
+                        info!("{}: {} {} {}", req.operation, a.target, a.action, a.detail);
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => warn!("{} failed: {} {}", req.operation, e.code.as_str(), e.reason),
+            }
+            r
         }
         fn capability_reason(&self, cap: &Capability) -> String {
             crate::capinfo::reason(cap, self.snap.evidence.euid == 0)
@@ -420,6 +447,13 @@ mod unix_main {
             return probe(&args.socket);
         }
         let (cfg, problems) = load_config(args.config.as_ref());
+        // Boot & rescue: at the first start of a boot, archive the previous boot's logs before
+        // this daemon opens daemon.log (docs/RESCUE.md). Errors are logged once logging is up.
+        let boot_id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string();
+        let rotation = match (&args.state_dir, args.boot && !args.check) {
+            (Some(d), true) => Some(crate::boot::Archive::new(d).rotate(&boot_id, crate::boot::now_ms())),
+            _ => None,
+        };
         let log_dir = args.state_dir.as_ref().map(|d| d.join("logs"));
         if let Some(d) = &log_dir {
             let _ = std::fs::create_dir_all(d);
@@ -429,6 +463,12 @@ mod unix_main {
         crate::crash::install(log_dir.as_ref().map(|d| d.join("crash.log")));
         for p in &problems {
             warn!("config: {p}");
+        }
+        match &rotation {
+            Some(Ok(crate::boot::Rotation::NewBoot { had_logs })) => info!("boot {boot_id}: previous boot archived in boots/1 (logs: {had_logs})"),
+            Some(Ok(crate::boot::Rotation::SameBoot)) => info!("boot {boot_id}: daemon restarted in the same boot"),
+            Some(Err(e)) => warn!("cannot archive the previous boot's logs: {e}"),
+            None => {}
         }
         if !cfg.enabled && !args.check {
             info!("daemon.enabled=false in config; exiting");
@@ -464,6 +504,12 @@ mod unix_main {
         }
         if log_dir.is_some() {
             snap.detected.insert(Capability::LogsRead);
+        }
+        // boot.report / rescue.status: always (they report what is missing); the rescue changes
+        // need root and the state dir (kill switch and undo record live there).
+        snap.detected.insert(Capability::BootRead);
+        if snap.evidence.euid == 0 && args.state_dir.is_some() {
+            snap.detected.insert(Capability::Rescue);
         }
         let det = &snap.detection;
         info!(
@@ -561,6 +607,31 @@ mod unix_main {
         if cfg.files_allow_protected {
             warn!("files.allow_protected = true: fs writes may change /data/adb, /data/system and /data/misc");
         }
+        let live = {
+            use crate::diag::props::PropReader;
+            crate::boot::Live::read(crate::diag::props::Bionic.all().unwrap_or_default())
+        };
+        let started = crate::boot::daemon_start_event(&live, "daemon start");
+        if let (Some(d), true) = (&args.state_dir, args.boot) {
+            let a = crate::boot::Archive::new(d);
+            let meta = match a.current().filter(|m| m.boot_id == live.boot_id) {
+                Some(mut m) => {
+                    m.events.push(crate::boot::daemon_start_event(&live, "daemon restart"));
+                    m
+                }
+                None => crate::boot::current_meta(&live),
+            };
+            if let Err(e) = a.write_current(&meta) {
+                warn!("cannot write boots/current.json: {e}");
+            }
+        }
+        let boot = crate::boot::Boot { state: args.state_dir.clone(), pstore: crate::boot::PSTORE_DIR.into(), last_kmsg: crate::boot::LAST_KMSG.into(), started };
+        let rescue = crate::rescue::Rescue {
+            state: args.state_dir.clone(),
+            modules_dir: rhizome_core::rescue::MODULES_DIR.into(),
+            own_id: crate::rescue::own_module_id(std::env::current_exe().ok().as_deref()),
+            provider: prov.name().to_string(),
+        };
         let (mode, problems) = crate::manager_mode::ManagerMode::load(args.state_dir.as_ref().map(|d| d.join("manager.json")), cfg.manager_allow_self_advanced);
         for p in &problems {
             warn!("manager: {p}");
@@ -574,7 +645,7 @@ mod unix_main {
         }
         let tmp_dir = args.state_dir.as_ref().map(|d| d.join("tmp"));
         let perf = crate::perf::Perf::new(crate::perf::Sampler::default(), crate::perf::trace::Tracer::new(args.state_dir.as_ref().map(|d| d.join("tmp")), snap.facts.android_api));
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

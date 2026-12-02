@@ -66,6 +66,9 @@ Commands:
   update modules from signed repositories, and publish one ([STORE](docs/STORE.md)).
 - `logs {operations|host|daemon|crash|supervisor|device-operations|helper}`. Device logs come
   through the daemon (`logs.read`), or over adb when the daemon is down or too old.
+- `boot [--previous N] [--kmsg]`, `rescue status|disable-modules [--provider]|restore|killswitch
+  on|off --confirm`: boot timeline and reasons, earlier boots' logs, recovering from bad modules,
+  also without the daemon ([RESCUE](docs/RESCUE.md)).
 
 On the phone: the **Rhizome** manager app shows a prompt when an app asks for access, and
 mirrors the CLI: apps, files, processes, diagnostics and sources, live performance and Perfetto
@@ -76,4 +79,4 @@ advanced mode (More › Advanced mode, off by default). The
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md)

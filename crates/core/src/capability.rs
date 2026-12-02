@@ -25,6 +25,13 @@ pub enum Capability {
     GrantsManage,
     /// Read the daemon's own log files (`logs.read`). Detected when the daemon has a state dir.
     LogsRead,
+    /// Read boot facts and rescue state (`boot.report`, `rescue.status`): boot timeline and
+    /// reasons, archived per-boot Rhizome logs, the last kernel log. Not dangerous.
+    BootRead,
+    /// Rescue changes (`rescue.disable_modules`, `rescue.restore`, `rescue.killswitch`): disable
+    /// every Rhizome or root-provider module, the kill switch. Dangerous, and never grantable to
+    /// an app (host, root, and the manager only if it is ever given dangerous capabilities).
+    Rescue,
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
@@ -48,6 +55,8 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::KernelInterface, "kernel.interface"),
     (Capability::GrantsManage, "grants.manage"),
     (Capability::LogsRead, "logs.read"),
+    (Capability::BootRead, "boot.read"),
+    (Capability::Rescue, "rescue"),
 ];
 
 /// Tier of a capability or operation (proposal §10). Everything today is `Standard`;
@@ -101,6 +110,7 @@ impl Capability {
                 | Capability::SystemControl
                 | Capability::KernelInterface
                 | Capability::GrantsManage
+                | Capability::Rescue
                 | Capability::Module(_)
         )
     }
@@ -130,7 +140,7 @@ impl Capability {
 
     /// Whether the user may grant this capability to an ordinary app.
     pub fn is_app_grantable(&self) -> bool {
-        !matches!(self, Capability::GrantsManage)
+        !matches!(self, Capability::GrantsManage | Capability::Rescue)
     }
 }
 
@@ -276,6 +286,19 @@ mod tests {
         // never granted by an empty request
         let all: CapabilitySet = [c.clone(), Capability::DeviceRead].into_iter().collect();
         assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["device.read"]);
+    }
+
+    #[test]
+    fn boot_and_rescue_capabilities() {
+        assert_eq!("boot.read".parse::<Capability>().unwrap(), Capability::BootRead);
+        assert_eq!("rescue".parse::<Capability>().unwrap(), Capability::Rescue);
+        assert!(!Capability::BootRead.is_dangerous());
+        assert!(Capability::BootRead.is_app_grantable());
+        assert!(Capability::Rescue.is_dangerous());
+        assert!(!Capability::Rescue.is_app_grantable());
+        // an empty request never gets rescue
+        let all: CapabilitySet = [Capability::Rescue, Capability::BootRead].into_iter().collect();
+        assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["boot.read"]);
     }
 
     #[test]

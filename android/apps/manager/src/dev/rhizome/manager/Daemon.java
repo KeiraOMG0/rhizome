@@ -106,10 +106,10 @@ final class Daemon {
     /** What every manager session asks for; names an older daemon does not know are ignored. */
     static final List<String> CAPS = Collections.unmodifiableList(Arrays.asList(
             "device.read", "grants.manage", "process.read", "logs.read", "network", "performance",
-            "packages.read", "files.read"));
+            "packages.read", "files.read", "boot.read"));
     /** Dangerous capabilities the manager's actions may ask for (one session at a time). */
     static final List<String> DANGEROUS = Collections.unmodifiableList(Arrays.asList(
-            "packages.manage", "files.write", "process.control", "system.control", "kernel.interface"));
+            "packages.manage", "files.write", "process.control", "system.control", "kernel.interface", "rescue"));
     static final int TIMEOUT_MS = 10_000;
     /** Listing apps loads every label; installs run dexopt (the CLI waits as long). */
     static final int SLOW_MS = 90_000;
@@ -722,6 +722,44 @@ final class Daemon {
             }
         }
         return d;
+    }
+
+    // ---- boot & rescue (docs/RESCUE.md)
+
+    /** {@code boot.report}: this boot ({@code previous} 0) or archived boot N, with the kernel log. */
+    static dev.rhizome.proto.Protocol.BootReport bootReport(DaemonClient c, int previous, boolean kmsg) throws Exception {
+        need(c, "boot.read", "boot.report", "rhizome boot" + (previous > 0 ? " --previous " + previous : "") + (kmsg ? " --kmsg" : ""));
+        dev.rhizome.proto.Protocol.BootReportRequest r = dev.rhizome.proto.Protocol.BootReportRequest.newBuilder()
+                .setPrevious(previous).setIncludeKmsg(kmsg).setMaxBytes(256 * 1024).build();
+        return expect(c.call("boot.report", Request.newBuilder().setBootReport(r)), Response.ResultCase.BOOT_REPORT, "boot.report").getBootReport();
+    }
+
+    /** {@code rescue.status}: kill switch, guard, Rhizome and provider modules, pending undo. */
+    static dev.rhizome.proto.Protocol.RescueStatus rescueStatus(DaemonClient c) throws Exception {
+        need(c, "boot.read", "rescue.status", "rhizome rescue status");
+        return expect(c.call("rescue.status", Request.newBuilder().setRescueStatus(dev.rhizome.proto.Protocol.RescueStatusRequest.getDefaultInstance())),
+                Response.ResultCase.RESCUE_STATUS, "rescue.status").getRescueStatus();
+    }
+
+    /** {@code rescue.disable_modules} scope "rhizome" or "provider" (dangerous capability rescue). */
+    static dev.rhizome.proto.Protocol.RescueResult rescueDisable(DaemonClient c, boolean provider) throws Exception {
+        need(c, "rescue", "rescue.disable_modules", "rhizome rescue disable-modules" + (provider ? " --provider" : "") + " --confirm");
+        dev.rhizome.proto.Protocol.RescueDisableRequest r = dev.rhizome.proto.Protocol.RescueDisableRequest.newBuilder().setScope(provider ? "provider" : "rhizome").build();
+        return expect(c.call("rescue.disable_modules", Request.newBuilder().setRescueDisable(r)), Response.ResultCase.RESCUE_RESULT, "rescue.disable_modules").getRescueResult();
+    }
+
+    /** {@code rescue.restore}: undoes exactly the pending rescue (dangerous capability rescue). */
+    static dev.rhizome.proto.Protocol.RescueResult rescueRestore(DaemonClient c) throws Exception {
+        need(c, "rescue", "rescue.restore", "rhizome rescue restore --confirm");
+        return expect(c.call("rescue.restore", Request.newBuilder().setRescueRestore(dev.rhizome.proto.Protocol.RescueRestoreRequest.getDefaultInstance())),
+                Response.ResultCase.RESCUE_RESULT, "rescue.restore").getRescueResult();
+    }
+
+    /** {@code rescue.killswitch} on/off (dangerous capability rescue). */
+    static dev.rhizome.proto.Protocol.RescueResult killswitch(DaemonClient c, boolean on) throws Exception {
+        need(c, "rescue", "rescue.killswitch", "rhizome rescue killswitch " + (on ? "on" : "off") + " --confirm");
+        dev.rhizome.proto.Protocol.RescueKillswitchRequest r = dev.rhizome.proto.Protocol.RescueKillswitchRequest.newBuilder().setOn(on).build();
+        return expect(c.call("rescue.killswitch", Request.newBuilder().setRescueKillswitch(r)), Response.ResultCase.RESCUE_RESULT, "rescue.killswitch").getRescueResult();
     }
 
     // ---- logs

@@ -19,6 +19,8 @@ Nothing is inferred from Android version or root provider.
 | `kernel.interface` | **yes** | kernel / root-provider interfaces | later |
 | `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |
 | `logs.read` | no | read the daemon's own logs (`logs.read`: daemon, crash, supervisor, operations, helper) | **implemented (A4)**: detected when the daemon has a state dir (`--state-dir`); backend `logfiles`; fixed log names only, never a path |
+| `boot.read` | no | boot timeline, boot reasons, earlier boots' Rhizome logs, last kernel log, rescue status (`boot.report`, `rescue.status`, [RESCUE](RESCUE.md)) | **implemented**: always detected; backend `boot`; app peers never get the kernel log |
+| `rescue` | **yes** | disable all Rhizome or provider modules, undo, kill switch (`rescue.disable_modules`, `rescue.restore`, `rescue.killswitch`, [RESCUE](RESCUE.md)) | **implemented**: detected when the daemon runs as root with a state dir; backend `boot`; never grantable to an app; CLI needs `--confirm`; audited |
 | `mod.<package>` | **yes** | call the root operations `mod.<package>.<op>` of one root module ([MODULES](MODULES.md)) | **implemented (P3)**: one per module, detected only while that module is enabled with root and its signer matches the pin; backend `module:<package>`; never granted by an empty request; the module's own app gets it on enable, other apps only by explicit grant |
 
 Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `apatch.*` (M7), `shizuku.*`

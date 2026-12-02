@@ -109,7 +109,17 @@ pub trait DeviceBackend {
     fn manager_advanced(&self, req: &v1::Request, _peer_class: &str) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no manager advanced mode"))
     }
-    /// Audit hook, called after every request for a `files.write` operation and every
+    /// `boot.report` (docs/RESCUE.md). Called after capability checks. `peer_class` as for
+    /// [`DeviceBackend::diag`]: the backend withholds the kernel log from "app" peers.
+    fn boot(&self, req: &v1::Request, _peer_class: &str) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no boot report"))
+    }
+    /// `rescue.*` (docs/RESCUE.md). Called after capability checks (`boot.read` for
+    /// rescue.status, the dangerous `rescue` for the changes).
+    fn rescue(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no rescue support"))
+    }
+    /// Audit hook, called after every request for a `files.write` or `rescue` operation and every
     /// `manager.advanced.set` (served, refused or failed; see [`is_audited`]) with the peer and
     /// the outcome ("ok" or the error code). The daemon writes it to daemon.log; the default
     /// does nothing.
@@ -155,7 +165,7 @@ pub fn request_target(req: &v1::Request) -> String {
 /// Whether requests for `operation` go to [`DeviceBackend::audit`]: every `files.write`
 /// operation and `manager.advanced.set`.
 pub fn is_audited(operation: &str) -> bool {
-    operation == "manager.advanced.set" || registry::lookup(operation).is_some_and(|o| o.capability == Some(Capability::FilesWrite))
+    operation == "manager.advanced.set" || registry::lookup(operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue)))
 }
 
 /// Operation name -> capability it requires (a registry lookup). `None` for operations that
@@ -351,6 +361,8 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Diag => backend.diag(req, peer_class),
         Route::Perf => backend.perf(req),
         Route::Manager => backend.manager_advanced(req, peer_class),
+        Route::Boot => backend.boot(req, peer_class),
+        Route::Rescue => backend.rescue(req),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.
         Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),

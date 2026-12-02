@@ -240,7 +240,7 @@ fn non_streaming_calls_are_unaffected_and_misuse_is_refused_locally() {
     // Ordinary operations still get exactly one Response each.
     for _ in 0..3 {
         assert!(c.device_info(&NullLog).is_ok());
-        assert_eq!(c.describe(&NullLog).unwrap().capabilities.len(), 13);
+        assert_eq!(c.describe(&NullLog).unwrap().capabilities.len(), 15);
     }
     // Every shipped operation except logs.read, fs.pull and fs.push (M4), perf.stream /
     // perf.trace (M6) and apps.install (an upload when its body asks for one) is non-streaming.

@@ -3,6 +3,7 @@
 #![allow(clippy::result_large_err)] // see crates/core/src/lib.rs
 
 mod apps;
+mod boot;
 mod caps;
 mod device;
 mod files;
@@ -11,6 +12,7 @@ mod manager;
 mod modules;
 mod perf;
 mod process;
+mod rescue;
 mod output;
 mod fetch;
 mod store;
@@ -112,6 +114,28 @@ enum Cmd {
     },
     /// Module store: signed repositories, search, install, updates; repository builder (docs/STORE.md).
     Store(store::StoreArgs),
+    /// Boot report: timeline, boot reason, the previous boot's Rhizome logs, last kernel log,
+    /// reboot-loop guard (docs/RESCUE.md). Needs boot.read.
+    Boot {
+        /// Report archived boot N instead (1 = the previous boot; up to 5 are kept).
+        #[arg(long, default_value_t = 0)]
+        previous: u32,
+        /// Include the last kernel log (pstore console-ramoops / last_kmsg).
+        #[arg(long)]
+        kmsg: bool,
+        /// Bytes kept from the end of each log (default 65536, at most 1048576).
+        #[arg(long, default_value_t = 0)]
+        max_bytes: u32,
+    },
+    /// Recover from bad modules: status, disable-modules [--provider], restore, killswitch on|off.
+    /// Works without the daemon (over adb with root) when it is down (docs/RESCUE.md).
+    Rescue {
+        #[command(subcommand)]
+        cmd: rescue::RescueCmd,
+        /// Do not try the daemon; go straight to adb + root.
+        #[arg(long, global = true)]
+        offline: bool,
+    },
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -556,6 +580,8 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
             manager::advanced(cli, &adb, *action, caps, timeout, log.as_ref())
         }
         Cmd::Store(a) => store::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Boot { previous, kmsg, max_bytes } => boot::run(cli, &adb, *previous, *kmsg, *max_bytes, timeout, log.as_ref()),
+        Cmd::Rescue { cmd, offline } => rescue::run(cli, &adb, cmd, *offline, timeout, log.as_ref()),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
@@ -633,6 +659,22 @@ mod tests {
         for t in ["security", "mounts", "thermal", "display", "storage", "network", "info"] {
             assert!(Cli::try_parse_from(["rhizome", "device", t]).is_ok(), "{t}");
         }
+    }
+
+    #[test]
+    fn boot_and_rescue_commands_parse() {
+        use super::rescue::{OnOff, RescueCmd};
+        use super::{Cli, Cmd};
+        use clap::Parser;
+        let c = Cli::try_parse_from(["rhizome", "boot", "--previous", "2", "--kmsg"]).unwrap();
+        assert!(matches!(c.cmd, Cmd::Boot { previous: 2, kmsg: true, max_bytes: 0 }));
+        let c = Cli::try_parse_from(["rhizome", "rescue", "disable-modules", "--provider", "--confirm"]).unwrap();
+        assert!(matches!(c.cmd, Cmd::Rescue { cmd: RescueCmd::DisableModules { provider: true, confirm: true }, offline: false }));
+        let c = Cli::try_parse_from(["rhizome", "rescue", "killswitch", "on", "--offline", "--confirm"]).unwrap();
+        assert!(matches!(c.cmd, Cmd::Rescue { cmd: RescueCmd::Killswitch { state: OnOff::On, confirm: true }, offline: true }));
+        assert!(matches!(Cli::try_parse_from(["rhizome", "rescue", "status"]).unwrap().cmd, Cmd::Rescue { cmd: RescueCmd::Status, .. }));
+        assert!(Cli::try_parse_from(["rhizome", "rescue", "killswitch", "maybe"]).is_err());
+        assert!(Cli::try_parse_from(["rhizome", "rescue", "restore", "--confirm"]).is_ok());
     }
 
     #[test]

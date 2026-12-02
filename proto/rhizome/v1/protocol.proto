@@ -142,7 +142,12 @@ message Request {
     PerfStreamRequest perf_stream = 91;      // op "perf.stream"   (performance; download stream)
     PerfTraceRequest perf_trace = 92;        // op "perf.trace"    (performance; download stream)
     // 93-99 reserved for performance (M6)
-    // 100-149 reserved
+    // 140-149: boot & rescue (docs/RESCUE.md)
+    BootReportRequest boot_report = 140;         // op "boot.report"            (boot.read)
+    RescueStatusRequest rescue_status = 141;     // op "rescue.status"          (boot.read)
+    RescueDisableRequest rescue_disable = 142;   // op "rescue.disable_modules" (rescue)
+    RescueRestoreRequest rescue_restore = 143;   // op "rescue.restore"         (rescue)
+    RescueKillswitchRequest rescue_killswitch = 144; // op "rescue.killswitch"  (rescue)
     ManagerAdvancedGetRequest manager_advanced_get = 150; // op "manager.advanced.get" (device.read)
     ManagerAdvancedSetRequest manager_advanced_set = 151; // op "manager.advanced.set" (grants.manage)
     // 152-154 reserved for manager advanced mode
@@ -187,7 +192,10 @@ message Response {
     PerfTraceInfo perf_trace = 92;       // metadata before perf.trace's StreamChunks (the trace file)
     // 93-99 reserved for performance (M6)
     // 74-79 reserved for files (M4)
-    // 100-149 reserved
+    // 140-149: boot & rescue (docs/RESCUE.md)
+    BootReport boot_report = 140;        // answer to boot.report
+    RescueStatus rescue_status = 141;    // answer to rescue.status
+    RescueResult rescue_result = 142;    // answer to rescue.disable_modules / rescue.restore / rescue.killswitch
     ManagerAdvanced manager_advanced = 150; // answer to manager.advanced.get / manager.advanced.set
     // 151-154 reserved for manager advanced mode
   }
@@ -1032,4 +1040,133 @@ message PerfTraceInfo {
   string preset = 3;
   string perfetto_version = 4;   // `perfetto --version` first line when available
   string note = 5;               // e.g. "open at https://ui.perfetto.dev"
+}
+
+// ---- Boot & rescue (docs/RESCUE.md). Request/Response fields 140-149.
+// boot.report and rescue.status need the non-dangerous capability `boot.read`; the rescue
+// changes need the dangerous `rescue` (never part of an empty request, never granted to an app).
+
+message BootReportRequest {
+  // 0 = this boot (its timeline, plus the Rhizome logs of the boot before it);
+  // N = archived boot N (1 = the previous boot, up to 5): its recorded timeline and its logs.
+  uint32 previous = 1;
+  // Add the last kernel log (pstore console-ramoops*/dmesg-ramoops*, or /proc/last_kmsg).
+  // Withheld from app peers (it can name other apps and kernel details).
+  bool include_kmsg = 2;
+  // Cap for each log text (the end of the log is kept). 0 = 65536; at most 1048576.
+  uint32 max_bytes = 3;
+}
+
+message BootEvent {
+  string name = 1;          // e.g. "kernel start", "init first stage", "service zygote", "daemon start"
+  string source = 2;        // "proc", "props", "bootloader", "daemon", "daemon.log", "supervisor.log"
+  int64 since_boot_ms = 3;  // ms after the kernel started; -1 = unknown
+  int64 duration_ms = 4;    // for stages; -1 = not a duration
+  int64 wall_ms = 5;        // unix ms; 0 = unknown
+  string wall_text = 6;     // the time as the source logged it (supervisor.log: device local time)
+  string detail = 7;
+}
+
+message BootReasonEntry {
+  string reason = 1;
+  int64 time_s = 2;         // unix seconds; 0 = unknown
+}
+
+message BootReason {
+  string bootloader = 1;    // ro.boot.bootreason
+  string system = 2;        // sys.boot.reason (bootstat's reason for this boot)
+  string last = 3;          // sys.boot.reason.last (the previous boot's reason)
+  string persist = 4;       // persist.sys.boot.reason (recorded by the system before the last shutdown)
+  repeated BootReasonEntry history = 5;  // persist.sys.boot.reason.history, newest first
+}
+
+message BootLog {
+  string name = 1;          // "supervisor", "daemon", "console-ramoops-0", "dmesg-ramoops-0", "last_kmsg"
+  string path = 2;
+  uint64 size = 3;          // bytes in the file
+  bool truncated = 4;       // only the last max_bytes are in `text`
+  string text = 5;          // UTF-8 (invalid bytes replaced)
+}
+
+message BootGuard {
+  uint32 count = 1;         // <state>/boot_guard: boots in a row that ended within 3 min of the daemon starting
+  uint32 limit = 2;         // the supervisor auto-disables at this count (3)
+  bool killswitch = 3;      // <state>/disable exists (the guard creates it when it trips)
+}
+
+message BootSummary {
+  uint32 index = 1;         // 0 = this boot, 1 = previous, ...
+  string boot_id = 2;       // /proc/sys/kernel/random/boot_id
+  int64 btime_s = 3;        // kernel start, unix seconds (/proc/stat btime)
+  string boot_reason = 4;   // sys.boot.reason as recorded during that boot
+  int64 last_log_ms = 5;    // newest write to its archived logs (about when that boot ended); 0 = unknown
+  int64 archived_ms = 6;    // when the archive was made (start of the next boot); 0 = not archived
+}
+
+message BootReport {
+  BootSummary boot = 1;              // the reported boot
+  repeated BootEvent timeline = 2;
+  BootReason reason = 3;
+  uint32 logs_from = 4;              // index of the boot whose Rhizome logs are in `logs`
+  repeated BootLog logs = 5;         // supervisor + daemon logs of boot `logs_from`
+  repeated BootLog kmsg = 6;         // last kernel log (include_kmsg)
+  BootGuard guard = 7;
+  repeated BootSummary archived = 8; // every archived boot, newest first
+  repeated string notes = 9;         // what is missing and why
+}
+
+message RescueStatusRequest {}
+
+message ProviderModule {
+  string id = 1;                 // directory name under /data/adb/modules
+  string name = 2;               // module.prop name=
+  string version = 3;            // module.prop version=
+  bool disabled = 4;             // `disable` marker present
+  bool remove = 5;               // `remove` marker present (deleted at the next boot)
+  bool rhizome = 6;              // Rhizome's own module: rescue never touches it
+  bool disabled_by_rescue = 7;   // in the pending rescue record (rescue.restore re-enables it)
+}
+
+message RescueRecord {
+  int64 created_ms = 1;
+  repeated string provider_modules = 2;  // module ids whose `disable` marker rescue created
+  repeated string rhizome_modules = 3;   // Rhizome modules (packages) rescue disabled
+}
+
+message RescueStatus {
+  bool killswitch = 1;                       // <state>/disable exists
+  string killswitch_path = 2;
+  BootGuard guard = 3;
+  repeated string rhizome_modules = 4;       // enabled Rhizome modules (packages)
+  repeated ProviderModule provider_modules = 5;
+  string modules_dir = 6;                    // /data/adb/modules
+  string provider = 7;                       // root provider name
+  RescueRecord pending = 8;                  // what rescue.restore would undo; unset = nothing
+  repeated string notes = 9;
+}
+
+message RescueDisableRequest {
+  // "rhizome": disable every enabled Rhizome module (like modules.disable for each).
+  // "provider": create the `disable` marker in every /data/adb/modules/<id>/ except Rhizome's
+  // own module (KernelSU, Magisk and APatch skip such a module from the next boot on).
+  string scope = 1;
+}
+
+message RescueRestoreRequest {}
+
+message RescueKillswitchRequest {
+  bool on = 1;   // true = create <state>/disable, false = remove it
+}
+
+message RescueAction {
+  string target = 1;   // module id, package or path
+  string action = 2;   // "disabled" | "enabled" | "skipped" | "created" | "removed" | "failed"
+  string detail = 3;
+}
+
+message RescueResult {
+  string operation = 1;
+  repeated RescueAction actions = 2;
+  RescueStatus status = 3;   // the state after the change
+  string note = 4;           // e.g. "provider markers take effect at the next reboot"
 }

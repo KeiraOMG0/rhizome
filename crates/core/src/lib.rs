@@ -14,6 +14,7 @@ pub mod peer;
 pub mod perf;
 pub mod registry;
 pub mod request_id;
+pub mod rescue;
 pub mod session;
 pub mod stream;
 

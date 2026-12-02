@@ -52,6 +52,7 @@ restart the activity, so jobs keep running.
 | More › App access | `grants`, `revoke` (and the prompt answers `grant`) | `grants.list/revoke/decide` | grants.manage |
 | More › Advanced mode: master switch, per-capability toggles (described from `capabilities.describe`), device-credential check to turn on | `manager advanced [status\|on\|off] [--caps]` | `manager.advanced.get/set` | device.read; set: grants.manage |
 | More › Store: repositories (add by URL + key after a fingerprint confirmation, remove), browse / search, module detail (root warning, signer, versions, changelogs), install, updates, update all ([STORE](STORE.md)) | `store repos/add/remove/search/info/install/updates/update` | HTTPS fetch in the manager (INTERNET permission; the daemon stays offline), `modules.list`, `apps.info`, then `fs.push` + `apps.install` | grants.manage, packages.read; install: files.write ⚠ + packages.manage ⚠ |
+| More › Boot & rescue: timeline, boot reason, earlier boots' logs and last kernel log; disable all Rhizome modules, disable all root modules (lists them), undo last rescue, kill switch ([RESCUE](RESCUE.md)) | `boot [--previous N] [--kmsg]`, `rescue ...` | `boot.report`, `rescue.status`, `rescue.disable_modules/restore/killswitch` | boot.read; rescue ⚠ |
 
 Not applicable on the phone: `rhizome devices` (lists adb devices of a computer) and the host
 logs `logs operations` / `logs host` (files on the computer).
@@ -62,7 +63,7 @@ The daemon recognises the manager by package name **and** its pinned signing cer
 (`module/manager.cert`) and gives it the detected **non-dangerous** capabilities plus
 `grants.manage` (`android/daemon/src/grants.rs`, `app_access`). Every manager session asks for
 `device.read, grants.manage, process.read, logs.read, network, performance, packages.read,
-files.read`.
+files.read, boot.read`.
 
 An action that needs a **dangerous** capability (⚠ above: `packages.manage`, `files.write`,
 `process.control`, `mod.<pkg>`) is confirmed in a dialog first (the confirm button ignores taps

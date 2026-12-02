@@ -14,6 +14,7 @@ pub fn backend(cap: &Capability, provider: &str) -> String {
         Capability::ProcessRead | Capability::ProcessControl => "procfs".into(),
         Capability::PackagesRead | Capability::PackagesManage => "packagemanager".into(),
         Capability::LogsRead => "logfiles".into(),
+        Capability::BootRead | Capability::Rescue => "boot".into(),
         Capability::FilesRead | Capability::FilesWrite => "fs".into(),
         Capability::Network => "diag".into(),
         Capability::Performance => "procfs".into(),
@@ -36,6 +37,9 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::Performance => "requires root",
         Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
         Capability::LogsRead => "daemon started without --state-dir (no log directory)",
+        Capability::BootRead => "not available",
+        Capability::Rescue if !root => "requires root",
+        Capability::Rescue => "daemon started without --state-dir (no kill switch or undo record)",
         Capability::Provider(_) => "not implemented by this daemon",
         Capability::Module(_) => "no root module with this package is enabled with root (see `rhizome modules`)",
     };
