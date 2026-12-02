@@ -75,7 +75,7 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `diag.network` | `network` | `DiagRequest` (or no body) → `NetworkInfo` |
 | `boot.report` | `boot.read` | `BootReportRequest{previous, include_kmsg, max_bytes}` (or no body) → `BootReport` ([RESCUE](RESCUE.md)) |
 | `rescue.status` | `boot.read` | `RescueStatusRequest` (or no body) → `RescueStatus` |
-| `rescue.disable_modules` | `rescue` | `RescueDisableRequest{scope: rhizome|provider}` → `RescueResult` |
+| `rescue.disable_modules` | `rescue` | `RescueDisableRequest{scope}` (`rhizome` or `provider`) → `RescueResult` |
 | `rescue.restore` | `rescue` | `RescueRestoreRequest` → `RescueResult` |
 | `rescue.killswitch` | `rescue` | `RescueKillswitchRequest{on}` → `RescueResult` |
 | `diag.sources` | `device.read` | `DiagRequest` (or no body) → `SourceList` |

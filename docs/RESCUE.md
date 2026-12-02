@@ -39,7 +39,7 @@ explicit grant. App peers never get the kernel log (`kmsg` is withheld for peer 
 | `disable-modules --confirm` | `rescue.disable_modules` scope `rhizome` | disables every enabled Rhizome module with the same code as `modules.disable` (grants revoked, root worker stopped); the module records (grants, root flag) go to the undo record |
 | `disable-modules --provider --confirm` | scope `provider` | creates `disable` in every `/data/adb/modules/<id>/` except Rhizome's own; skips modules already disabled (not recorded, so `restore` leaves them disabled) or marked `remove`, ids that are not valid module ids, symlinks; lists each module and what was done |
 | `restore --confirm` | `rescue.restore` | removes exactly the markers rescue created and re-enables the recorded Rhizome modules (signer checked again); whatever fails stays in the record |
-| `killswitch on|off --confirm` | `rescue.killswitch` | creates / removes `/data/adb/rhizome/disable` (the supervisor does not start, or stops, the daemon) |
+| `killswitch on` / `off --confirm` | `rescue.killswitch` | creates / removes `/data/adb/rhizome/disable` (the supervisor does not start, or stops, the daemon) |
 
 The undo record is `<state>/rescue/last.json` (0600, directory 0700), written atomically. Several
 disables add to it until a `restore`; it is deleted when nothing is left.
