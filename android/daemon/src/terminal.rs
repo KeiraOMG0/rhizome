@@ -803,8 +803,12 @@ mod sys {
             t
         }
 
+        /// The session PATH is Android's; on a Linux host the tools live in /bin and /usr/bin.
+        const HOST_PATH: &str = "PATH=$PATH:/usr/bin:/bin; ";
+
         fn req(op: &str, command: &str, pty: bool) -> v1::Request {
-            v1::Request { request_id: "r".into(), operation: op.into(), device: String::new(), body: Some(v1::request::Body::TerminalOpen(v1::TerminalOpenRequest { command: command.into(), pty, rows: 30, cols: 100, term: String::new() })) }
+            let command = if command.is_empty() { String::new() } else { format!("{HOST_PATH}{command}") };
+            v1::Request { request_id: "r".into(), operation: op.into(), device: String::new(), body: Some(v1::request::Body::TerminalOpen(v1::TerminalOpenRequest { command, pty, rows: 30, cols: 100, term: String::new() })) }
         }
 
         fn run_to_exit(s: &mut TerminalSession) -> (Vec<u8>, v1::TerminalExit) {
@@ -849,6 +853,7 @@ mod sys {
         fn interactive_shell_input_and_terminate_kills_the_group() {
             let t = terminals(true, 0);
             let mut s = t.open(&req("terminal.open.root", "", true), "test").unwrap();
+            s.control.write_stdin(HOST_PATH.as_bytes()).unwrap();
             s.control.write_stdin(b"echo $TERM $USER\n").unwrap();
             s.control.write_stdin(b"sleep 300 &\n").unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
