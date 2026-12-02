@@ -51,8 +51,8 @@ final class CapabilitiesTab extends MainActivity.Tab {
         content.addView(Ui.header(a, "Capabilities"));
         content.addView(Ui.muted(a, "Connected as “" + h.getPeerClass() + "”. Granted = this manager session may use it. "
                 + "The daemon gives the manager its non-dangerous capabilities plus grants.manage; dangerous "
-                + "capabilities (⚠) are reserved for the host CLI, root and apps you granted them to "
-                + "(docs/SECURITY.md), so actions that need them explain why and show the CLI command.", 13));
+                + "capabilities (⚠) only while advanced mode is on and lists them (More › Advanced mode, "
+                + "docs/SECURITY.md). Otherwise actions that need them explain why and show the CLI command.", 13));
         if (caps == null) {
             content.addView(Ui.colored(a, "The installed Rhizome module is too old to describe its capabilities. "
                     + "Showing what it detected; update the module for details.", 13, Ui.AMBER));
@@ -88,7 +88,7 @@ final class CapabilitiesTab extends MainActivity.Tab {
         more.append(c.getTier().isEmpty() ? "standard" : c.getTier()).append(" tier");
         box.addView(Ui.muted(a, more.toString(), 12));
         box.addView(c.getGranted() ? Ui.colored(a, "granted to the manager", 12, Ui.GREEN)
-                : Ui.muted(a, c.getDetected() && c.getDangerous() ? "not given to the manager (dangerous)" : "not granted to the manager", 12));
+                : Ui.muted(a, c.getDetected() && c.getDangerous() ? "not given to the manager (dangerous: needs advanced mode)" : "not granted to the manager", 12));
         if (c.getOperationsCount() > 0) box.addView(Ui.muted(a, "operations: " + String.join(", ", c.getOperationsList()), 11));
         content.addView(Ui.divider(a));
         content.addView(box);

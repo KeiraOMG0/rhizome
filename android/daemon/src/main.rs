@@ -17,6 +17,7 @@
 #![cfg_attr(not(unix), allow(dead_code))]
 
 mod apksig;
+mod appupload;
 mod apps;
 mod capinfo;
 mod config;
@@ -30,6 +31,7 @@ mod grants;
 mod helper;
 mod log;
 mod logread;
+mod manager_mode;
 mod modules;
 mod perf;
 mod procs;
@@ -138,6 +140,10 @@ mod unix_main {
         diag: crate::diag::Diag,
         /// Performance (M6): perf.snapshot / perf.stream / perf.trace.
         perf: crate::perf::Perf,
+        /// Manager advanced mode (`<state>/manager.json`).
+        mode: crate::manager_mode::ManagerMode,
+        /// `<state>/tmp` for apps.install uploads; `None` without --state-dir.
+        tmp_dir: Option<PathBuf>,
     }
 
     impl DeviceBackend for Backend {
@@ -154,7 +160,13 @@ mod unix_main {
             Ok(self.snap.info.clone())
         }
         fn app_access(&self, uid: u32, requested: &CapabilitySet, client_name: &str) -> Result<AppAccess, ApiError> {
-            let r = self.grants.app_access(uid, requested, client_name);
+            let mut r = self.grants.app_access(uid, requested, client_name);
+            if let Ok(a) = &mut r {
+                if a.class == "manager" {
+                    // Advanced mode: dangerous capabilities the manager named and the mode allows.
+                    a.allowed = self.mode.manager_allowed(&a.allowed, requested);
+                }
+            }
             match &r {
                 Ok(a) => info!("app uid={uid} allowed as {}: {:?}", a.class, a.allowed.to_strings()),
                 Err(e) => info!("app uid={uid} refused: {} {}", e.code.as_str(), e.reason),
@@ -245,6 +257,33 @@ mod unix_main {
         fn upload(&self, req: &v1::Request) -> Result<Box<dyn rhizome_core::stream::UploadSink + '_>, ApiError> {
             match &req.body {
                 Some(v1::request::Body::FsPush(r)) => self.fsw.push(r),
+                Some(v1::request::Body::AppInstall(r)) => {
+                    if self.workers.get(helper::FRAMEWORK).is_none() {
+                        return Err(ApiError::new(ErrorCode::CapabilityUnavailable, &req.operation, "framework helper is not installed").backend("packagemanager"));
+                    }
+                    let template = req.clone();
+                    let downgrade = r.allow_downgrade;
+                    let sink = crate::appupload::begin(
+                        self.tmp_dir.as_deref(),
+                        r,
+                        Box::new(move |path: &std::path::Path| {
+                            let mut call = template;
+                            call.body = Some(v1::request::Body::AppInstall(v1::AppInstallRequest {
+                                path: path.to_string_lossy().into_owned(),
+                                allow_downgrade: downgrade,
+                                delete_after: true,
+                                upload: false,
+                                size: 0,
+                            }));
+                            self.packages(&call)
+                        }),
+                    );
+                    match &sink {
+                        Ok(_) => info!("apps.install upload accepted: {} bytes", r.size),
+                        Err(e) => info!("apps.install upload refused: {} {}", e.code.as_str(), e.reason),
+                    }
+                    Ok(Box::new(sink?))
+                }
                 _ => Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "no upload backend for the operation").backend(self.name)),
             }
         }
@@ -283,6 +322,16 @@ mod unix_main {
         fn perf(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
             let r = if let Some(v1::request::Body::PerfSnapshot(r)) = &req.body { Some(r) } else { None };
             self.perf.snapshot(r).map(v1::response::Result::PerfSnapshot)
+        }
+        fn manager_advanced(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
+            let r = self.mode.handle(&req.operation, req.body.as_ref(), peer_class);
+            if req.operation == "manager.advanced.set" {
+                match &r {
+                    Ok(_) => info!("manager advanced mode {} (changed by {peer_class})", self.mode.state().summary()),
+                    Err(e) => warn!("manager advanced mode change by {peer_class} refused: {} {}", e.code.as_str(), e.reason),
+                }
+            }
+            r.map(v1::response::Result::ManagerAdvanced)
         }
         fn dynamic_capabilities(&self) -> CapabilitySet {
             self.modules.dynamic_capabilities()
@@ -512,8 +561,20 @@ mod unix_main {
         if cfg.files_allow_protected {
             warn!("files.allow_protected = true: fs writes may change /data/adb, /data/system and /data/misc");
         }
+        let (mode, problems) = crate::manager_mode::ManagerMode::load(args.state_dir.as_ref().map(|d| d.join("manager.json")), cfg.manager_allow_self_advanced);
+        for p in &problems {
+            warn!("manager: {p}");
+        }
+        let st = mode.state();
+        if st.enabled {
+            warn!("manager advanced mode is ON ({}; changed by {}): the manager app may be granted these dangerous capabilities", st.summary(), st.changed_by);
+        }
+        if !cfg.manager_allow_self_advanced {
+            info!("manager.allow_self_advanced = false: only the host or root can turn manager advanced mode on");
+        }
+        let tmp_dir = args.state_dir.as_ref().map(|d| d.join("tmp"));
         let perf = crate::perf::Perf::new(crate::perf::Sampler::default(), crate::perf::trace::Tracer::new(args.state_dir.as_ref().map(|d| d.join("tmp")), snap.facts.android_api));
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

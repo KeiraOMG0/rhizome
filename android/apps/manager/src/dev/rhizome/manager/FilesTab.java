@@ -222,8 +222,10 @@ final class FilesTab extends MainActivity.Tab {
             labels.add("Permissions (chmod)");
             runs.add(() -> chmod(f, full));
         }
-        // CHOWN HOOK: add "Owner (chown)" here once protocol.proto has FsChownRequest (m8-gaps);
-        // see Daemon.java. Not shown while the protocol lacks it.
+        if (f.getType().equals("file") || f.getType().equals("dir")) {
+            labels.add("Owner (chown)");
+            runs.add(() -> chown(f, full));
+        }
         labels.add("Copy path");
         runs.add(() -> Ui.copy(a, full));
         labels.add("Delete");
@@ -375,6 +377,21 @@ final class FilesTab extends MainActivity.Tab {
                 return;
             }
             write("Mode not changed", c -> Daemon.fsChmod(c, full, mode));
+        });
+    }
+
+    private void chown(FileStat f, String full) {
+        Ui.prompt(a, "Owner of " + f.getName(), "user, user:group, :group or user: (now " + owner(f) + "). Each part is a number, "
+                        + "an Android name (root, system, shell, media_rw, u0_a123) or a package name; names are resolved on the device. "
+                        + "Not recursive; refused on /sdcard and for setuid/setgid files.", owner(f), 0, spec -> {
+            dev.rhizome.proto.Protocol.FsChownRequest req;
+            try {
+                req = Daemon.chownRequest(full, spec);
+            } catch (IllegalArgumentException e) {
+                Ui.toast(a, e.getMessage());
+                return;
+            }
+            write("Owner not changed", c -> Daemon.fsChown(c, req));
         });
     }
 

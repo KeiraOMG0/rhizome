@@ -57,6 +57,9 @@ Commands:
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
 - `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
+- `manager advanced [status|on|off] [--caps packages.manage,files.write,...|all]`: manager
+  advanced mode (off by default): lets the manager app do the dangerous actions too
+  ([SECURITY](docs/SECURITY.md#manager-advanced-mode)).
 - `modules`, `modules enable <pkg> [--caps ...] [--allow-root] --confirm`, `modules disable <pkg>
   --confirm`, `mod <pkg> <op> [--payload TEXT]`: LSPosed-style modules ([MODULES](docs/MODULES.md)).
 - `logs {operations|host|daemon|crash|supervisor|device-operations|helper}`. Device logs come
@@ -64,7 +67,8 @@ Commands:
 
 On the phone: the **Rhizome** manager app shows a prompt when an app asks for access, and
 mirrors the CLI: apps, files, processes, diagnostics and sources, live performance and Perfetto
-traces, modules, logs and capabilities ([MANAGER](docs/MANAGER.md)). The
+traces, modules, logs and capabilities ([MANAGER](docs/MANAGER.md)); changing actions need
+advanced mode (More › Advanced mode, off by default). The
 **Rhizome Demo** app is an example client.
 
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·

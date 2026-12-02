@@ -47,7 +47,7 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 
 | `apps.list` | `packages.read` | `AppsListRequest{include_system}` → `AppList` |
 | `apps.info` | `packages.read` | `AppInfoRequest{package}` → `AppDetail` |
-| `apps.install` | `packages.manage` | `AppInstallRequest{path, allow_downgrade, delete_after}` → `AppOpResult` |
+| `apps.install` | `packages.manage` | `AppInstallRequest{path, allow_downgrade, delete_after}` → `AppOpResult`; with `upload = true, size` an **upload stream** (see below) |
 | `apps.uninstall` | `packages.manage` | `AppUninstallRequest{package, keep_data}` → `AppOpResult` |
 | `apps.enable` / `apps.disable` | `packages.manage` | `AppSetEnabledRequest{package}` → `AppOpResult` |
 
@@ -58,6 +58,8 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `process.info` | `process.read` | `ProcessInfoRequest{pid}` → `ProcessDetail` |
 | `process.signal` | `process.control` | `ProcessSignalRequest{pid, signal}` → `ProcessSignalResult` |
 | `capabilities.describe` | *(none)* | `CapabilitiesDescribeRequest` → `CapabilityList` |
+| `manager.advanced.get` | `device.read` | `ManagerAdvancedGetRequest` (or none) → `ManagerAdvanced{enabled, capabilities, changed_at_ms, changed_by, self_enable_allowed, available}` |
+| `manager.advanced.set` | `grants.manage` | `ManagerAdvancedSetRequest{enabled, capabilities}` → `ManagerAdvanced`. Host/root always; the manager only if `manager.allow_self_advanced` (or to turn it off), else `PERMISSION_DENIED`. `capabilities` empty or `all` = every listable one; ignored when turning off (the list is kept). Unlisted/non-dangerous names → `INVALID_REQUEST` ([SECURITY](SECURITY.md#manager-advanced-mode)) |
 | `logs.read` | `logs.read` | `LogsReadRequest{log, include_backup}` → `LogsReadInfo{log, total_bytes, files}` + **download stream** |
 | `fs.stat` | `files.read` | `FsStatRequest{path}` → `FileStat` (lstat semantics) |
 | `fs.list` | `files.read` | `FsListRequest{path, include_hidden}` → `FileList{path, resolved_path, entries, truncated, total}` |
@@ -369,6 +371,19 @@ name; progress on a TTY), `rhizome fs mkdir <path> [-p] [--mode 0755]`, `rhizome
 `user`, `user:group`, `:group` or `user:` = group same as user; numbers or names as above;
 `<owner> <path>` in chown(1) order is accepted too: the argument starting with `/` is the path).
 The CLI also refuses setuid/setgid modes locally.
+
+### `apps.install` from an upload
+`apps.install` is the one **call-or-upload** operation (registry `StreamKind::CallOrUpload`): with
+`AppInstallRequest.upload = false` it is an ordinary call (install `path`, already on the
+device); with `upload = true` and `size` = the APK's exact byte count it follows the upload
+rules above: Request → `StreamReady` (or an error Response, and nothing is sent: size 0, over
+2 GiB, not enough free space, no state dir, no helper) → `StreamChunk*` → `AppOpResult`. The
+daemon stores the bytes in its own temporary file (`<state>/tmp`, 0600), installs it through
+the framework helper and always deletes it. Only `packages.manage` is needed. Host API:
+`Client::install_upload(size, allow_downgrade, data, log)`. An older daemon answers such a
+request as a plain install of an empty path (`NOT_FOUND`, empty target) without `StreamReady`;
+the manager then falls back to `fs.push` + install from the path. Proto fields: request body
+150/151 (`manager_advanced_get/set`), result 150 (`manager_advanced`); 152-154 reserved.
 
 ### `perf.snapshot` / `perf.stream` / `perf.trace` (M6)
 System-wide CPU (total and per core, frequencies, clusters, load), memory (meminfo, zram, PSI),

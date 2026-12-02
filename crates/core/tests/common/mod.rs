@@ -6,6 +6,7 @@ use std::io::{self, Cursor, PipeReader, PipeWriter, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use rhizome_core::advanced::{self, AdvancedState};
 use rhizome_core::capability::CapabilitySet;
 use rhizome_core::oplog::JsonLinesLog;
 use rhizome_core::peer::PeerClass;
@@ -58,6 +59,10 @@ pub struct Fake {
     pub uploaded: Arc<Mutex<Option<Vec<u8>>>>,
     /// `audit` calls: "operation peer outcome".
     pub audits: Arc<Mutex<Vec<String>>>,
+    /// Manager advanced mode (shared so a test can look at it, or start sessions on it).
+    pub advanced: Arc<Mutex<AdvancedState>>,
+    /// Config `manager.allow_self_advanced`.
+    pub allow_self_advanced: bool,
 }
 
 impl Fake {
@@ -81,6 +86,8 @@ impl Fake {
             upload_limit: usize::MAX,
             uploaded: Arc::new(Mutex::new(None)),
             audits: Arc::new(Mutex::new(Vec::new())),
+            advanced: Arc::new(Mutex::new(AdvancedState::default())),
+            allow_self_advanced: true,
         }
     }
 }
@@ -131,12 +138,29 @@ impl DeviceBackend for Fake {
     fn detected(&self) -> &CapabilitySet {
         &self.detected
     }
-    fn app_access(&self, uid: u32, _requested: &CapabilitySet, _client: &str) -> Result<AppAccess, ApiError> {
+    fn app_access(&self, uid: u32, requested: &CapabilitySet, _client: &str) -> Result<AppAccess, ApiError> {
         if self.grants.is_empty() {
             return Err(ApiError::new(ErrorCode::PermissionDenied, "handshake", "not granted").target(format!("uid {uid}")));
         }
-        let class = if self.grants.contains(&"grants.manage".parse().unwrap()) { "manager" } else { "app" };
-        Ok(AppAccess { allowed: self.grants.clone(), class })
+        // The manager is the app holding grants.manage; advanced mode widens it like the daemon.
+        if self.grants.contains(&"grants.manage".parse().unwrap()) {
+            let allowed = self.advanced.lock().unwrap().manager_allowed(&self.grants, requested);
+            return Ok(AppAccess { allowed, class: "manager" });
+        }
+        Ok(AppAccess { allowed: self.grants.clone(), class: "app" })
+    }
+    fn manager_advanced(&self, req: &v1::Request, peer_class: &str) -> Result<response::Result, ApiError> {
+        let mut st = self.advanced.lock().unwrap();
+        if let Some(v1::request::Body::ManagerAdvancedSet(r)) = &req.body {
+            *st = advanced::apply(&req.operation, &st, r, peer_class, self.allow_self_advanced, 1)?;
+        }
+        Ok(response::Result::ManagerAdvanced(st.to_wire(self.allow_self_advanced)))
+    }
+    fn packages(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        match &req.body {
+            Some(v1::request::Body::AppInstall(r)) => Ok(response::Result::AppOp(v1::AppOpResult { package: "com.fake".into(), message: format!("installed from {}", r.path) })),
+            _ => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "fake: no package backend")),
+        }
     }
     fn grants(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::GrantList, ApiError> {
         match (operation, body) {
@@ -188,10 +212,40 @@ impl DeviceBackend for Fake {
         if let Some(v1::request::Body::FsPush(r)) = &req.body {
             return fake_push(self, r);
         }
+        if let Some(v1::request::Body::AppInstall(r)) = &req.body {
+            if r.size > 64 << 20 {
+                return Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "fake: APK too large"));
+            }
+            return Ok(Box::new(FakeInstall { fake: self, size: r.size, buf: Vec::new() }));
+        }
         if self.refuse_upload {
             return Err(ApiError::new(ErrorCode::PermissionDenied, &req.operation, "fake: uploads refused"));
         }
         Ok(Box::new(Collect { fake: self, buf: Vec::new() }))
+    }
+}
+
+/// apps.install from an upload on the fake backend: collects exactly `size` bytes.
+struct FakeInstall<'a> {
+    fake: &'a Fake,
+    size: u64,
+    buf: Vec<u8>,
+}
+impl UploadSink for FakeInstall<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<(), ApiError> {
+        if self.buf.len() as u64 + data.len() as u64 > self.size {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, "apps.install", "received more than the announced bytes"));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<response::Result, ApiError> {
+        if self.buf.len() as u64 != self.size {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, "apps.install", "short upload; nothing was installed"));
+        }
+        let n = self.buf.len();
+        *self.fake.uploaded.lock().unwrap() = Some(self.buf);
+        Ok(response::Result::AppOp(v1::AppOpResult { package: "com.fake".into(), message: format!("installed {n} bytes") }))
     }
 }
 

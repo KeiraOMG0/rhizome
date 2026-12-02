@@ -35,4 +35,11 @@ capability itself.
 Dangerous capabilities are never granted implicitly: the client must name them in `Hello`,
 the peer class must allow them, and the operation also needs its explicit CLI flag.
 
+The manager app's peer class allows dangerous capabilities only while **manager advanced mode**
+is on and lists them (`rhizome manager advanced on --caps ...`, or More › Advanced mode in the
+app; [SECURITY](SECURITY.md#manager-advanced-mode)). Listable: `packages.manage`, `files.write`,
+`process.control`, `system.control`, `kernel.interface`, `mod.*` (all module capabilities) or one
+`mod.<package>`; not `grants.manage` (the manager has it anyway). `manager.advanced.get` needs
+`device.read`, `manager.advanced.set` needs `grants.manage`.
+
 Who gets what (peer classes): see [ARCHITECTURE §1.3](ARCHITECTURE.md#13-who-may-connect-peer-classes).
