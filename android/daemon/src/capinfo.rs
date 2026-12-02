@@ -17,6 +17,7 @@ pub fn backend(cap: &Capability, provider: &str) -> String {
         Capability::FilesRead | Capability::FilesWrite => "fs".into(),
         Capability::Network => "diag".into(),
         Capability::Performance => "procfs".into(),
+        Capability::Shizuku => "shizuku".into(),
         Capability::Module(m) => format!("module:{}", m.strip_prefix(rhizome_core::capability::MODULE_PREFIX).unwrap_or(m)),
         _ => provider.into(),
     }
@@ -34,6 +35,8 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::FilesRead | Capability::FilesWrite => "requires root",
         Capability::Network => "requires root",
         Capability::Performance => "requires root",
+        Capability::Shizuku if !root => "requires root",
+        Capability::Shizuku => "Shizuku server (bin/shizuku-server.jar) or /system/bin/app_process not found",
         Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
         Capability::LogsRead => "daemon started without --state-dir (no log directory)",
         Capability::Provider(_) => "not implemented by this daemon",
@@ -71,6 +74,8 @@ mod tests {
         assert_eq!(backend(&Capability::Network, "kernelsu"), "diag");
         assert_eq!(reason(&Capability::Performance, false), "requires root");
         assert_eq!(backend(&Capability::Performance, "kernelsu"), "procfs");
+        assert_eq!(reason(&Capability::Shizuku, false), "requires root");
+        assert_eq!(backend(&Capability::Shizuku, "kernelsu"), "shizuku");
         assert_eq!(reason(&Capability::LogsRead, true), "daemon started without --state-dir (no log directory)");
         for c in Capability::core() {
             assert!(!reason(c, true).is_empty());
