@@ -3,6 +3,7 @@
 #![allow(clippy::result_large_err)] // see crates/core/src/lib.rs
 
 mod apps;
+mod backup;
 mod caps;
 mod device;
 mod files;
@@ -102,6 +103,12 @@ enum Cmd {
     /// Performance: one snapshot (CPU, memory, GPU, disks, network, power, thermal, top
     /// processes), `watch` (live) or `trace` (Perfetto). Needs the performance capability.
     Perf(perf::PerfArgs),
+    /// Back up apps (APKs + data) into .rzb archives here; `backup inspect <file>` checks one
+    /// offline. Needs the backup capability (docs/BACKUP.md).
+    Backup(backup::BackupArgs),
+    /// Restore .rzb archives: installs the APKs when needed and replaces the app's data.
+    /// Needs the backup capability and --confirm.
+    Restore(backup::RestoreArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -524,6 +531,8 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Modules { cmd } => modules::run(cli, &adb, cmd.as_ref(), timeout, log.as_ref()),
         Cmd::Perf(a) => perf::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Backup(a) => backup::backup(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Restore(a) => backup::restore(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
@@ -622,6 +631,15 @@ mod tests {
     #[test]
     fn write_commands_parse() {
         use clap::Parser;
+        let c = super::Cli::try_parse_from(["rhizome", "backup", "com.a", "com.b", "-o", "out", "--external", "--no-stop"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Backup(a) if a.packages == ["com.a", "com.b"] && a.external && a.no_stop && a.cmd.is_none()));
+        let c = super::Cli::try_parse_from(["rhizome", "backup", "inspect", "x.rzb"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Backup(a) if matches!(a.cmd, Some(super::backup::BackupCmd::Inspect { .. }))));
+        assert!(super::Cli::try_parse_from(["rhizome", "backup", "--all-user"]).is_ok());
+        assert!(super::Cli::try_parse_from(["rhizome", "backup"]).is_err());
+        assert!(super::Cli::try_parse_from(["rhizome", "restore", "a.rzb", "--data-only", "--apk-only"]).is_err());
+        let c = super::Cli::try_parse_from(["rhizome", "restore", "a.rzb", "b.rzb", "--reinstall", "--confirm"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Restore(a) if a.files.len() == 2 && a.reinstall && a.confirm));
         let c = super::Cli::try_parse_from(["rhizome", "fs", "rm", "/data/local/tmp/x", "-r", "--confirm"]).unwrap();
         assert!(matches!(c.cmd, super::Cmd::Fs { cmd: super::FsCmd::Rm { recursive: true, confirm: true, .. } }));
         let c = super::Cli::try_parse_from(["rhizome", "fs", "push", "a.bin", "/data/local/tmp/", "--force", "--mode", "0600", "-p"]).unwrap();

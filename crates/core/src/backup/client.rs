@@ -13,8 +13,8 @@ fn wrong(op: &str) -> ApiError {
 }
 
 impl<S: Read + Write> Client<S> {
-    /// `backup.create`: streams the `.rzb` archive of one app to `on_chunk`. `on_info` gets the
-    /// metadata (file name, estimated size, ...) before the first chunk is delivered.
+    /// `backup.create`: streams the `.rzb` archive of one app to `on_chunk`; returns the metadata
+    /// (suggested file name, estimated size, ...) once the stream is complete.
     pub fn backup_create<F>(&mut self, req: v1::BackupCreateRequest, on_chunk: F, log: &dyn OperationLog) -> Result<v1::BackupCreateInfo, ApiError>
     where
         F: FnMut(&[u8]) -> Result<(), ApiError>,
