@@ -301,6 +301,9 @@ fn servers_start_report_and_receive_decisions() {
     let a = app(&l, "com.example.app");
     assert!(a.discovered && a.state == "undecided" && a.attached == vec!["root".to_string()]);
 
+    // approving a level that cannot run here is refused
+    assert_eq!(s.handle(&set("shizuku.allow", "com.example.app", "shell")).unwrap_err().code, ErrorCode::CapabilityUnavailable);
+
     // a decision reaches the server
     s.handle(&set("shizuku.allow", "com.example.app", "root")).unwrap();
     wait_for("decision pushed", || lock(&seen).iter().any(|o| o == "shizuku.server.decision"));

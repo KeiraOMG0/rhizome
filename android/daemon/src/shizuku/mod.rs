@@ -339,6 +339,17 @@ impl Shizuku {
         Level::parse(s).ok_or_else(|| err(ErrorCode::InvalidRequest, op, format!("unknown level `{s}` (shell or root)")))
     }
 
+    /// An approval at a level whose server is known to be impossible here would never work.
+    fn usable_level(&self, op: &str, level: Level) -> Result<Level, ApiError> {
+        if let Some(slot) = self.slots.get(&level) {
+            let s = lock(slot);
+            if s.state == "unavailable" {
+                return Err(err(ErrorCode::CapabilityUnavailable, op, format!("the {} level is not available on this device: {}", level.as_str(), s.problem)));
+            }
+        }
+        Ok(level)
+    }
+
     fn note_for(&self, level: Level, package: &str) -> String {
         let attached_elsewhere = self.attached().get(package).is_some_and(|ls| ls.iter().any(|l| *l != level));
         if attached_elsewhere {
@@ -353,7 +364,10 @@ impl Shizuku {
         if who.package == crate::grants::MANAGER_PACKAGE {
             return Err(err(ErrorCode::InvalidRequest, op, "the manager app does not use Shizuku").target(&r.package));
         }
-        let level = Self::parse_level(op, &r.level)?;
+        let mut level = Self::parse_level(op, &r.level)?;
+        if op == "shizuku.allow" {
+            level = self.usable_level(op, level)?;
+        }
         let save = |e: std::io::Error| err(ErrorCode::Internal, op, format!("cannot save shizuku.json: {e}"));
         let mut st = lock(&self.st);
         let d = match op {
@@ -384,6 +398,7 @@ impl Shizuku {
 
     fn decide(&self, op: &str, r: &v1::ShizukuDecideRequest) -> Result<v1::ShizukuAppList, ApiError> {
         let level = Self::parse_level(op, &r.level)?;
+        let level = if r.allow { self.usable_level(op, level)? } else { level };
         let mut st = lock(&self.st);
         let Some(p) = st.pending.take(&r.pending_id) else {
             return Err(err(ErrorCode::NotFound, op, "no such pending request (answered or expired)").target(&r.pending_id));
