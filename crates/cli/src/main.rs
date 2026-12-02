@@ -12,6 +12,8 @@ mod modules;
 mod perf;
 mod process;
 mod output;
+mod fetch;
+mod store;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -108,6 +110,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ManagerCmd,
     },
+    /// Module store: signed repositories, search, install, updates; repository builder (docs/STORE.md).
+    Store(store::StoreArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -551,6 +555,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
             }
             manager::advanced(cli, &adb, *action, caps, timeout, log.as_ref())
         }
+        Cmd::Store(a) => store::run(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;

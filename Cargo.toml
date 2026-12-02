@@ -4,6 +4,7 @@ members = [
     "crates/protocol",
     "crates/core",
     "crates/cli",
+    "crates/store",
     "android/daemon",
 ]
 
@@ -17,6 +18,7 @@ authors = ["KeiraOMG0"]
 [workspace.dependencies]
 rhizome-protocol = { path = "crates/protocol" }
 rhizome-core = { path = "crates/core" }
+rhizome-store = { path = "crates/store" }
 prost = "0.13"
 prost-build = "0.13"
 thiserror = "2"

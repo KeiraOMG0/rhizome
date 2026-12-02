@@ -62,6 +62,8 @@ Commands:
   ([SECURITY](docs/SECURITY.md#manager-advanced-mode)).
 - `modules`, `modules enable <pkg> [--caps ...] [--allow-root] --confirm`, `modules disable <pkg>
   --confirm`, `mod <pkg> <op> [--payload TEXT]`: LSPosed-style modules ([MODULES](docs/MODULES.md)).
+- `store repos|add|remove|search|info|install|updates|update`, `store repo keygen|build`: install and
+  update modules from signed repositories, and publish one ([STORE](docs/STORE.md)).
 - `logs {operations|host|daemon|crash|supervisor|device-operations|helper}`. Device logs come
   through the daemon (`logs.read`), or over adb when the daemon is down or too old.
 
@@ -74,4 +76,4 @@ advanced mode (More › Advanced mode, off by default). The
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md)

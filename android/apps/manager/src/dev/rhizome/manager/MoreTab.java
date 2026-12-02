@@ -7,8 +7,8 @@ import android.widget.TextView;
 
 /** More: a menu of the less frequent screens, one open at a time. */
 final class MoreTab extends HostTab {
-    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, ADVANCED = 5;
-    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Advanced mode"};
+    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, ADVANCED = 5, STORE = 6;
+    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Advanced mode", "Store"};
     private static final String[] HINTS = {
             "Running processes: sort, search, tree, live monitor, details, signals",
             "Rhizome modules: enable, permissions, sources, root operations, logs",
@@ -16,6 +16,7 @@ final class MoreTab extends HostTab {
             "What this device supports and what the manager may use",
             "Apps that use Rhizome: approve requests, revoke access",
             "Let the manager install apps, write files and signal processes (off by default)",
+            "Find, install and update modules from signed repositories",
     };
     private TextView accessHint;
     private TextView advancedHint;
@@ -26,7 +27,7 @@ final class MoreTab extends HostTab {
 
     @Override
     MainActivity.Tab[] children() {
-        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new AdvancedTab(a)};
+        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new AdvancedTab(a), new StoreTab(a)};
     }
 
     LogsTab logs() {

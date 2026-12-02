@@ -157,11 +157,15 @@ def host_tests(proto_jar, gen):
     sources = [str(p) for p in gen.rglob("*.java")]
     sources += [str(client / "FrameChannel.java"), str(client / "DelimitedReader.java")]
     sources += [str(p) for p in (APPS / "common" / "test").rglob("*.java")]
+    # module store rules (pure Java, docs/STORE.md): Ed25519, index, URLs, updates, APK cert
+    sources += [str(p) for p in (APPS / "manager" / "src" / "dev" / "rhizome" / "manager" / "store").glob("*.java")]
+    sources += [str(p) for p in (APPS / "manager" / "test").rglob("*.java")]
     argfile = work / "sources.txt"
     argfile.write_text("\n".join(f'"{s}"'.replace("\\", "/") for s in sources), encoding="utf-8")
     run([jdk("javac"), "--release", "11", "-Xlint:-options", "-encoding", "UTF-8", "-classpath", str(proto_jar),
          "-d", classes, f"@{argfile}"])
     run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), "dev.rhizome.client.FrameChannelTest"])
+    run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.store.StoreTest"])
 
 
 def build_helper(android_jar, bt, proto_jar, gen):
