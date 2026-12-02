@@ -168,7 +168,8 @@ mod tests {
         let mut id = [0u8; 32];
         id[0] = 1;
         assert!(parse_public_key(&hex(&id)).is_err());
-        assert_eq!(fingerprint(&unhex::<32>(RFC8032[0].1).unwrap()).len(), 39);
+        // same value in the manager's StoreTest.java
+        assert_eq!(fingerprint(&unhex::<32>(RFC8032[0].1).unwrap()), "21fe 31df a154 a261 626b f854 046f d227");
     }
 
     #[test]
@@ -182,5 +183,29 @@ mod tests {
         assert!(write_key_file(&path, &generate().unwrap()).is_err());
         assert_ne!(generate().unwrap().to_bytes(), k.to_bytes());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod cross {
+    /// The index both clients verify in their tests (the manager's StoreTest.java has the
+    /// same text and signature): signed with RFC 8032 test key 1.
+    pub(crate) fn cross_index() -> String {
+        format!(
+            r#"{{"format":1,"name":"Cross-check","maintainer":"","modules":[{{"package":"dev.rhizome.example","name":"Example module","kind":"root","versions":[{{"version_code":9,"version_name":"0.9.0","apk_url":"apks/dev.rhizome.example-9.apk","size":1234,"sha256":"{}","cert_sha256":"{}"}}]}}]}}"#,
+            "a".repeat(64),
+            "b".repeat(64)
+        )
+    }
+
+    pub(crate) const CROSS_SIG: &str = "f7d364a72782b77132be82d67564931c716cf773140e46affca7e01bcff573c0325f5c0b64aa3c5e729fe88b89472079c9c5f0e1f643e2b0b6e757253059830b";
+
+    #[test]
+    fn cross_signature_is_stable_and_parses() {
+        let sk = ed25519_dalek::SigningKey::from_bytes(&crate::unhex::<32>(super::tests::RFC8032[0].0).unwrap());
+        assert_eq!(super::sign(&sk, cross_index().as_bytes()).trim(), CROSS_SIG);
+        let pk = super::parse_public_key(super::tests::RFC8032[0].1).unwrap();
+        super::verify(&pk, cross_index().as_bytes(), CROSS_SIG).unwrap();
+        crate::index::parse(cross_index().as_bytes()).unwrap();
     }
 }
