@@ -102,6 +102,10 @@ pub trait DeviceBackend {
     fn perf(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no performance backend"))
     }
+    /// shizuku.* (Shizuku API compatibility, docs/SHIZUKU.md). Called after capability checks.
+    fn shizuku(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no Shizuku support"))
+    }
     /// Audit hook, called after every request for a `files.write` operation (served, refused
     /// or failed) with the peer and the outcome ("ok" or the error code). The daemon writes it
     /// to daemon.log; the default does nothing.
@@ -333,6 +337,7 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Module => backend.module_call(req),
         Route::Diag => backend.diag(req, peer_class),
         Route::Perf => backend.perf(req),
+        Route::Shizuku => backend.shizuku(req),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.
         Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),

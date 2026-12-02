@@ -1007,3 +1007,112 @@ message PerfTraceInfo {
   string perfetto_version = 4;   // `perfetto --version` first line when available
   string note = 5;               // e.g. "open at https://ui.perfetto.dev"
 }
+
+// ---- Shizuku API compatibility (docs/SHIZUKU.md). Rhizome runs its own implementation of the
+// Shizuku server API (IShizukuService) as two app_process servers, one per privilege level:
+// "root" (uid 0, the root provider's domain) and "shell" (uid 2000, u:r:shell:s0, like adb).
+// Apps built on the Shizuku API get the binder of their approved level; the owner approves each
+// app (package + signing certificate, like app grants) in the manager's prompt or with
+// `rhizome shizuku allow`. Approvals live in <state>/shizuku.json. All client operations need
+// grants.manage; capability `shizuku` (dangerous) says whether the feature is available.
+
+message ShizukuStatusRequest {}
+
+message ShizukuServerInfo {
+  string level = 1;              // "root" | "shell"
+  string state = 2;              // "running" | "starting" | "stopped" | "failed" | "unavailable"
+  uint32 pid = 3;
+  uint32 uid = 4;                // as the server reported it
+  string selinux_context = 5;    // as the server reported it
+  uint32 api_version = 6;        // Shizuku server API version it implements (13)
+  string problem = 7;            // why failed / unavailable
+  uint64 started_at_ms = 8;
+  uint32 clients = 9;            // attached client processes
+}
+
+message ShizukuStatus {
+  bool available = 1;            // capability `shizuku` detected (root + server jar present)
+  string reason = 2;             // why not available
+  bool enabled = 3;              // servers are meant to run (shizuku.enable / shizuku.disable)
+  repeated ShizukuServerInfo servers = 4;
+  string default_level = 5;      // level whose server answers undecided apps: "shell", or "root" when shell is unavailable
+}
+
+message ShizukuAppsRequest {}
+
+message ShizukuApp {
+  string package = 1;
+  uint32 uid = 2;
+  string cert_sha256 = 3;
+  // "allowed" | "denied" | "undecided" | "pending" (waiting for the owner) | "signer_changed"
+  string state = 4;
+  string level = 5;              // approved level ("shell" | "root"); empty unless allowed
+  uint64 decided_at_ms = 6;
+  uint64 last_used_ms = 7;       // last audited privileged call (approximate, in memory)
+  repeated string attached = 8;  // levels of the servers this app's processes are attached to now
+  bool discovered = 9;           // found installed with the Shizuku provider / permission
+  string pending_id = 10;        // set when state = "pending"
+  int32 pending_pid = 11;
+}
+
+message ShizukuAppList {
+  repeated ShizukuApp apps = 1;
+  string note = 2;               // e.g. "root applies after the app restarts"
+}
+
+// shizuku.allow: approve at `level` ("shell" default, or "root"); shizuku.deny: remembered deny;
+// shizuku.revoke: forget the decision (the app asks again).
+message ShizukuSetRequest {
+  string package = 1;
+  string level = 2;
+}
+
+message ShizukuDecideRequest {
+  string pending_id = 1;
+  bool allow = 2;
+  string level = 3;              // "shell" (default) | "root"
+  bool remember = 4;             // false = this app process only (allow) / 60 s cooldown (deny)
+}
+
+message ShizukuEnableRequest {}
+
+message ShizukuPolicyEntry {
+  uint32 uid = 1;
+  string package = 2;
+  string decision = 3;           // "allowed" | "denied" | "ask"
+  string level = 4;              // approved level when allowed
+}
+
+// Internal channel between the daemon and one Shizuku server process (stdin/stdout, normal
+// frames, both sides may send Requests). Operations:
+//   server -> daemon: shizuku.server.hello {level, server_uid, detail = SELinux context, version}
+//                     shizuku.server.check {uid, pid, package}         -> {decision, level, deliver}
+//                     shizuku.server.request {uid, pid, package, request_code} -> {decision, level}
+//                     shizuku.server.usage {uid, package, detail}      -> {}
+//   daemon -> server: shizuku.server.decision {policy = [entry]}       -> {}
+//                     shizuku.server.scan {}                            -> {clients}
+//                     shizuku.server.status {}                          -> {server_uid, detail, clients}
+message ShizukuServerMessage {
+  string level = 1;
+  uint32 uid = 2;
+  int32 pid = 3;
+  string package = 4;
+  int32 request_code = 5;
+  string decision = 6;           // "allowed" | "denied" | "ask"
+  bool deliver = 7;              // check reply: the asking server should deliver its binder to this uid
+  repeated ShizukuPolicyEntry policy = 8;
+  string detail = 9;
+  uint32 server_uid = 10;
+  uint32 version = 11;
+  repeated ShizukuClientInfo clients = 12;
+  bool onetime = 13;             // decision applies to the attached processes only
+}
+
+message ShizukuClientInfo {
+  string package = 1;
+  uint32 uid = 2;
+  repeated int32 pids = 3;       // attached processes (scan: empty unless attached)
+  bool has_provider = 4;         // declares <package>.shizuku provider
+  bool has_permission = 5;       // requests moe.shizuku.manager.permission.API_V23
+  int32 api_version = 6;         // from attachApplication, -1 = pre-13 client
+}

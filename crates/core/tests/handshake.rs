@@ -159,7 +159,7 @@ fn describe_needs_no_requested_capability_and_lists_every_core_capability() {
     let mut c = Client::handshake(s, "SER", &[]).unwrap();
     let l = c.describe(&NullLog).unwrap();
     let names: Vec<&str> = l.capabilities.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names.len(), 13);
+    assert_eq!(names.len(), 14); // + shizuku
     assert_eq!(names[0], "device.read");
     assert!(names.contains(&"grants.manage") && names.contains(&"kernel.interface"));
 

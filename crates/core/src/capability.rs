@@ -25,6 +25,11 @@ pub enum Capability {
     GrantsManage,
     /// Read the daemon's own log files (`logs.read`). Detected when the daemon has a state dir.
     LogsRead,
+    /// Shizuku API compatibility (docs/SHIZUKU.md): apps built on the Shizuku API reach root
+    /// or shell privileges through Rhizome's Shizuku servers. Dangerous. Never granted through
+    /// a Rhizome session or `grants.set`: an app gets it only through the Shizuku approval
+    /// (shizuku.json, with a level), so it is not app-grantable here.
+    Shizuku,
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
@@ -48,6 +53,7 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::KernelInterface, "kernel.interface"),
     (Capability::GrantsManage, "grants.manage"),
     (Capability::LogsRead, "logs.read"),
+    (Capability::Shizuku, "shizuku"),
 ];
 
 /// Tier of a capability or operation (proposal §10). Everything today is `Standard`;
@@ -101,6 +107,7 @@ impl Capability {
                 | Capability::SystemControl
                 | Capability::KernelInterface
                 | Capability::GrantsManage
+                | Capability::Shizuku
                 | Capability::Module(_)
         )
     }
@@ -130,7 +137,7 @@ impl Capability {
 
     /// Whether the user may grant this capability to an ordinary app.
     pub fn is_app_grantable(&self) -> bool {
-        !matches!(self, Capability::GrantsManage)
+        !matches!(self, Capability::GrantsManage | Capability::Shizuku)
     }
 }
 
@@ -276,6 +283,15 @@ mod tests {
         // never granted by an empty request
         let all: CapabilitySet = [c.clone(), Capability::DeviceRead].into_iter().collect();
         assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["device.read"]);
+    }
+
+    #[test]
+    fn shizuku_is_dangerous_and_not_app_grantable() {
+        let c: Capability = "shizuku".parse().unwrap();
+        assert_eq!(c, Capability::Shizuku);
+        assert!(c.is_dangerous());
+        assert!(!c.is_app_grantable());
+        assert_eq!(c.tier(), Tier::Standard);
     }
 
     #[test]
