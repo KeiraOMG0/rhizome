@@ -32,6 +32,9 @@ pub enum Capability {
     /// every Rhizome or root-provider module, the kill switch. Dangerous, and never grantable to
     /// an app (host, root, and the manager only if it is ever given dangerous capabilities).
     Rescue,
+    /// Back up and restore apps (APKs + data) as root (`backup.*`, docs/BACKUP.md). Dangerous:
+    /// backups hold every app secret and restore replaces app data.
+    Backup,
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
@@ -57,6 +60,7 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::LogsRead, "logs.read"),
     (Capability::BootRead, "boot.read"),
     (Capability::Rescue, "rescue"),
+    (Capability::Backup, "backup"),
 ];
 
 /// Tier of a capability or operation (proposal §10). Everything today is `Standard`;
@@ -111,6 +115,7 @@ impl Capability {
                 | Capability::KernelInterface
                 | Capability::GrantsManage
                 | Capability::Rescue
+                | Capability::Backup
                 | Capability::Module(_)
         )
     }

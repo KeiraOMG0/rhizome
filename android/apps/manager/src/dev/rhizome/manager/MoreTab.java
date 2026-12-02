@@ -7,8 +7,8 @@ import android.widget.TextView;
 
 /** More: a menu of the less frequent screens, one open at a time. */
 final class MoreTab extends HostTab {
-    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, ADVANCED = 5, STORE = 6, BOOT = 7;
-    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Advanced mode", "Store", "Boot & rescue"};
+    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, ADVANCED = 5, STORE = 6, BOOT = 7, BACKUP = 8;
+    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Advanced mode", "Store", "Boot & rescue", "Backup & restore"};
     private static final String[] HINTS = {
             "Running processes: sort, search, tree, live monitor, details, signals",
             "Rhizome modules: enable, permissions, sources, root operations, logs",
@@ -18,6 +18,7 @@ final class MoreTab extends HostTab {
             "Let the manager install apps, write files and signal processes (off by default)",
             "Find, install and update modules from signed repositories",
             "Boot timeline and reason, earlier boots' logs, disable bad modules, kill switch",
+            "Back up apps with their data into a folder; restore .rzb backups",
     };
     private TextView accessHint;
     private TextView advancedHint;
@@ -28,7 +29,7 @@ final class MoreTab extends HostTab {
 
     @Override
     MainActivity.Tab[] children() {
-        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new AdvancedTab(a), new StoreTab(a), new BootRescueTab(a)};
+        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new AdvancedTab(a), new StoreTab(a), new BootRescueTab(a), new BackupTab(a)};
     }
 
     LogsTab logs() {

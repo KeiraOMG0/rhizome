@@ -85,6 +85,9 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `perf.snapshot` | `performance` | `PerfSnapshotRequest{window_ms, top_processes}` (or no body) → `PerfSnapshot` |
 | `perf.stream` | `performance` | `PerfStreamRequest{interval_ms, count, top_processes}` (or no body) → `PerfStreamInfo{interval_ms, count}` + **live download stream** of length-delimited `PerfSnapshot`s |
 | `perf.trace` | `performance` | `PerfTraceRequest{duration_ms, preset, config, buffer_kb}` (or no body) → `PerfTraceInfo{size, duration_ms, preset, perfetto_version, note}` + **download stream** (the Perfetto trace file) |
+| `backup.create` | `backup` | `BackupCreateRequest{package, user, no_stop, include_external, include_obb, include_cache, allow_system, compression_level}` → `BackupCreateInfo{package, file_name, version_code, version_name, estimated_bytes, parts, apks, manifest_json, stopped, warnings}` + **download stream** (the `.rzb` archive, [BACKUP](BACKUP.md)) |
+| `backup.restore` | `backup` | **upload stream** (a `.rzb` archive) with `BackupRestoreRequest{user, reinstall, force, data_only, apk_only, allow_downgrade, allow_system, expected_package}` → `BackupRestoreResult{package, installed, install_message, restored_parts, entries, bytes, uid, selinux, warnings, manifest_json}` |
+| `backup.inspect` | `backup` | **upload stream** (an archive, or empty with `path` set) with `BackupInspectRequest{path, head_only, max_entries}` → `BackupInspectResult{manifest_json, package, version_code, version_name, created_at_ms, parts, complete, verified, problems, entries, entries_truncated}` |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
 (`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
@@ -143,8 +146,8 @@ Some operations move a byte sequence too large for one frame (file transfer, log
 monitors). Each registry row has a fixed **stream kind** (`core::registry::StreamKind`):
 `None` (request → one response, every operation before A4), `Download` or `Upload`. The kind
 belongs to the operation name, so both sides know from the name alone whether chunks follow.
-Today `logs.read`, `fs.pull`, `perf.stream` and `perf.trace` stream (Download) and `fs.push`
-streams (Upload).
+Today `logs.read`, `fs.pull`, `perf.stream`, `perf.trace` and `backup.create` stream (Download)
+and `fs.push`, `backup.restore` and `backup.inspect` stream (Upload).
 
 Frames (add-only, `PROTOCOL_VERSION` stays 1):
 
@@ -399,6 +402,14 @@ Capability `performance` (standard, not dangerous), detected when the daemon run
 Host API: `Client::perf_snapshot`, `Client::perf_stream(req, on_snapshot, log)` (one callback per
 decoded snapshot), `Client::perf_trace(req, on_chunk, log)` (checks `size`). CLI: `rhizome perf`,
 `rhizome perf watch`, `rhizome perf trace`.
+
+### `backup.create` / `backup.restore` / `backup.inspect`
+App backup & restore; capability `backup` (dangerous). Proto fields 100-103 (`Request.body`;
+103 `BackupInstallRequest` is daemon → helper only, never a client operation) and 100-102
+(`Response.result`). Archive format, restore order and limits: [BACKUP](BACKUP.md). Host API:
+`Client::backup_create(req, on_chunk, log)`, `Client::backup_restore(req, reader, log)`,
+`Client::backup_inspect(req, reader, log)`. CLI: `rhizome backup`, `rhizome backup inspect`
+(offline), `rhizome restore --confirm`.
 
 ## Transports
 - **Socket (proposed default):** `/dev/rhizome/daemon.sock`, reached via the adb

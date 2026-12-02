@@ -166,6 +166,20 @@ the signed index (size, SHA-256, signing certificate, package, version code), an
 is only replaced by the same signer and never downgraded, and nothing is enabled by installing.
 Installs use the existing `apps.install` path and dangerous capabilities. Details:
 [STORE](STORE.md#security-summary).
+## App backup & restore
+`backup` is dangerous: an archive holds every secret of the app (session cookies, tokens,
+databases), and a restore replaces app data and may install APKs. It is never granted by an
+empty request; the CLI also needs `--confirm` for `restore`, and the manager confirms every run
+and asks for the capability in its own session. The daemon treats an uploaded archive as
+untrusted: strict tar parsing (path, header and xattr limits; no absolute paths or `..`),
+extraction only through `openat`/`O_NOFOLLOW`/`O_EXCL` into a staging directory inside the app's
+own directory (no symlink or hard-link escape, no special files, setuid stripped), ownership
+set to the app's current uid (cache gid for `cache`/`code_cache`), SELinux labels recomputed
+(`restorecon -RF`), and nothing swapped in before every checksum matched. APKs are checked against
+the manifest digests and the base APK against the manifest's signer, then installed in one
+PackageInstaller session pinned to the package name. Rhizome itself, root manager apps, the adb
+bridge and (without `allow_system`) system apps are refused. Checksums give integrity, not
+authenticity: restore only archives you trust ([BACKUP](BACKUP.md#limits-read-before-relying-on-a-backup)).
 
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop

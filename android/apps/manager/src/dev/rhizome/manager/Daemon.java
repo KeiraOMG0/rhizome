@@ -109,7 +109,7 @@ final class Daemon {
             "packages.read", "files.read", "boot.read"));
     /** Dangerous capabilities the manager's actions may ask for (one session at a time). */
     static final List<String> DANGEROUS = Collections.unmodifiableList(Arrays.asList(
-            "packages.manage", "files.write", "process.control", "system.control", "kernel.interface", "rescue"));
+            "packages.manage", "files.write", "process.control", "system.control", "kernel.interface", "rescue", "backup"));
     static final int TIMEOUT_MS = 10_000;
     /** Listing apps loads every label; installs run dexopt (the CLI waits as long). */
     static final int SLOW_MS = 90_000;

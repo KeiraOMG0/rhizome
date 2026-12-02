@@ -21,6 +21,7 @@ public final class Capabilities {
             case "logs.read": return "Read Rhizome's own logs";
             case "boot.read": return "Read the boot timeline, boot reasons, earlier boots' Rhizome logs and rescue state";
             case "rescue": return "Disable all Rhizome or root modules and switch the Rhizome daemon off";
+            case "backup": return "Back up and restore apps with all their data";
             default: return cap;
         }
     }
@@ -35,6 +36,7 @@ public final class Capabilities {
             case "kernel.interface":
             case "grants.manage":
             case "rescue":
+            case "backup":
                 return true;
             default:
                 return false;

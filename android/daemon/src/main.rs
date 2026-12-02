@@ -20,6 +20,7 @@ mod apksig;
 mod appupload;
 mod apps;
 mod boot;
+mod backup;
 mod capinfo;
 mod config;
 mod crash;
@@ -149,6 +150,8 @@ mod unix_main {
         /// Boot & rescue (docs/RESCUE.md): boot.report and rescue.*.
         boot: crate::boot::Boot,
         rescue: crate::rescue::Rescue,
+        /// App backup & restore: backup.create / backup.restore / backup.inspect.
+        backup: crate::backup::Backup,
     }
 
     impl DeviceBackend for Backend {
@@ -248,6 +251,13 @@ mod unix_main {
             }
             match (&req.body, &self.logs) {
                 (Some(v1::request::Body::LogsRead(r)), Some(logs)) => logs.open(r),
+                (Some(v1::request::Body::BackupCreate(r)), _) => {
+                    let res = self.backup.create(r);
+                    if let Err(e) = &res {
+                        warn!("backup.create {} refused: {} {}", r.package, e.code.as_str(), e.reason);
+                    }
+                    res
+                }
                 (Some(v1::request::Body::FsPull(r)), _) => {
                     let res = self.fs.pull(r);
                     match &res {
@@ -289,6 +299,8 @@ mod unix_main {
                     }
                     Ok(Box::new(sink?))
                 }
+                Some(v1::request::Body::BackupRestore(r)) => self.backup.restore(r),
+                Some(v1::request::Body::BackupInspect(r)) => self.backup.inspect(r),
                 _ => Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "no upload backend for the operation").backend(self.name)),
             }
         }
@@ -491,6 +503,8 @@ mod unix_main {
             if helper_jar.is_some() {
                 snap.detected.insert(Capability::PackagesRead);
                 snap.detected.insert(Capability::PackagesManage);
+                // App backup & restore: dangerous, needs root + the helper (apps.info/stop/install).
+                snap.detected.insert(Capability::Backup);
             }
             if std::fs::read("/proc/1/stat").is_ok() {
                 snap.detected.insert(Capability::ProcessRead);
@@ -645,7 +659,14 @@ mod unix_main {
         }
         let tmp_dir = args.state_dir.as_ref().map(|d| d.join("tmp"));
         let perf = crate::perf::Perf::new(crate::perf::Sampler::default(), crate::perf::trace::Tracer::new(args.state_dir.as_ref().map(|d| d.join("tmp")), snap.facts.android_api));
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue });
+        let backup = crate::backup::Backup::new(crate::backup::Ctx {
+            workers: workers.clone(),
+            tmp_dir: args.state_dir.as_ref().map(|d| d.join("tmp")).unwrap_or_else(|| "/data/local/tmp".into()),
+            android_api: snap.facts.android_api,
+            android_release: snap.facts.android_release.clone(),
+            model: snap.facts.model.clone(),
+        });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

@@ -5,6 +5,7 @@
 
 pub mod adb;
 pub mod advanced;
+pub mod backup;
 pub mod capability;
 pub mod client;
 pub mod connect;

@@ -55,6 +55,11 @@ pub enum BodyKind {
     RescueDisable,
     RescueRestore,
     RescueKillswitch,
+    BackupCreate,
+    BackupRestore,
+    BackupInspect,
+    /// Internal daemon -> helper body; no client operation accepts it.
+    BackupInstall,
 }
 
 impl BodyKind {
@@ -102,6 +107,10 @@ impl BodyKind {
             Body::RescueDisable(_) => BodyKind::RescueDisable,
             Body::RescueRestore(_) => BodyKind::RescueRestore,
             Body::RescueKillswitch(_) => BodyKind::RescueKillswitch,
+            Body::BackupCreate(_) => BodyKind::BackupCreate,
+            Body::BackupRestore(_) => BodyKind::BackupRestore,
+            Body::BackupInspect(_) => BodyKind::BackupInspect,
+            Body::BackupInstall(_) => BodyKind::BackupInstall,
         }
     }
 }
@@ -283,6 +292,10 @@ static OPERATIONS: &[OperationSpec] = &[
     op("rescue.disable_modules", Some(C::Rescue), &[B::RescueDisable], false, Route::Rescue),
     op("rescue.restore", Some(C::Rescue), &[B::RescueRestore], false, Route::Rescue),
     op("rescue.killswitch", Some(C::Rescue), &[B::RescueKillswitch], false, Route::Rescue),
+    // App backup & restore (docs/BACKUP.md): the .rzb file is the stream.
+    download("backup.create", Some(C::Backup), &[B::BackupCreate]),
+    upload("backup.restore", Some(C::Backup), &[B::BackupRestore]),
+    upload("backup.inspect", Some(C::Backup), &[B::BackupInspect]),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -383,8 +396,8 @@ mod tests {
         // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4),
         // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), fs.chown, diag.* (M5: nine
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
-        // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 35);
+        // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect.
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 38);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             // apps.install streams only when its body asks for an upload.
             let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
@@ -497,6 +510,10 @@ mod tests {
             Body::RescueDisable(Default::default()),
             Body::RescueRestore(Default::default()),
             Body::RescueKillswitch(Default::default()),
+            Body::BackupCreate(Default::default()),
+            Body::BackupRestore(Default::default()),
+            Body::BackupInspect(Default::default()),
+            Body::BackupInstall(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -556,6 +573,24 @@ mod tests {
         }
         assert_eq!(operations_for(&Capability::BootRead), vec!["boot.report", "rescue.status"]);
         assert_eq!(operations_for(&Capability::Rescue), vec!["rescue.disable_modules", "rescue.restore", "rescue.killswitch"]);
+    }
+
+    #[test]
+    fn backup_rows() {
+        assert!(Capability::Backup.is_dangerous());
+        assert_eq!(operations_for(&Capability::Backup), vec!["backup.create", "backup.restore", "backup.inspect"]);
+        assert_eq!(stream_kind("backup.create"), Some(StreamKind::Download));
+        assert_eq!(stream_kind("backup.restore"), Some(StreamKind::Upload));
+        assert_eq!(stream_kind("backup.inspect"), Some(StreamKind::Upload));
+        for n in ["backup.create", "backup.restore", "backup.inspect"] {
+            let o = lookup(n).unwrap();
+            assert!(!o.accepts(None), "{n} needs a body");
+            assert!(!o.accepts(Some(&Body::BackupInstall(Default::default()))), "{n}");
+            assert_eq!(o.tier, Tier::Standard);
+        }
+        // the helper-internal install is never a client operation
+        assert!(lookup("backup.install").is_none());
+        assert!(OPERATIONS.iter().all(|o| !o.bodies.contains(&BodyKind::BackupInstall)));
     }
 
     #[test]

@@ -13,3 +13,6 @@ prost.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# App backups (docs/BACKUP.md): SHA-256 per part, gzip via the pure-Rust miniz_oxide backend.
+sha2 = "0.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

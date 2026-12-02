@@ -49,6 +49,9 @@ public final class MainActivity extends Activity {
     /** The device-credential confirmation in flight (one at a time). */
     private Runnable pendingCredential;
     private static final int REQ_CREDENTIAL = 42;
+    /** Folder (ACTION_OPEN_DOCUMENT_TREE) and multi-document picks (backup & restore). */
+    private Consumer<Intent> pendingIntent;
+    private static final int REQ_INTENT = 44;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -237,6 +240,51 @@ public final class MainActivity extends Activity {
         return true;
     }
 
+    /** ACTION_OPEN_DOCUMENT_TREE with persisted read/write access; {@code picked} gets the tree Uri. */
+    void openTree(Consumer<Uri> picked) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent(i, data -> {
+            Uri tree = data.getData();
+            if (tree == null) return;
+            try {
+                getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (SecurityException ignored) {
+                // access lasts until the app process ends
+            }
+            picked.accept(tree);
+        });
+    }
+
+    /** ACTION_OPEN_DOCUMENT allowing several files; {@code picked} gets their Uris. */
+    void openDocuments(String[] mimeTypes, Consumer<List<Uri>> picked) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        if (mimeTypes.length > 0) i.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent(i, data -> {
+            List<Uri> l = new java.util.ArrayList<>();
+            if (data.getClipData() != null) {
+                for (int k = 0; k < data.getClipData().getItemCount(); k++) l.add(data.getClipData().getItemAt(k).getUri());
+            } else if (data.getData() != null) {
+                l.add(data.getData());
+            }
+            if (!l.isEmpty()) picked.accept(l);
+        });
+    }
+
+    @SuppressWarnings("deprecation") // startActivityForResult: plain framework Activity, no AndroidX
+    private void intent(Intent i, Consumer<Intent> then) {
+        pendingIntent = then;
+        try {
+            startActivityForResult(i, REQ_INTENT);
+        } catch (ActivityNotFoundException e) {
+            pendingIntent = null;
+            Ui.toast(this, "No document picker on this device");
+        }
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -246,6 +294,12 @@ public final class MainActivity extends Activity {
             pendingCredential = null;
             if (then != null && resultCode == RESULT_OK) then.run();
             else if (then != null) Ui.toast(this, "Not confirmed: nothing changed");
+            return;
+        }
+        if (requestCode == REQ_INTENT) {
+            Consumer<Intent> then = pendingIntent;
+            pendingIntent = null;
+            if (then != null && resultCode == RESULT_OK && data != null) then.accept(data);
             return;
         }
         if (requestCode != REQ_DOCUMENT) return;
