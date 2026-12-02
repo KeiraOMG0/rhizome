@@ -142,6 +142,14 @@ message Request {
     PerfStreamRequest perf_stream = 91;      // op "perf.stream"   (performance; download stream)
     PerfTraceRequest perf_trace = 92;        // op "perf.trace"    (performance; download stream)
     // 93-99 reserved for performance (M6)
+    // Shizuku API compatibility (docs/SHIZUKU.md); 110-119 reserved for it.
+    ShizukuStatusRequest shizuku_status = 110;   // op "shizuku.status"  (grants.manage)
+    ShizukuAppsRequest shizuku_apps = 111;       // op "shizuku.apps"    (grants.manage)
+    ShizukuSetRequest shizuku_set = 112;         // ops "shizuku.allow" / "shizuku.deny" / "shizuku.revoke" (grants.manage)
+    ShizukuDecideRequest shizuku_decide = 113;   // op "shizuku.decide"  (grants.manage)
+    // Internal: daemon <-> Shizuku server processes only (ops "shizuku.server.*", never routed for clients).
+    ShizukuServerMessage shizuku_server = 114;
+    ShizukuEnableRequest shizuku_enable = 115;   // ops "shizuku.enable" / "shizuku.disable" (grants.manage)
   }
 }
 
@@ -183,6 +191,11 @@ message Response {
     PerfTraceInfo perf_trace = 92;       // metadata before perf.trace's StreamChunks (the trace file)
     // 93-99 reserved for performance (M6)
     // 74-79 reserved for files (M4)
+    ShizukuStatus shizuku_status = 110;          // answer to shizuku.status / shizuku.enable / shizuku.disable
+    ShizukuAppList shizuku_apps = 111;           // answer to shizuku.apps / allow / deny / revoke / decide
+    // Internal: daemon <-> Shizuku server processes only.
+    ShizukuServerMessage shizuku_server = 114;
+    // 112-113, 115-119 reserved for Shizuku
   }
 }
 
