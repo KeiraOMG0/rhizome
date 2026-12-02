@@ -19,6 +19,7 @@ public final class Capabilities {
             case "kernel.interface": return "Use kernel and root-provider interfaces";
             case "grants.manage": return "Manage which apps may use Rhizome and answer their requests";
             case "logs.read": return "Read Rhizome's own logs";
+            case "backup": return "Back up and restore apps with all their data";
             default: return cap;
         }
     }
@@ -32,6 +33,7 @@ public final class Capabilities {
             case "system.control":
             case "kernel.interface":
             case "grants.manage":
+            case "backup":
                 return true;
             default:
                 return false;
