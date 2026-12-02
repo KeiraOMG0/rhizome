@@ -25,6 +25,13 @@ pub enum Capability {
     GrantsManage,
     /// Read the daemon's own log files (`logs.read`). Detected when the daemon has a state dir.
     LogsRead,
+    /// Interactive terminal as uid 2000 (shell), `terminal.open` (docs/TERMINAL.md). Advanced
+    /// tier: detected only when the daemon config enables it (`terminal.enabled`); dangerous;
+    /// never grantable to an ordinary app.
+    Terminal,
+    /// Interactive root terminal, `terminal.open.root`. Advanced tier: detected only when the
+    /// config enables it (`terminal.enabled` and `terminal.root`); dangerous; never app-grantable.
+    TerminalRoot,
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
@@ -48,6 +55,8 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::KernelInterface, "kernel.interface"),
     (Capability::GrantsManage, "grants.manage"),
     (Capability::LogsRead, "logs.read"),
+    (Capability::Terminal, "terminal"),
+    (Capability::TerminalRoot, "terminal.root"),
 ];
 
 /// Tier of a capability or operation (proposal §10). Everything today is `Standard`;
@@ -101,6 +110,8 @@ impl Capability {
                 | Capability::SystemControl
                 | Capability::KernelInterface
                 | Capability::GrantsManage
+                | Capability::Terminal
+                | Capability::TerminalRoot
                 | Capability::Module(_)
         )
     }
@@ -110,9 +121,13 @@ impl Capability {
         CORE.iter().map(|(c, _)| c)
     }
 
-    /// Tier of this capability. All core capabilities are standard.
+    /// Tier of this capability: the terminal capabilities are advanced (off by default, enabled
+    /// by the owner in the daemon config); every other core capability is standard.
     pub fn tier(&self) -> Tier {
-        Tier::Standard
+        match self {
+            Capability::Terminal | Capability::TerminalRoot => Tier::Advanced,
+            _ => Tier::Standard,
+        }
     }
 
     /// `mod.<package>` for a root module's package.
@@ -129,8 +144,10 @@ impl Capability {
     }
 
     /// Whether the user may grant this capability to an ordinary app.
+    /// The terminal capabilities are not: an app peer can reach them only through the manager's
+    /// advanced mode, never through an app grant.
     pub fn is_app_grantable(&self) -> bool {
-        !matches!(self, Capability::GrantsManage)
+        !matches!(self, Capability::GrantsManage | Capability::Terminal | Capability::TerminalRoot)
     }
 }
 
@@ -275,6 +292,22 @@ mod tests {
         assert!(is_package_name("com.Example_1.app"));
         // never granted by an empty request
         let all: CapabilitySet = [c.clone(), Capability::DeviceRead].into_iter().collect();
+        assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["device.read"]);
+    }
+
+    #[test]
+    fn terminal_capabilities_are_advanced_dangerous_and_not_app_grantable() {
+        for name in ["terminal", "terminal.root"] {
+            let c: Capability = name.parse().unwrap();
+            assert_eq!(c.as_str(), name);
+            assert!(c.is_dangerous(), "{name}");
+            assert_eq!(c.tier(), Tier::Advanced, "{name}");
+            assert!(!c.is_app_grantable(), "{name}");
+        }
+        // Everything else stays standard.
+        assert!(Capability::core().filter(|c| c.tier() == Tier::Advanced).all(|c| matches!(c, Capability::Terminal | Capability::TerminalRoot)));
+        // Never part of an empty request.
+        let all: CapabilitySet = [Capability::Terminal, Capability::TerminalRoot, Capability::DeviceRead].into_iter().collect();
         assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["device.read"]);
     }
 

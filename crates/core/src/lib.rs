@@ -15,6 +15,7 @@ pub mod registry;
 pub mod request_id;
 pub mod session;
 pub mod stream;
+pub mod terminal;
 
 pub use capability::{Capability, CapabilitySet};
 pub use error::{ApiError, ErrorCode};

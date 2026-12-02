@@ -32,6 +32,9 @@ message Frame {
     StreamChunk stream_chunk = 6;
     // Daemon -> host, upload operations only: the upload passed every check; send the data.
     StreamReady stream_ready = 7;
+    // Host -> daemon, duplex operations only (terminal.open*): input for the running terminal
+    // session (stdin bytes, resize, signal, stdin EOF, close). See TerminalInput.
+    TerminalInput terminal_input = 130;
   }
 }
 
@@ -142,6 +145,8 @@ message Request {
     PerfStreamRequest perf_stream = 91;      // op "perf.stream"   (performance; download stream)
     PerfTraceRequest perf_trace = 92;        // op "perf.trace"    (performance; download stream)
     // 93-99 reserved for performance (M6)
+    TerminalOpenRequest terminal_open = 130; // ops "terminal.open" (terminal) / "terminal.open.root" (terminal.root); duplex stream
+    // 131-139 reserved for the terminal
   }
 }
 
@@ -183,6 +188,9 @@ message Response {
     PerfTraceInfo perf_trace = 92;       // metadata before perf.trace's StreamChunks (the trace file)
     // 93-99 reserved for performance (M6)
     // 74-79 reserved for files (M4)
+    TerminalOpenInfo terminal_open = 130;  // metadata before the terminal's output StreamChunks
+    TerminalExit terminal_exit = 131;      // final Response of a terminal session (after the `last` chunk)
+    // 132-139 reserved for the terminal
   }
 }
 
@@ -993,4 +1001,66 @@ message PerfTraceInfo {
   string preset = 3;
   string perfetto_version = 4;   // `perfetto --version` first line when available
   string note = 5;               // e.g. "open at https://ui.perfetto.dev"
+}
+
+// ---- Terminal (advanced tier, off by default; docs/TERMINAL.md). Duplex stream:
+// Request{terminal_open} -> Response{terminal_open} (or an error, final) -> then both
+// directions at once: daemon -> host StreamChunk{seq 0..} with the terminal's output, host ->
+// daemon TerminalInput frames. When the shell has exited (or was closed) the daemon sends the
+// final StreamChunk{last = true} (empty) and Response{terminal_exit}. The session is back to
+// request/response once the daemon has sent terminal_exit AND received TerminalInput{close}
+// (the host sends close to end the session early, or as the acknowledgement of the exit).
+
+message TerminalOpenRequest {
+  string command = 1;            // empty = interactive shell (`sh -`); else `sh -c <command>`
+  bool pty = 2;                  // allocate a pseudo-terminal; false = pipes (stdout and stderr merged)
+  uint32 rows = 3;               // initial window size (pty only); 0 = 24 rows, 80 columns
+  uint32 cols = 4;
+  string term = 5;               // TERM; empty = "xterm-256color"; [A-Za-z0-9._+-], at most 64 bytes
+}
+
+message TerminalOpenInfo {
+  string session_id = 1;
+  uint32 pid = 2;                // the shell (session and process group leader)
+  uint32 uid = 3;                // 2000 (shell) or 0 (root)
+  string selinux_context = 4;    // the shell's actual SELinux context, e.g. u:r:shell:s0
+  // true when a uid 2000 shell runs in u:r:shell:s0, i.e. the same sandbox as `adb shell`.
+  // false for root, and for uid 2000 when the domain transition was not possible (see note).
+  bool shell_sandbox = 5;
+  string note = 6;               // human-readable caveats (e.g. why the transition failed)
+  bool pty = 7;
+  uint32 rows = 8;
+  uint32 cols = 9;
+  uint32 idle_timeout_secs = 10; // the session ends after this long without input or output
+}
+
+message TerminalResize {
+  uint32 rows = 1;               // 1..1000
+  uint32 cols = 2;               // 1..1000
+}
+
+enum TerminalSignal {
+  TERMINAL_SIGNAL_UNSPECIFIED = 0;
+  TERMINAL_SIGNAL_INT = 1;
+  TERMINAL_SIGNAL_TERM = 2;
+  TERMINAL_SIGNAL_KILL = 3;
+  TERMINAL_SIGNAL_HUP = 4;
+}
+
+message TerminalInput {
+  string request_id = 1;         // the terminal.open request
+  oneof input {
+    bytes stdin = 2;             // at most 64 KiB per frame
+    TerminalResize resize = 3;   // pty only (TIOCSWINSZ)
+    TerminalSignal signal = 4;   // sent to the shell's whole process group
+    bool stdin_eof = 5;          // close the shell's stdin (pipe mode; with a pty send ^D instead)
+    bool close = 6;              // end the session (kills the process group), or acknowledge terminal_exit
+  }
+}
+
+message TerminalExit {
+  int32 exit_code = 1;           // when signal = 0
+  uint32 signal = 2;             // terminating signal number; 0 = exited normally
+  string reason = 3;             // "exited", "signaled", "closed", "idle timeout", "client gone", "violation"
+  uint64 duration_ms = 4;
 }

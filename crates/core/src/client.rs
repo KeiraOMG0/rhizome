@@ -111,6 +111,7 @@ impl<S: Read + Write> Client<S> {
                     StreamKind::None => format!("operation does not stream; {kind:?} is not possible"),
                     StreamKind::Download => "download operation: use call_download".to_string(),
                     StreamKind::Upload => "upload operation: use call_upload".to_string(),
+                    StreamKind::Duplex => "duplex operation: use open_terminal".to_string(),
                 };
                 Err(ApiError::new(ErrorCode::InvalidRequest, operation, reason))
             }
@@ -237,6 +238,37 @@ impl<S: Read + Write> Client<S> {
             Err(e) => e.code.as_str(),
         };
         log.record(&OperationRecord::now(id, &self.device, operation, start.elapsed(), outcome, ""));
+    }
+
+    /// Starts a terminal (`terminal.open` / `terminal.open.root`, docs/TERMINAL.md): sends the
+    /// request and returns its request id and metadata. The connection then belongs to the
+    /// terminal: read it with [`crate::terminal::TerminalReader`] and write it with
+    /// [`crate::terminal::TerminalWriter`] (e.g. over a `try_clone` of [`Client::stream`]);
+    /// this client refuses further calls (reconnect for more requests).
+    pub fn open_terminal(&mut self, root: bool, body: request::Body, log: &dyn OperationLog) -> Result<(String, v1::TerminalOpenInfo), ApiError> {
+        let operation = crate::terminal::operation(root);
+        let id = new_request_id();
+        let start = Instant::now();
+        let res = self.send_request(&id, operation, Some(body)).and_then(|_| {
+            let frame = self.read(operation)?;
+            response_of(frame, &id, operation)
+        });
+        self.record(log, &id, operation, start, &res);
+        match res? {
+            response::Result::TerminalOpen(info) => {
+                self.broken = true;
+                Ok((id, info))
+            }
+            _ => {
+                self.broken = true;
+                Err(ApiError::new(ErrorCode::Transport, operation, "daemon answered with the wrong result type"))
+            }
+        }
+    }
+
+    /// The underlying connection (e.g. to `try_clone` it for a terminal's two directions).
+    pub fn stream(&self) -> &S {
+        &self.stream
     }
 
     /// `logs.read`: the whole daemon log `log` ("daemon", "crash", "supervisor", "operations",
