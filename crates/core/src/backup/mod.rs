@@ -2,6 +2,7 @@
 //! pure policy rules shared by the daemon, the CLI and tests.
 
 pub mod archive;
+pub mod client;
 pub mod manifest;
 pub mod policy;
 pub mod tar;

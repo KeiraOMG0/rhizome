@@ -17,6 +17,7 @@ pub fn backend(cap: &Capability, provider: &str) -> String {
         Capability::FilesRead | Capability::FilesWrite => "fs".into(),
         Capability::Network => "diag".into(),
         Capability::Performance => "procfs".into(),
+        Capability::Backup => "root".into(),
         Capability::Module(m) => format!("module:{}", m.strip_prefix(rhizome_core::capability::MODULE_PREFIX).unwrap_or(m)),
         _ => provider.into(),
     }
@@ -36,6 +37,8 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::Performance => "requires root",
         Capability::SystemControl | Capability::KernelInterface => "not implemented yet (planned: later)",
         Capability::LogsRead => "daemon started without --state-dir (no log directory)",
+        Capability::Backup if !root => "requires root",
+        Capability::Backup => "framework helper (bin/helper.jar) not found next to the daemon",
         Capability::Provider(_) => "not implemented by this daemon",
         Capability::Module(_) => "no root module with this package is enabled with root (see `rhizome modules`)",
     };

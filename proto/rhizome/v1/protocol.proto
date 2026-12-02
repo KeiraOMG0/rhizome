@@ -142,6 +142,12 @@ message Request {
     PerfStreamRequest perf_stream = 91;      // op "perf.stream"   (performance; download stream)
     PerfTraceRequest perf_trace = 92;        // op "perf.trace"    (performance; download stream)
     // 93-99 reserved for performance (M6)
+    // App backup & restore (capability backup, dangerous; docs/BACKUP.md). 100-109 reserved.
+    BackupCreateRequest backup_create = 100;   // op "backup.create"  (backup; download stream: the .rzb file)
+    BackupRestoreRequest backup_restore = 101; // op "backup.restore" (backup; upload stream: the .rzb file)
+    BackupInspectRequest backup_inspect = 102; // op "backup.inspect" (backup; upload stream, or a device path)
+    // Internal: daemon -> framework helper only (operation "backup.install", never routed for clients).
+    BackupInstallRequest backup_install = 103;
   }
 }
 
@@ -183,6 +189,10 @@ message Response {
     PerfTraceInfo perf_trace = 92;       // metadata before perf.trace's StreamChunks (the trace file)
     // 93-99 reserved for performance (M6)
     // 74-79 reserved for files (M4)
+    BackupCreateInfo backup_create = 100;       // metadata before backup.create's StreamChunks
+    BackupRestoreResult backup_restore = 101;   // answer to backup.restore
+    BackupInspectResult backup_inspect = 102;   // answer to backup.inspect
+    // 103-109 reserved for backup
   }
 }
 
@@ -993,4 +1003,108 @@ message PerfTraceInfo {
   string preset = 3;
   string perfetto_version = 4;   // `perfetto --version` first line when available
   string note = 5;               // e.g. "open at https://ui.perfetto.dev"
+}
+
+// ---- App backup & restore. Capability `backup` (dangerous: backups hold app secrets and
+// tokens; restore replaces an app's data). Detected when the daemon runs as root and the
+// framework helper is installed. Archive format: docs/BACKUP.md (".rzb", gzip'ed tar with a
+// manifest first and per-part checksums last). User 0 only for now (the `user` fields are
+// there for multi-user; anything else is refused). Never for Rhizome's own packages, root
+// provider managers and the adb bridge app; system apps only with allow_system.
+
+message BackupCreateRequest {
+  string package = 1;
+  uint32 user = 2;               // Android user; only 0 is supported
+  bool no_stop = 3;              // do not force-stop the app first (copy may be inconsistent)
+  bool include_external = 4;     // Android/data/<pkg> (read on the lower filesystem /data/media)
+  bool include_obb = 5;          // Android/obb/<pkg>
+  bool include_cache = 6;        // cache/ and code_cache/ (no_backup/ is never included)
+  bool allow_system = 7;         // system apps (data, plus APKs only when updated under /data/app)
+  uint32 compression_level = 8;  // gzip 1..9; 0 = 3
+}
+
+// Sent before the archive bytes. The stream is the whole .rzb file.
+message BackupCreateInfo {
+  string package = 1;
+  string file_name = 2;          // suggested name: <pkg>-<versionCode>-<YYYYMMDD-HHMMSS>.rzb (UTC)
+  int64 version_code = 3;
+  string version_name = 4;
+  uint64 estimated_bytes = 5;    // uncompressed APK + data bytes (for progress; output is compressed)
+  repeated string parts = 6;     // data parts included: ce, de, external, obb
+  repeated string apks = 7;      // base.apk, split_*.apk
+  string manifest_json = 8;      // the archive's manifest entry
+  bool stopped = 9;              // the app was force-stopped first
+  repeated string warnings = 10;
+}
+
+// Upload stream: the whole .rzb file. Checked as it arrives: manifest and policy first (a
+// refusal is sent as soon as the manifest is read), APKs verified against the manifest and
+// installed when needed, data extracted into staging directories, and swapped in only after
+// the trailer's checksums matched. Any failure leaves the app's data as it was.
+message BackupRestoreRequest {
+  uint32 user = 1;               // only 0
+  bool reinstall = 2;            // install the backup's APKs even though the app is installed
+  bool force = 3;                // restore data although the installed app's signer differs
+  bool data_only = 4;
+  bool apk_only = 5;
+  bool allow_downgrade = 6;      // older APK over a newer one / newer data over an older app
+  bool allow_system = 7;
+  string expected_package = 8;   // refuse an archive for another package (empty = any)
+}
+
+message BackupRestoreResult {
+  string package = 1;
+  bool installed = 2;            // the APKs were installed
+  string install_message = 3;
+  repeated string restored_parts = 4;
+  uint64 entries = 5;            // data entries restored
+  uint64 bytes = 6;              // data bytes restored
+  uint32 uid = 7;                // the app's current uid, owner of the restored files
+  string selinux = 8;            // how labels were set (restorecon result)
+  repeated string warnings = 9;
+  string manifest_json = 10;
+}
+
+message BackupInspectRequest {
+  string path = 1;               // a .rzb on the device (absolute); then the upload stream is empty
+  bool head_only = 2;            // read only the manifest (the client may send just the file's start)
+  uint32 max_entries = 3;        // list up to this many entries (0 = none; capped at 10000)
+}
+
+message BackupPart {
+  string name = 1;               // "apk:<name>" or a data part
+  uint64 entries = 2;
+  uint64 bytes = 3;
+  string sha256 = 4;
+  bool verified = 5;
+  string problem = 6;
+}
+
+message BackupEntry {
+  string path = 1;               // apk/<name> or <part>/<path>
+  string type = 2;               // file | dir | symlink | hardlink | other
+  uint64 size = 3;
+  uint32 mode = 4;
+}
+
+message BackupInspectResult {
+  string manifest_json = 1;      // empty when the manifest could not be read
+  string package = 2;
+  int64 version_code = 3;
+  string version_name = 4;
+  uint64 created_at_ms = 5;
+  repeated BackupPart parts = 6;
+  bool complete = 7;             // read up to the trailer
+  bool verified = 8;             // complete and every checksum matched
+  repeated string problems = 9;
+  repeated BackupEntry entries = 10;
+  bool entries_truncated = 11;
+}
+
+// Internal (daemon -> framework helper, operation "backup.install"): one PackageInstaller
+// session with base.apk and its splits, answered with AppOpResult.
+message BackupInstallRequest {
+  repeated string apk_paths = 1; // base.apk first
+  bool allow_downgrade = 2;
+  string package = 3;            // expected package name (the session refuses another)
 }

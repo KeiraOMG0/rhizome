@@ -25,6 +25,9 @@ pub enum Capability {
     GrantsManage,
     /// Read the daemon's own log files (`logs.read`). Detected when the daemon has a state dir.
     LogsRead,
+    /// Back up and restore apps (APKs + data) as root (`backup.*`, docs/BACKUP.md). Dangerous:
+    /// backups hold every app secret and restore replaces app data.
+    Backup,
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
@@ -48,6 +51,7 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::KernelInterface, "kernel.interface"),
     (Capability::GrantsManage, "grants.manage"),
     (Capability::LogsRead, "logs.read"),
+    (Capability::Backup, "backup"),
 ];
 
 /// Tier of a capability or operation (proposal §10). Everything today is `Standard`;
@@ -101,6 +105,7 @@ impl Capability {
                 | Capability::SystemControl
                 | Capability::KernelInterface
                 | Capability::GrantsManage
+                | Capability::Backup
                 | Capability::Module(_)
         )
     }

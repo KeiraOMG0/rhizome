@@ -129,6 +129,7 @@ fn checksum(h: &[u8; BLOCK]) -> u32 {
     h.iter().enumerate().map(|(i, b)| if (148..156).contains(&i) { b' ' as u32 } else { *b as u32 }).sum()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn header(name: &[u8], typeflag: u8, mode: u32, uid: u32, gid: u32, size: u64, mtime: i64, link: &[u8]) -> [u8; BLOCK] {
     let mut h = [0u8; BLOCK];
     h[..name.len().min(100)].copy_from_slice(&name[..name.len().min(100)]);

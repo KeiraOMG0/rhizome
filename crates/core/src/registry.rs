@@ -48,6 +48,11 @@ pub enum BodyKind {
     PerfSnapshot,
     PerfStream,
     PerfTrace,
+    BackupCreate,
+    BackupRestore,
+    BackupInspect,
+    /// Internal daemon -> helper body; no client operation accepts it.
+    BackupInstall,
 }
 
 impl BodyKind {
@@ -88,6 +93,10 @@ impl BodyKind {
             Body::PerfSnapshot(_) => BodyKind::PerfSnapshot,
             Body::PerfStream(_) => BodyKind::PerfStream,
             Body::PerfTrace(_) => BodyKind::PerfTrace,
+            Body::BackupCreate(_) => BodyKind::BackupCreate,
+            Body::BackupRestore(_) => BodyKind::BackupRestore,
+            Body::BackupInspect(_) => BodyKind::BackupInspect,
+            Body::BackupInstall(_) => BodyKind::BackupInstall,
         }
     }
 }
@@ -229,6 +238,10 @@ static OPERATIONS: &[OperationSpec] = &[
     op("perf.snapshot", Some(C::Performance), &[B::PerfSnapshot], true, Route::Perf),
     download_or_empty("perf.stream", Some(C::Performance), &[B::PerfStream]),
     download_or_empty("perf.trace", Some(C::Performance), &[B::PerfTrace]),
+    // App backup & restore (docs/BACKUP.md): the .rzb file is the stream.
+    download("backup.create", Some(C::Backup), &[B::BackupCreate]),
+    upload("backup.restore", Some(C::Backup), &[B::BackupRestore]),
+    upload("backup.inspect", Some(C::Backup), &[B::BackupInspect]),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -328,8 +341,9 @@ mod tests {
         }
         // Added since: capabilities.describe (A1), logs.read (A4), fs.stat/list/pull (M4),
         // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), fs.chown, diag.* (M5: nine
-        // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 28);
+        // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
+        // backup.create/restore/inspect.
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 31);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             assert_eq!(o.stream, StreamKind::None, "{} must not start streaming", o.name);
         }
@@ -432,6 +446,10 @@ mod tests {
             Body::ModulesList(Default::default()),
             Body::ModuleSetEnabled(Default::default()),
             Body::ModuleCall(Default::default()),
+            Body::BackupCreate(Default::default()),
+            Body::BackupRestore(Default::default()),
+            Body::BackupInspect(Default::default()),
+            Body::BackupInstall(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -467,6 +485,24 @@ mod tests {
             assert!(!o.accepts(Some(&Body::PerfSnapshot(Default::default()))), "{name}");
             assert_eq!(o.tier, Tier::Standard);
         }
+    }
+
+    #[test]
+    fn backup_rows() {
+        assert!(Capability::Backup.is_dangerous());
+        assert_eq!(operations_for(&Capability::Backup), vec!["backup.create", "backup.restore", "backup.inspect"]);
+        assert_eq!(stream_kind("backup.create"), Some(StreamKind::Download));
+        assert_eq!(stream_kind("backup.restore"), Some(StreamKind::Upload));
+        assert_eq!(stream_kind("backup.inspect"), Some(StreamKind::Upload));
+        for n in ["backup.create", "backup.restore", "backup.inspect"] {
+            let o = lookup(n).unwrap();
+            assert!(!o.accepts(None), "{n} needs a body");
+            assert!(!o.accepts(Some(&Body::BackupInstall(Default::default()))), "{n}");
+            assert_eq!(o.tier, Tier::Standard);
+        }
+        // the helper-internal install is never a client operation
+        assert!(lookup("backup.install").is_none());
+        assert!(OPERATIONS.iter().all(|o| !o.bodies.contains(&BodyKind::BackupInstall)));
     }
 
     #[test]
