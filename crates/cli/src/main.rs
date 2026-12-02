@@ -10,6 +10,7 @@ mod logs;
 mod modules;
 mod perf;
 mod process;
+mod shell;
 mod output;
 
 use std::process::ExitCode;
@@ -102,6 +103,9 @@ enum Cmd {
     /// Performance: one snapshot (CPU, memory, GPU, disks, network, power, thermal, top
     /// processes), `watch` (live) or `trace` (Perfetto). Needs the performance capability.
     Perf(perf::PerfArgs),
+    /// Shell on the device (uid 2000, or --root): interactive, or `-c COMMAND` with its exit
+    /// code. Advanced tier: off unless the daemon config enables the terminal (docs/TERMINAL.md).
+    Shell(shell::ShellArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -524,6 +528,11 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Modules { cmd } => modules::run(cli, &adb, cmd.as_ref(), timeout, log.as_ref()),
         Cmd::Perf(a) => perf::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Shell(a) => {
+            let code = shell::run(cli, &adb, a, timeout, log.as_ref())?;
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+            std::process::exit(code.clamp(0, 255));
+        }
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
@@ -569,6 +578,17 @@ mod tests {
     fn cli_definition_is_valid() {
         use clap::CommandFactory;
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn shell_command_parses() {
+        use clap::Parser;
+        let c = super::Cli::try_parse_from(["rhizome", "shell"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Shell(a) if !a.root && a.command.is_none()));
+        let c = super::Cli::try_parse_from(["rhizome", "shell", "--root", "-c", "id; exit 3"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Shell(a) if a.root && a.command.as_deref() == Some("id; exit 3")));
+        assert!(matches!(super::Cli::try_parse_from(["rhizome", "shell", "-t", "-c", "top"]).unwrap().cmd, super::Cmd::Shell(a) if a.tty));
+        assert!(super::Cli::try_parse_from(["rhizome", "shell", "-t", "-T"]).is_err());
     }
 
     #[test]
