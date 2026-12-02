@@ -172,7 +172,7 @@ pub fn parse_btime(stat: &str) -> Option<i64> {
 /// Milliseconds since boot from /proc/uptime (`"12345.67 23456.78"`).
 pub fn parse_uptime_ms(s: &str) -> Option<i64> {
     let f: f64 = s.split_whitespace().next()?.parse().ok()?;
-    (f.is_finite() && f >= 0.0).then(|| (f * 1000.0) as i64)
+    (f.is_finite() && f >= 0.0).then_some((f * 1000.0) as i64)
 }
 
 /// `persist.sys.boot.reason.history`: lines `reason,unix_seconds` (a reason may itself contain
@@ -188,7 +188,7 @@ pub fn parse_reason_history(s: &str) -> Vec<(String, i64)> {
         })
         .take(50)
         .collect();
-    out.sort_by(|a, b| b.1.cmp(&a.1)); // stable: untimed entries keep their order
+    out.sort_by_key(|e| std::cmp::Reverse(e.1)); // stable: untimed entries keep their order
     out
 }
 
