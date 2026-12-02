@@ -113,6 +113,15 @@ duration (120 s) and buffers (256 MiB), kills perfetto if it overruns, records o
 time in its own 0700 directory, and deletes the file whatever happens to the stream
 ([PERFORMANCE](PERFORMANCE.md#custom-configs)).
 
+## Module store
+The daemon never uses the network: the CLI and the manager fetch repository indexes and APKs
+over HTTPS only (size caps, timeouts). An index is accepted only with a valid Ed25519 signature
+from the key the user added the repository with (fingerprint shown on add); each APK must match
+the signed index (size, SHA-256, signing certificate, package, version code), an installed module
+is only replaced by the same signer and never downgraded, and nothing is enabled by installing.
+Installs use the existing `apps.install` path and dangerous capabilities. Details:
+[STORE](STORE.md#security-summary).
+
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop
 guard (5 crashes / 60 s → stop until next boot). The module never modifies `/system`. Disable

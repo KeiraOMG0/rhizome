@@ -15,6 +15,9 @@ There are two kinds:
 Example: `android/apps/example-module` (package `dev.rhizome.example`), built by
 `scripts/build_apks.py` as `dist/rhizome-example-module-<v>.apk`.
 
+Modules can also be installed and updated from signed repositories: [STORE](STORE.md)
+(`rhizome store`, manager More › Store). The store only installs; enabling stays here.
+
 ## Manifest
 
 All keys go inside `<application>`:
