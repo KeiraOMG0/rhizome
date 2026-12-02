@@ -73,6 +73,11 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `mod.<package>.<op>` | `mod.<package>` | `ModuleCall{payload}` (or no body) → `ModuleResult{payload}` |
 | `diag.security` / `diag.properties` / `diag.mounts` / `diag.services` / `diag.battery` / `diag.thermal` / `diag.display` / `diag.storage` | `device.read` | `DiagRequest{source, filter}` (or no body) → `SecurityInfo` / `PropertyList` / `MountList` / `ServiceList` / `BatteryInfo` / `ThermalInfo` / `DisplayInfo` / `StorageInfo` |
 | `diag.network` | `network` | `DiagRequest` (or no body) → `NetworkInfo` |
+| `boot.report` | `boot.read` | `BootReportRequest{previous, include_kmsg, max_bytes}` (or no body) → `BootReport` ([RESCUE](RESCUE.md)) |
+| `rescue.status` | `boot.read` | `RescueStatusRequest` (or no body) → `RescueStatus` |
+| `rescue.disable_modules` | `rescue` | `RescueDisableRequest{scope: rhizome|provider}` → `RescueResult` |
+| `rescue.restore` | `rescue` | `RescueRestoreRequest` → `RescueResult` |
+| `rescue.killswitch` | `rescue` | `RescueKillswitchRequest{on}` → `RescueResult` |
 | `diag.sources` | `device.read` | `DiagRequest` (or no body) → `SourceList` |
 | `diag.sources.set` | `grants.manage` | `DiagSourcesSetRequest{topic, chain}` (empty chain = reset) → `SourceList` |
 | `perf.snapshot` | `performance` | `PerfSnapshotRequest{window_ms, top_processes}` (or no body) → `PerfSnapshot` |
