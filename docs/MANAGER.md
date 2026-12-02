@@ -14,7 +14,7 @@ Five bottom tabs, sized for narrow phones:
 | **Apps** | Installed apps: list, detail, actions, install an APK |
 | **Files** | File browser |
 | **Device** | Scrolling segments: Overview · Performance · Properties · Mounts · Services · Sources |
-| **More** | Menu: Processes · Modules · Logs · Capabilities · App access |
+| **More** | Menu: Processes · Modules · Logs · Capabilities · App access · Terminal |
 
 Back leaves a detail view first, then a More screen (or a Device segment), then goes Home.
 Every daemon call runs off the UI thread. Long operations (uploads, downloads, traces, live
@@ -50,6 +50,7 @@ restart the activity, so jobs keep running.
 | More › Logs: daemon, crash, supervisor, device-operations, helper, module:&lt;pkg&gt;; tail size, search, share, export | `logs <stream> [-n]` | `logs.read` (download stream) | logs.read |
 | More › Capabilities | `capabilities` | `capabilities.describe` | none |
 | More › App access | `grants`, `revoke` (and the prompt answers `grant`) | `grants.list/revoke/decide` | grants.manage |
+| More › Terminal: shell / root selector (root: confirmation + warning banner), VT100 subset view, extra keys (Esc, Tab, Ctrl, arrows, ^C, ^D), resize on rotation / keyboard | `shell [--root]` | `terminal.open`, `terminal.open.root` (duplex stream) | terminal ⚠ / terminal.root ⚠ (advanced tier, off by default; [TERMINAL](TERMINAL.md)) |
 
 Not applicable on the phone: `rhizome devices` (lists adb devices of a computer) and the host
 logs `logs operations` / `logs host` (files on the computer).

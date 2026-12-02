@@ -33,7 +33,10 @@ either way; the daemon's peer classes are.
 
 ## Daemon hardening (current)
 - No arbitrary command execution: only enumerated operations are dispatched; anything else
-  returns `UNSUPPORTED_OPERATION`.
+  returns `UNSUPPORTED_OPERATION`. The one exception is the **advanced-tier terminal**
+  (`terminal`, `terminal.root`; [TERMINAL](TERMINAL.md)): off unless the daemon config enables
+  it, dangerous, never grantable to apps (nor given to the manager), named explicitly in
+  `Hello`, and audited (session start and end; never keystrokes, output or command text).
 - Frame size cap (16 MiB), per-connection idle timeout (300 s), connection cap.
 - Config is parsed strictly; invalid values fall back to safe defaults and optional features
   stay off. No secrets in config.

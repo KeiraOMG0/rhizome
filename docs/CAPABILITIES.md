@@ -19,6 +19,8 @@ Nothing is inferred from Android version or root provider.
 | `kernel.interface` | **yes** | kernel / root-provider interfaces | later |
 | `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |
 | `logs.read` | no | read the daemon's own logs (`logs.read`: daemon, crash, supervisor, operations, helper) | **implemented (A4)**: detected when the daemon has a state dir (`--state-dir`); backend `logfiles`; fixed log names only, never a path |
+| `terminal` | **yes** | shell as uid 2000 (`terminal.open`, [TERMINAL](TERMINAL.md)) | **implemented**, tier **advanced**: detected only when the daemon runs as root **and** the config sets `terminal.enabled = true` (off by default); backend `terminal`; never grantable to an app (the manager does not get it either) |
+| `terminal.root` | **yes** | root shell (`terminal.open.root`, [TERMINAL](TERMINAL.md)) | **implemented**, tier **advanced**: as `terminal`, plus `terminal.root = true` |
 | `mod.<package>` | **yes** | call the root operations `mod.<package>.<op>` of one root module ([MODULES](MODULES.md)) | **implemented (P3)**: one per module, detected only while that module is enabled with root and its signer matches the pin; backend `module:<package>`; never granted by an empty request; the module's own app gets it on enable, other apps only by explicit grant |
 
 Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `apatch.*` (M7), `shizuku.*`
@@ -28,7 +30,7 @@ Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `apatch.*
 lists every capability above with: detected or not, the reason when not (e.g. `framework helper
 (bin/helper.jar) not found next to the daemon`, `/proc/1/stat not readable`, `requires root`,
 `not implemented yet (planned: M4)`), the backend (`procfs`, `packagemanager`, `logfiles`, `fs`, or the root
-provider), tier (all `standard` today; `advanced` is reserved for the advanced tier), whether it
+provider), tier (`standard`, or `advanced` for `terminal` / `terminal.root`), whether it
 is dangerous, whether this session holds it, and which operations need it. It needs no
 capability itself.
 
