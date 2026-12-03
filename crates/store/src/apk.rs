@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn real_example_module() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let apk = root.join("dist/rhizome-example-module-v0.9.0.apk");
+        let apk = root.join("dist/rhizome-example-module-v0.10.0.apk");
         if !apk.is_file() {
             return;
         }
