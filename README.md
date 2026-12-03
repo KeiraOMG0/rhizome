@@ -8,6 +8,17 @@ app, LSPosed-style modules, and a `rhizome` CLI for the computer. Author: KeiraO
 > protocols between versions, and features that are still being worked on (see
 > [What still needs doing](#what-still-needs-doing)). Back up your device before installing.
 
+## Screenshots
+
+<p>
+<img src="docs/screenshots/home.png" width="180" alt="Home">
+<img src="docs/screenshots/device.png" width="180" alt="Device overview">
+<img src="docs/screenshots/performance.png" width="180" alt="Performance and Perfetto">
+<img src="docs/screenshots/files.png" width="180" alt="File browser">
+<img src="docs/screenshots/more.png" width="180" alt="Feature menu">
+<img src="docs/screenshots/rescue.png" width="180" alt="Boot and rescue">
+</p>
+
 ## Install
 
 From the [Releases](../../releases) page:
