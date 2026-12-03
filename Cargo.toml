@@ -11,7 +11,7 @@ members = [
 [workspace.package]
 version = "0.10.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-or-later"
 rust-version = "1.87"
 authors = ["KeiraOMG0"]
 

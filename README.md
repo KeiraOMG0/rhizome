@@ -148,3 +148,8 @@ advanced mode (More › Advanced mode, off by default). The
 The daemon talks only over a local UNIX socket (no network listener), every operation is
 capability-gated, and dangerous actions need an explicit grant: see [SECURITY](docs/SECURITY.md).
 Building from source: [DEVELOPMENT](docs/DEVELOPMENT.md).
+
+## License
+
+Rhizome is free software under the [GNU General Public License v3.0](LICENSE) (or, at your
+option, any later version), like Magisk, KernelSU and LSPosed. Copyright (C) 2026 KeiraOMG0.
