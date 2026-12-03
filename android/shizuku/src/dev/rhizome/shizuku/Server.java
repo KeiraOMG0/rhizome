@@ -235,7 +235,9 @@ final class Server extends Binder implements Hidden.UidListener {
                 System.err.println("shizuku: binder sent to " + pkg + " (uid " + uid + ", " + r.getDecision() + ")");
             } catch (Throwable t) {
                 policy.clearDelivered(uid);
-                System.err.println("shizuku: sendBinder to " + pkg + " failed: " + t);
+                Throwable c = t;
+                while (c instanceof java.lang.reflect.InvocationTargetException && c.getCause() != null) c = c.getCause();
+                System.err.println("shizuku: sendBinder to " + pkg + " failed: " + c);
             }
         }
     }

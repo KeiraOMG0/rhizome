@@ -184,20 +184,39 @@ final class Hidden {
         }
     }
 
-    /** IContentProvider.call across releases (31+: AttributionSource; 30: pkg, featureId; 29: pkg). */
+    /**
+     * IContentProvider.call across releases (31+: AttributionSource; 30: pkg, featureId; 29: pkg).
+     * Picks the newest signature present: Android 16 also keeps a deprecated 4-argument default
+     * method that sends the authority "unknown", which providers refuse, so the first match is
+     * not good enough.
+     */
     private static Bundle callProvider(Object provider, String authority, String method, Bundle extras) throws Exception {
         String pkg = callingPackage();
+        Method attribution = null, six = null, five = null, four = null;
         for (Method m : provider.getClass().getMethods()) {
             if (!m.getName().equals("call") || m.getReturnType() != Bundle.class) continue;
             Class<?>[] t = m.getParameterTypes();
-            m.setAccessible(true);
-            if (t.length == 5 && t[0].getName().equals("android.content.AttributionSource") && Build.VERSION.SDK_INT >= 31) {
-                Object source = new android.content.AttributionSource.Builder(Process.myUid()).setPackageName(pkg).build();
-                return (Bundle) m.invoke(provider, source, authority, method, null, extras);
-            }
-            if (t.length == 6 && t[0] == String.class) return (Bundle) m.invoke(provider, pkg, null, authority, method, null, extras);
-            if (t.length == 5 && t[0] == String.class) return (Bundle) m.invoke(provider, pkg, authority, method, null, extras);
-            if (t.length == 4 && t[0] == String.class) return (Bundle) m.invoke(provider, pkg, method, null, extras);
+            if (t.length == 5 && t[0].getName().equals("android.content.AttributionSource")) attribution = m;
+            else if (t.length == 6 && t[0] == String.class) six = m;
+            else if (t.length == 5 && t[0] == String.class) five = m;
+            else if (t.length == 4 && t[0] == String.class) four = m;
+        }
+        if (attribution != null && Build.VERSION.SDK_INT >= 31) {
+            attribution.setAccessible(true);
+            Object source = new android.content.AttributionSource.Builder(Process.myUid()).setPackageName(pkg).build();
+            return (Bundle) attribution.invoke(provider, source, authority, method, null, extras);
+        }
+        if (six != null) {
+            six.setAccessible(true);
+            return (Bundle) six.invoke(provider, pkg, null, authority, method, null, extras);
+        }
+        if (five != null) {
+            five.setAccessible(true);
+            return (Bundle) five.invoke(provider, pkg, authority, method, null, extras);
+        }
+        if (four != null) {
+            four.setAccessible(true);
+            return (Bundle) four.invoke(provider, pkg, method, null, extras);
         }
         throw new NoSuchMethodException("IContentProvider.call");
     }
