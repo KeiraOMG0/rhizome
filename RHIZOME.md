@@ -3,14 +3,12 @@
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
 
-**Current milestone: M5 — Diagnostics (not started; only `device info` exists).** M2 (packages,
-incl. permissions/storage) and M3 (processes) are done (2026-11-27). M4 (filesystem: read +
-write) is done in v0.7.0 (2026-11-28); `fs.chown` added in M8 (branch m8-gaps). Phase 3 (modules, all-in-one manager)
-is done in v0.6.0.
-
-Previous: **M2 — Packages.** M1 passed its acceptance test on the Pixel 8 Pro (2026-11-27):
-`devices` and `device info` give the expected output. The kill/corrupt-config reboot checks passed on the
-emulator; the owner waived repeating them on the phone. M1.5 (app grants) is done as well.
+**Status (v0.10.0, 2026-12-03):** M1–M8 are done, plus the all-in-one manager, manager advanced
+mode, backup & restore, the Shizuku-compatible server, the module store, the advanced-tier
+terminal and boot & rescue. Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
+enforcing) up to v0.9.0; v0.10.0 is verified on the emulator and awaits the on-device pass.
+Magisk is verified on the emulator only; APatch is untested. See "Milestones" below for the
+status table and what is still open.
 
 ---
 
@@ -22,7 +20,7 @@ emulator; the owner waived repeating them on the phone. M1.5 (app grants) is don
 - Make the daemon a shell script — scripts only handle module lifecycle
 - Make the module/daemon required for boot, or block boot during init
 - Bind the daemon to a network interface (no TCP listener on any interface by default)
-- Execute arbitrary commands sent by the host
+- Execute arbitrary commands sent by the host (sole, owner-approved exception: the advanced-tier terminal, off by default; docs/TERMINAL.md)
 - Perform destructive operations silently or without an explicit authorization flag
 - Assume root means every Android API is reachable
 - Assume KernelSU and Magisk behave identically
@@ -220,45 +218,33 @@ Research and answer these, then record the answers in `docs/ARCHITECTURE.md`:
 
 ## Milestones
 
-### M1 — Root daemon PoC  ← CURRENT
-**Target:** Android arm64, KernelSU.
-
-- [ ] Research the open questions above and write the architecture proposal (wait for approval)
-- [ ] Cargo workspace with `protocol`, `core`, `cli`, and `android/daemon` crates
-- [ ] `proto/` with `Hello`/`HelloResponse`, `Request`/`Response` envelope, and `Error`
-- [ ] Daemon: start up, then report version, API level, ABI, root, root provider, SELinux, capabilities. Minimal RPC endpoint.
-- [ ] KernelSU module: installs, starts the daemon, survives reboot, boots normally if the daemon fails
-- [ ] CLI: `rhizome devices`, `rhizome device info [--json]`, with `--device SERIAL` support
-- [ ] Tests: protocol round-trip, handshake, capability negotiation, error serialization
-- [ ] Docs: README, ARCHITECTURE, PROTOCOL, CAPABILITIES, DEVELOPMENT, SECURITY, TROUBLESHOOTING
-
-**Out of scope for M1:** GUI, package management, filesystem writes, kernel modification.
-
-**Acceptance test:**
-```
-$ rhizome devices
-ID       Model         Android  Backend   State
-ABC123   Pixel 8 Pro   16       KernelSU  Online
-
-$ rhizome device info
-Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.1.0
-```
-Also test: kill the daemon → reboot → device boots; corrupt the config → device boots; stock `adb` commands still work.
-
-### Later milestones (do not start early)
-| # | Scope | Notes |
+| # | Scope | Status |
 |---|---|---|
-| M2 | Packages: `apps list/info/install/uninstall/enable/disable` (later `permissions`, `storage`) | Structured PackageInfo-style data. Don't blindly shell out to `pm`. |
-| M3 | Processes: `process list/info/tree/monitor` | PID, UID, package, name, CPU, mem, state, PPID, threads. Control ops are capability-gated. |
-| M4 | Filesystem: read-only `fs list/stat` first, then `pull`/`push` | Expose mode/owner/group/size/times/fs type/mount point. Write ops only after the security model is validated. |
-| M5 | Diagnostics: device info, security, properties, mounts, services, battery, thermal, display, storage, network | Structured APIs first. dumpsys only as a fallback. No giant parsers. |
-| M6 | Performance: CPU, memory, thermal, battery, storage, network | Then Perfetto. Don't invent a tracing system. |
-| M7 | Magisk provider | Same daemon and protocol. No duplicated app. |
-| M8 | Shizuku backend | Host API unchanged. Capabilities decide availability. |
-| M9 | GUI | Consumes the core API only. |
+| M1 | Root daemon + KernelSU module, `devices`, `device info` | ✅ Done, accepted on the Pixel 8 Pro (2026-11-27). M1.5: app grants. |
+| M2 | Packages: list/info/install/uninstall/enable/disable, permissions, storage, force-stop | ✅ Done |
+| M3 | Processes: list/info/tree/monitor/signal | ✅ Done |
+| M4 | Filesystem: ls/stat/pull, then push/mkdir/rm/mv/chmod/chown | ✅ Done (writes behind `files.write`; chown in v0.10.0) |
+| M5 | Diagnostics with swappable sources (android/sysfs/props/dumpsys/module) | ✅ Done. Brightness and Wi-Fi SSID fixed in v0.10.0 (emulator-verified). |
+| M6 | Performance + Perfetto traces | ✅ Done, verified on the Pixel |
+| M7 | Magisk + APatch providers | ✅ Built. Magisk verified on the emulator (Magisk 31.1); **real Magisk phones and APatch need testing** |
+| M8 | Shizuku | ✅ Done in reverse: Rhizome implements the Shizuku server API (shell or root level per app). The original "Rhizome on Shizuku without root" is still open. |
+| M9 | GUI | The manager app is the on-device GUI (mirrors the CLI). A desktop GUI is not planned yet. |
 
-**Future (after the core is stable):** wireless ADB, auto-discovery, `--device all`, incremental install, structured dumpsys, protobuf output, device profiles, plugins, module WebUI, device-side APK, provider-specific extensions, host trust management, operation auditing.
+Added beyond the original plan (v0.6–v0.10): LSPosed-style modules (normal + root workers),
+the all-in-one manager, manager advanced mode, app backup & restore (`.rzb`), module store
+(signed repositories), advanced-tier terminal (an owner-approved exception to "never execute
+commands sent by the host"; off by default, see docs/TERMINAL.md), boot report and rescue.
+
+### Still open
+- On-device pass of v0.10.0 on the Pixel (manager advanced mode, backup, Shizuku with real apps, terminal, rescue).
+- Magisk on real phones; APatch anywhere (needs a KernelPatch device).
+- In-process hooking (Xposed/LSPosed-style, via Zygisk): modules cannot hook other apps' code yet.
+- A public module repository for the store, a module template and an author guide.
+- Rhizome without root (the original M8 idea: run through Shizuku or adb shell, read-only features).
+- Release automation (CI), in-app update checks, multi-user (backup and Shizuku handle user 0 only),
+  manager settings screens for config-only switches (terminal, self-enable).
+
+**Future (after the core is stable):** wireless ADB, auto-discovery, `--device all`, incremental install, structured dumpsys, protobuf output, device profiles, module WebUI, host trust management.
 
 ### Test matrix (eventually)
 KernelSU · Magisk · Shizuku · plain ADB × several Android versions. Working on one release does not mean it works on others.

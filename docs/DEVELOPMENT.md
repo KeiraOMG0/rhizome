@@ -75,3 +75,15 @@ adb -s emulator-5580 emu kill    # shut down
 See `RHIZOME.md` (project instructions). Key points: no output scraping where a structured
 source exists, every operation behind a capability, structured errors, request IDs logged,
 small modules, docs updated with architecture changes.
+
+## Releasing
+
+1. Bump the version (scripts/build_apks.py `VERSION`/`VERSION_CODE`, Cargo.toml, module/module.prop,
+   the demo/example/manager version strings) and add a `## vX.Y.Z` section to CHANGELOG.md. Commit.
+2. `python scripts/release.py` builds everything and collects the assets in `dist/release/vX.Y.Z/`
+   (module zip, manager APK, daemon binary, Windows CLI, SHA256SUMS.txt, NOTES.md from the changelog).
+3. `python scripts/release.py --skip-build --draft` creates a draft pre-release on GitHub with the
+   `gh` CLI; review it on GitHub and publish it there (or use `--publish`).
+
+The signing keys in keys/ are never uploaded; releases are signed with the same key as local builds,
+so the manager certificate pinned in the module matches.

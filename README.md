@@ -1,14 +1,67 @@
 # Rhizome
 
-Root-first Android device administration, layered **on top of** stock ADB. A native
-on-device daemon (Rust, root) exposes typed, capability-gated operations over a versioned
-protobuf protocol. Stock `adb` keeps working independently.
+Rhizome is a modular root framework for Android that runs **on top of** KernelSU, Magisk or
+APatch (it is never a root provider itself): a Rust daemon on the phone, an all-in-one manager
+app, LSPosed-style modules, and a `rhizome` CLI for the computer. Author: KeiraOMG0.
 
-**Status: M1–M3 done** (root daemon + KernelSU module, app grants with a manager app,
-packages, processes), running on a Pixel 8 Pro with KernelSU Next. Design:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Author: KeiraOMG0.
-The same module and daemon are designed for Magisk and APatch too (untested; see
-[docs/PROVIDERS.md](docs/PROVIDERS.md)).
+> **Status: v0.10.0, early and under active development.** Expect rough edges, changing
+> protocols between versions, and features that are still being worked on (see
+> [What still needs doing](#what-still-needs-doing)). Back up your device before installing.
+
+## Install
+
+From the [Releases](../../releases) page:
+
+| File | What it is |
+|---|---|
+| `rhizome-module-vX.Y.Z.zip` | The root module: the daemon (arm64), its helper and the Shizuku server. Install it in KernelSU / Magisk / APatch, then reboot. |
+| `rhizome-manager-vX.Y.Z.apk` | The manager app (install like any APK). |
+| `rhizome-daemon-arm64-vX.Y.Z` | The daemon binary on its own (the module already contains it; for manual setups). |
+| `rhizome-cli-windows-x64-vX.Y.Z.exe` | The computer-side CLI (talks to the phone over stock `adb`). |
+| `SHA256SUMS.txt` | Checksums of the files above. |
+
+Requirements: an arm64 phone, Android 10+ (API 29+), rooted with KernelSU, Magisk or APatch.
+If a module ever stops your phone from booting, see [RESCUE](docs/RESCUE.md) (kill switch,
+provider safe modes).
+
+## Root provider support
+
+| Provider | Status |
+|---|---|
+| **KernelSU** (incl. KernelSU Next) | ✅ Verified daily on a Pixel 8 Pro, Android 16, SELinux enforcing |
+| **Magisk** | ⚠️ **Needs testing.** Verified only on the Android emulator (Magisk 31.1). Not yet tried on a real phone |
+| **APatch** | ⚠️ **Needs testing.** Built from APatch's sources and documentation, never run |
+
+Reports from Magisk and APatch users are very welcome: the checklist is in
+[PROVIDERS](docs/PROVIDERS.md#tester-checklist-magisk--apatch).
+
+## What works
+
+| Area | Status |
+|---|---|
+| Daemon, app access approvals, manager app | ✅ Verified on device |
+| Apps, processes, files (incl. writes), diagnostics, performance + Perfetto | ✅ Verified on device |
+| Modules (normal + root workers, enable/disable, module logs) | ✅ Verified on device |
+| fs chown, brightness and Wi-Fi name readings | 🧪 Verified on the emulator, device test pending |
+| Manager advanced mode (the manager can do the changing actions) | 🧪 Built and tested from the CLI; in-app flow untested |
+| App backup & restore (`.rzb`) | 🧪 Verified on the emulator |
+| Shizuku-compatible server (Shizuku apps get shell or root through Rhizome) | 🧪 Verified on the emulator with a test client; real Shizuku apps not tried yet |
+| Terminal (`rhizome shell`, advanced tier, off by default) | 🧪 Verified on the emulator |
+| Boot report and rescue | 🧪 Verified on the emulator |
+| Module store (signed repositories) | 🚧 Built; there is no public repository to use yet |
+
+## What still needs doing
+
+- **Magisk and APatch need testing on real phones** (see above).
+- **On-device pass of the v0.10.0 features** (backup, Shizuku with real apps, terminal, rescue, advanced mode in the app).
+- **In-process hooking** (Xposed/LSPosed-style via Zygisk): modules cannot hook other apps' code yet.
+- **A public module repository** for the store, a module template and a module author guide.
+- **Rhizome without root** (read-only features through Shizuku or adb shell).
+- **Release automation and in-app update checks.**
+- **Multi-user**: backup and Shizuku handle the main user (user 0) only.
+- **Settings screens** in the manager for switches that are config-only today (terminal, self-enable of advanced mode).
+
+## The CLI
 
 ```
 $ rhizome devices
@@ -77,13 +130,21 @@ Commands:
   on|off --confirm`: boot timeline and reasons, earlier boots' logs, recovering from bad modules,
   also without the daemon ([RESCUE](docs/RESCUE.md)).
 
+## The manager app
+
 On the phone: the **Rhizome** manager app shows a prompt when an app asks for access, and
 mirrors the CLI: apps, files, processes, diagnostics and sources, live performance and Perfetto
 traces, modules, logs and capabilities ([MANAGER](docs/MANAGER.md)); changing actions need
 advanced mode (More › Advanced mode, off by default). The
 **Rhizome Demo** app is an example client.
 
-Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
+## Docs
+
+[ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
 [MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [TERMINAL](docs/TERMINAL.md) · [SHIZUKU](docs/SHIZUKU.md)
+
+The daemon talks only over a local UNIX socket (no network listener), every operation is
+capability-gated, and dangerous actions need an explicit grant: see [SECURITY](docs/SECURITY.md).
+Building from source: [DEVELOPMENT](docs/DEVELOPMENT.md).
