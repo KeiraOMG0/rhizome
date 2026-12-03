@@ -43,6 +43,7 @@ mod rotate;
 mod terminal;
 #[cfg(unix)]
 mod server;
+mod shizuku;
 mod workers;
 
 #[cfg(not(unix))]
@@ -53,6 +54,17 @@ fn main() {
 
 #[cfg(unix)]
 fn main() {
+    // Shizuku shell-level server launcher (shizuku/drop.rs): must run while single-threaded.
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(cmd) = shizuku::drop::parse(&argv) {
+        std::process::exit(match cmd {
+            Ok(prog) => shizuku::drop::exec_as_shell(&prog),
+            Err(usage) => {
+                eprintln!("{usage}");
+                2
+            }
+        });
+    }
     std::process::exit(unix_main::run());
 }
 
@@ -144,6 +156,8 @@ mod unix_main {
         diag: crate::diag::Diag,
         /// Performance (M6): perf.snapshot / perf.stream / perf.trace.
         perf: crate::perf::Perf,
+        /// Shizuku API compatibility: shizuku.* (docs/SHIZUKU.md).
+        shizuku: Arc<crate::shizuku::Shizuku>,
         /// Terminal (advanced tier): terminal.open / terminal.open.root.
         terminals: crate::terminal::Terminals,
         /// Manager advanced mode (`<state>/manager.json`).
@@ -344,6 +358,9 @@ mod unix_main {
             let r = if let Some(v1::request::Body::PerfSnapshot(r)) = &req.body { Some(r) } else { None };
             self.perf.snapshot(r).map(v1::response::Result::PerfSnapshot)
         }
+        fn shizuku(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
+            self.shizuku.handle(req)
+        }
         fn terminal(&self, req: &v1::Request, peer: &PeerClass, peer_class: &str) -> Result<rhizome_core::terminal::TerminalSession, ApiError> {
             let who = match peer {
                 PeerClass::App { uid } => format!("{peer_class} uid={uid}"),
@@ -428,6 +445,38 @@ mod unix_main {
         })
     }
 
+    /// Launches the manager's Shizuku prompt (ShizukuPromptActivity, not exported, so only this
+    /// root `am start` can open it), if the genuine manager is installed.
+    fn shizuku_prompter(manager_cert: Option<String>) -> crate::shizuku::Prompter {
+        Box::new(move |id: &str, package: &str, uid: u32| {
+            let Some(pin) = manager_cert.as_deref() else { return false };
+            match Resolver::default().by_package(MANAGER_PACKAGE) {
+                Ok(m) if m.cert_sha256 == pin => {}
+                _ => return false,
+            }
+            let user = (uid / rhizome_core::peer::PER_USER_RANGE).to_string();
+            let component = format!("{MANAGER_PACKAGE}/.ShizukuPromptActivity");
+            let child = std::process::Command::new("/system/bin/am")
+                .args(["start", "--user", &user, "-n", &component, "--es", "id", id, "--es", "package", package, "--ei", "uid", &uid.to_string()])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            match child {
+                Ok(mut c) => {
+                    std::thread::spawn(move || {
+                        let _ = c.wait();
+                    });
+                    true
+                }
+                Err(e) => {
+                    warn!("cannot launch the Shizuku prompt: {e}");
+                    false
+                }
+            }
+        })
+    }
+
     /// Module discovery through the framework helper's internal `modules.scan` operation
     /// (called directly on the worker; never routed for clients).
     fn module_scanner(workers: Arc<Workers>) -> crate::modules::Scanner {
@@ -504,7 +553,12 @@ mod unix_main {
 
         let mut snap = detect::snapshot();
         let helper_jar = helper::locate();
+        let shizuku_jar = crate::shizuku::spawn::locate();
         if snap.evidence.euid == 0 {
+            // Shizuku API compatibility (dangerous; approvals per app, docs/SHIZUKU.md).
+            if shizuku_jar.is_some() {
+                snap.detected.insert(Capability::Shizuku);
+            }
             snap.detected.insert(Capability::GrantsManage);
             // Read-only filesystem access (M4): root can lstat/readdir/open anything SELinux allows.
             snap.detected.insert(Capability::FilesRead);
@@ -575,6 +629,10 @@ mod unix_main {
             Some(Ok(f)) => Arc::new(JsonLinesLog::new(f)),
             _ => Arc::new(NullLog),
         };
+        let shizuku_available = match &shizuku_jar {
+            Some(_) => Ok(()),
+            None => Err(crate::capinfo::reason(&Capability::Shizuku, true)),
+        };
         let manager_cert = args.manager_cert.as_ref().and_then(|p| match std::fs::read_to_string(p) {
             Ok(s) => Some(s.trim().to_string()),
             Err(e) => {
@@ -589,7 +647,7 @@ mod unix_main {
             store_path: args.state_dir.as_ref().map(|d| d.join("grants.json")),
             resolver: Resolver::default(),
             manager_cert: manager_cert.clone(),
-            prompter: prompter(manager_cert),
+            prompter: prompter(manager_cert.clone()),
             prompt_timeout: std::time::Duration::from_secs(cfg.prompt_timeout_secs),
             max_waiting: (cfg.max_connections / 2).max(1),
             detected: snap.detected.clone(),
@@ -677,6 +735,19 @@ mod unix_main {
         }
         let tmp_dir = args.state_dir.as_ref().map(|d| d.join("tmp"));
         let perf = crate::perf::Perf::new(crate::perf::Sampler::default(), crate::perf::trace::Tracer::new(args.state_dir.as_ref().map(|d| d.join("tmp")), snap.facts.android_api));
+        let (shizuku, problems) = crate::shizuku::Shizuku::new(crate::shizuku::ShizukuConfig {
+            store_path: args.state_dir.as_ref().map(|d| d.join("shizuku.json")),
+            resolver: Resolver::default(),
+            prompter: shizuku_prompter(manager_cert),
+            available: shizuku_available,
+            servers: shizuku_jar.as_deref().map(|j| crate::shizuku::spawn::setups(j, log_dir.as_deref())).unwrap_or_default(),
+        });
+        for p in &problems {
+            warn!("shizuku: {p}");
+        }
+        if !args.stdio {
+            shizuku.start();
+        }
         if cfg.terminal.shell_enabled() {
             warn!("terminal.enabled = true: the advanced-tier terminal is available (root: {})", cfg.terminal.root_enabled());
         }
@@ -688,7 +759,7 @@ mod unix_main {
             android_release: snap.facts.android_release.clone(),
             model: snap.facts.model.clone(),
         });
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

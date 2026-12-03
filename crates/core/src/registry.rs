@@ -48,6 +48,13 @@ pub enum BodyKind {
     PerfSnapshot,
     PerfStream,
     PerfTrace,
+    ShizukuStatus,
+    ShizukuApps,
+    ShizukuSet,
+    ShizukuDecide,
+    /// Internal daemon <-> Shizuku server channel; accepted by no client operation.
+    ShizukuServer,
+    ShizukuEnable,
     TerminalOpen,
     ManagerAdvancedGet,
     ManagerAdvancedSet,
@@ -101,6 +108,12 @@ impl BodyKind {
             Body::PerfSnapshot(_) => BodyKind::PerfSnapshot,
             Body::PerfStream(_) => BodyKind::PerfStream,
             Body::PerfTrace(_) => BodyKind::PerfTrace,
+            Body::ShizukuStatus(_) => BodyKind::ShizukuStatus,
+            Body::ShizukuApps(_) => BodyKind::ShizukuApps,
+            Body::ShizukuSet(_) => BodyKind::ShizukuSet,
+            Body::ShizukuDecide(_) => BodyKind::ShizukuDecide,
+            Body::ShizukuServer(_) => BodyKind::ShizukuServer,
+            Body::ShizukuEnable(_) => BodyKind::ShizukuEnable,
             Body::TerminalOpen(_) => BodyKind::TerminalOpen,
             Body::ManagerAdvancedGet(_) => BodyKind::ManagerAdvancedGet,
             Body::ManagerAdvancedSet(_) => BodyKind::ManagerAdvancedSet,
@@ -147,6 +160,9 @@ pub enum Route {
     /// row: matched by [`lookup_module_op`] after the static rows, with the per-module
     /// capability `mod.<package>` (see [`required_capability_for`]).
     Module,
+    /// `DeviceBackend::shizuku`: Shizuku API compatibility management (`shizuku.*`,
+    /// docs/SHIZUKU.md).
+    Shizuku,
     /// `DeviceBackend::manager_advanced`: `manager.advanced.get` / `manager.advanced.set`
     /// (manager advanced mode, crate::advanced).
     Manager,
@@ -295,6 +311,16 @@ static OPERATIONS: &[OperationSpec] = &[
     op("perf.snapshot", Some(C::Performance), &[B::PerfSnapshot], true, Route::Perf),
     download_or_empty("perf.stream", Some(C::Performance), &[B::PerfStream]),
     download_or_empty("perf.trace", Some(C::Performance), &[B::PerfTrace]),
+    // Shizuku API compatibility (docs/SHIZUKU.md): managing who may use the Shizuku servers is
+    // grant management.
+    op("shizuku.status", Some(C::GrantsManage), &[B::ShizukuStatus], true, Route::Shizuku),
+    op("shizuku.apps", Some(C::GrantsManage), &[B::ShizukuApps], true, Route::Shizuku),
+    op("shizuku.allow", Some(C::GrantsManage), &[B::ShizukuSet], false, Route::Shizuku),
+    op("shizuku.deny", Some(C::GrantsManage), &[B::ShizukuSet], false, Route::Shizuku),
+    op("shizuku.revoke", Some(C::GrantsManage), &[B::ShizukuSet], false, Route::Shizuku),
+    op("shizuku.decide", Some(C::GrantsManage), &[B::ShizukuDecide], false, Route::Shizuku),
+    op("shizuku.enable", Some(C::GrantsManage), &[B::ShizukuEnable], true, Route::Shizuku),
+    op("shizuku.disable", Some(C::GrantsManage), &[B::ShizukuEnable], true, Route::Shizuku),
     // Terminal (advanced tier, docs/TERMINAL.md): the only operations that run a command, and
     // only behind a dangerous advanced-tier capability that is off unless the owner enables it.
     duplex_advanced("terminal.open", Some(C::Terminal), &[B::TerminalOpen]),
@@ -412,8 +438,8 @@ mod tests {
         // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), fs.chown, diag.* (M5: nine
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
         // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect;
-        // terminal.open/terminal.open.root (advanced tier).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 40);
+        // shizuku.status/apps/allow/deny/revoke/decide/enable/disable; terminal.open/terminal.open.root (advanced tier).
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 48);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             // apps.install streams only when its body asks for an upload.
             let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
@@ -494,7 +520,7 @@ mod tests {
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
         let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
         expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
-        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "manager.advanced.get", "boot.report", "rescue.status"]);
+        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status"]);
         assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
@@ -544,6 +570,12 @@ mod tests {
             Body::ModulesList(Default::default()),
             Body::ModuleSetEnabled(Default::default()),
             Body::ModuleCall(Default::default()),
+            Body::ShizukuStatus(Default::default()),
+            Body::ShizukuApps(Default::default()),
+            Body::ShizukuSet(Default::default()),
+            Body::ShizukuDecide(Default::default()),
+            Body::ShizukuServer(Default::default()),
+            Body::ShizukuEnable(Default::default()),
             Body::TerminalOpen(Default::default()),
             Body::ManagerAdvancedGet(Default::default()),
             Body::ManagerAdvancedSet(Default::default()),
@@ -657,6 +689,28 @@ mod tests {
         assert!(spec.accepts(Some(&Body::ModuleCall(Default::default()))));
         assert!(!spec.accepts(Some(&Body::DeviceInfo(Default::default()))));
         assert!(spec.accepts(None));
+    }
+
+    #[test]
+    fn shizuku_rows() {
+        let names = ["shizuku.status", "shizuku.apps", "shizuku.allow", "shizuku.deny", "shizuku.revoke", "shizuku.decide", "shizuku.enable", "shizuku.disable"];
+        for n in names {
+            let o = lookup(n).unwrap_or_else(|| panic!("{n} missing"));
+            assert_eq!(o.capability, Some(Capability::GrantsManage), "{n}");
+            assert_eq!((o.route, o.stream, o.tier), (Route::Shizuku, StreamKind::None, Tier::Standard), "{n}");
+            // the internal server channel body is never accepted from a client
+            assert!(!o.accepts(Some(&Body::ShizukuServer(Default::default()))), "{n}");
+        }
+        for n in ["shizuku.allow", "shizuku.deny", "shizuku.revoke"] {
+            assert!(lookup(n).unwrap().accepts(Some(&Body::ShizukuSet(Default::default()))));
+            assert!(!lookup(n).unwrap().accepts(None));
+        }
+        assert!(lookup("shizuku.decide").unwrap().accepts(Some(&Body::ShizukuDecide(Default::default()))));
+        // the internal channel operations are not client operations
+        for n in ["shizuku.server.hello", "shizuku.server.check", "shizuku.server.request", "shizuku.server.decision"] {
+            assert!(lookup(n).is_none(), "{n}");
+        }
+        assert!(operations_for(&Capability::Shizuku).is_empty());
     }
 
     #[test]

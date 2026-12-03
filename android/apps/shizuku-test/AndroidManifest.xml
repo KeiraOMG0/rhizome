@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Test client for Rhizome's Shizuku API compatibility (docs/SHIZUKU.md, emulator test plan).
+  It speaks the Shizuku client protocol by hand, the way an app built on rikka.shizuku:api
+  does: the provider below receives the server binder (sendBinder), then the activity attaches,
+  requests permission and makes privileged calls.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.rhizome.shizukutest">
+
+    <!-- Shizuku client discovery permission (what the Shizuku API library adds to apps). -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
+    <application
+        android:label="Rhizome Shizuku Test"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Same shape as rikka.shizuku.ShizukuProvider: authority <package>.shizuku. -->
+        <provider
+            android:name=".BinderProvider"
+            android:authorities="dev.rhizome.shizukutest.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    </application>
+</manifest>

@@ -25,8 +25,8 @@ import dev.rhizome.proto.Protocol.ModuleInfo;
  * logs of the CLI (operations, host) live on the computer and have no equivalent here.
  */
 final class LogsTab extends MainActivity.Tab {
-    private static final String[] FIXED = {"daemon", "crash", "supervisor", "operations", "helper"};
-    private static final String[] FIXED_LABELS = {"daemon", "crash", "supervisor", "device-operations", "helper"};
+    private static final String[] FIXED = {"daemon", "crash", "supervisor", "operations", "helper", "shizuku-root", "shizuku-shell"};
+    private static final String[] FIXED_LABELS = {"daemon", "crash", "supervisor", "device-operations", "helper", "shizuku-root", "shizuku-shell"};
     private static final int[] TAILS = {100, 500, 2000, 10000};
 
     private final List<String> logs = new ArrayList<>();

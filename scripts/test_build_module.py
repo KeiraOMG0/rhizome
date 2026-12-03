@@ -107,6 +107,13 @@ class ModuleZip(unittest.TestCase):
         text = (bm.MODULE / "customize.sh").read_text(encoding="utf-8")
         self.assertIn('WANT_ARCH=$(cat "$MODPATH/bin/ARCH")', text)
 
+    def test_shizuku_server_jar_is_shipped_when_given(self):
+        bm.build_zip(self.zip, self.copy_module(), b"x", b"y", "arm64", b"PK shizuku")
+        with zipfile.ZipFile(self.zip) as z:
+            self.assertEqual(z.read("bin/shizuku-server.jar"), b"PK shizuku")
+            self.assertEqual((z.getinfo("bin/shizuku-server.jar").external_attr >> 16) & 0o777, 0o644)
+        self.assertEqual(bm.check_zip(self.zip), [])
+
     def test_customize_removes_rule_on_kernelsu(self):
         text = (bm.MODULE / "customize.sh").read_text(encoding="utf-8")
         self.assertIn('if [ "$KSU" = true ]; then', text)

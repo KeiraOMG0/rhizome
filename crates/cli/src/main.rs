@@ -16,6 +16,7 @@ mod process;
 mod shell;
 mod rescue;
 mod output;
+mod shizuku;
 mod fetch;
 mod store;
 
@@ -109,6 +110,9 @@ enum Cmd {
     /// Performance: one snapshot (CPU, memory, GPU, disks, network, power, thermal, top
     /// processes), `watch` (live) or `trace` (Perfetto). Needs the performance capability.
     Perf(perf::PerfArgs),
+    /// Shizuku API compatibility: status (default) / apps / allow [--root --confirm] / deny / revoke /
+    /// enable / disable (docs/SHIZUKU.md).
+    Shizuku(shizuku::ShizukuArgs),
     /// Shell on the device (uid 2000, or --root): interactive, or `-c COMMAND` with its exit
     /// code. Advanced tier: off unless the daemon config enables the terminal (docs/TERMINAL.md).
     Shell(shell::ShellArgs),
@@ -584,6 +588,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Capabilities => caps::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Modules { cmd } => modules::run(cli, &adb, cmd.as_ref(), timeout, log.as_ref()),
         Cmd::Perf(a) => perf::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Shizuku(a) => shizuku::run(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Shell(a) => {
             let code = shell::run(cli, &adb, a, timeout, log.as_ref())?;
             let _ = std::io::Write::flush(&mut std::io::stdout());

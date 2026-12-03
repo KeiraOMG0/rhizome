@@ -25,6 +25,11 @@ pub enum Capability {
     GrantsManage,
     /// Read the daemon's own log files (`logs.read`). Detected when the daemon has a state dir.
     LogsRead,
+    /// Shizuku API compatibility (docs/SHIZUKU.md): apps built on the Shizuku API reach root
+    /// or shell privileges through Rhizome's Shizuku servers. Dangerous. Never granted through
+    /// a Rhizome session or `grants.set`: an app gets it only through the Shizuku approval
+    /// (shizuku.json, with a level), so it is not app-grantable here.
+    Shizuku,
     /// Interactive terminal as uid 2000 (shell), `terminal.open` (docs/TERMINAL.md). Advanced
     /// tier: detected only when the daemon config enables it (`terminal.enabled`); dangerous;
     /// never grantable to an ordinary app.
@@ -65,6 +70,7 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::KernelInterface, "kernel.interface"),
     (Capability::GrantsManage, "grants.manage"),
     (Capability::LogsRead, "logs.read"),
+    (Capability::Shizuku, "shizuku"),
     (Capability::Terminal, "terminal"),
     (Capability::TerminalRoot, "terminal.root"),
     (Capability::BootRead, "boot.read"),
@@ -123,6 +129,7 @@ impl Capability {
                 | Capability::SystemControl
                 | Capability::KernelInterface
                 | Capability::GrantsManage
+                | Capability::Shizuku
                 | Capability::Terminal
                 | Capability::TerminalRoot
                 | Capability::Rescue
@@ -162,7 +169,7 @@ impl Capability {
     /// The terminal capabilities are not: an app peer can reach them only through the manager's
     /// advanced mode, never through an app grant.
     pub fn is_app_grantable(&self) -> bool {
-        !matches!(self, Capability::GrantsManage | Capability::Rescue | Capability::Terminal | Capability::TerminalRoot)
+        !matches!(self, Capability::GrantsManage | Capability::Shizuku | Capability::Rescue | Capability::Terminal | Capability::TerminalRoot)
     }
 }
 
@@ -308,6 +315,15 @@ mod tests {
         // never granted by an empty request
         let all: CapabilitySet = [c.clone(), Capability::DeviceRead].into_iter().collect();
         assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["device.read"]);
+    }
+
+    #[test]
+    fn shizuku_is_dangerous_and_not_app_grantable() {
+        let c: Capability = "shizuku".parse().unwrap();
+        assert_eq!(c, Capability::Shizuku);
+        assert!(c.is_dangerous());
+        assert!(!c.is_app_grantable());
+        assert_eq!(c.tier(), Tier::Standard);
     }
 
     #[test]
