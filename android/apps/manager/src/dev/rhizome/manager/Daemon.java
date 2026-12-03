@@ -50,6 +50,7 @@ import dev.rhizome.proto.Protocol.FileList;
 import dev.rhizome.proto.Protocol.FilePullInfo;
 import dev.rhizome.proto.Protocol.FileStat;
 import dev.rhizome.proto.Protocol.FsChmodRequest;
+import dev.rhizome.proto.Protocol.FsChownRequest;
 import dev.rhizome.proto.Protocol.FsListRequest;
 import dev.rhizome.proto.Protocol.FsMkdirRequest;
 import dev.rhizome.proto.Protocol.FsPullRequest;
@@ -65,6 +66,9 @@ import dev.rhizome.proto.Protocol.GrantsListRequest;
 import dev.rhizome.proto.Protocol.HelloResponse;
 import dev.rhizome.proto.Protocol.LogsReadInfo;
 import dev.rhizome.proto.Protocol.LogsReadRequest;
+import dev.rhizome.proto.Protocol.ManagerAdvanced;
+import dev.rhizome.proto.Protocol.ManagerAdvancedGetRequest;
+import dev.rhizome.proto.Protocol.ManagerAdvancedSetRequest;
 import dev.rhizome.proto.Protocol.ModuleCall;
 import dev.rhizome.proto.Protocol.ModuleList;
 import dev.rhizome.proto.Protocol.ModuleSetEnabledRequest;
@@ -92,16 +96,20 @@ import dev.rhizome.proto.Protocol.SourceList;
  * needs a dangerous capability asks for it by name for that session only (like the CLI, which
  * requests files.write only for write commands) and checks with {@link #need} that the daemon
  * granted it before sending anything; the daemon decides, the manager never assumes.
+ *
+ * The daemon grants those dangerous capabilities only while manager advanced mode is on and
+ * lists them (More › Advanced mode, or {@code rhizome manager advanced on} from a computer);
+ * otherwise the action stops with {@link NotGranted} before anything is sent.
  */
 final class Daemon {
     static final String VERSION = "0.9.0";
     /** What every manager session asks for; names an older daemon does not know are ignored. */
     static final List<String> CAPS = Collections.unmodifiableList(Arrays.asList(
             "device.read", "grants.manage", "process.read", "logs.read", "network", "performance",
-            "packages.read", "files.read"));
+            "packages.read", "files.read", "boot.read"));
     /** Dangerous capabilities the manager's actions may ask for (one session at a time). */
     static final List<String> DANGEROUS = Collections.unmodifiableList(Arrays.asList(
-            "packages.manage", "files.write", "process.control"));
+            "packages.manage", "files.write", "process.control", "system.control", "kernel.interface", "rescue", "backup"));
     static final int TIMEOUT_MS = 10_000;
     /** Listing apps loads every label; installs run dexopt (the CLI waits as long). */
     static final int SLOW_MS = 90_000;
@@ -357,12 +365,22 @@ final class Daemon {
     }
 
     /**
-     * Installs an APK from this phone: uploads it with fs.push to /data/local/tmp (like the CLI's
-     * adb push), then apps.install from that path with delete_after (the helper deletes it, also
-     * on failure). Needs files.write and packages.manage. {@code progress} gets bytes sent.
+     * Installs an APK from this phone. Preferred: apps.install with {@code upload} (the APK's
+     * bytes stream to a daemon-owned temporary file that the daemon installs and deletes), which
+     * needs only packages.manage. A daemon from before that answers the upload request like a
+     * plain install of an empty path (NOT_FOUND, no target) without accepting any data; then the
+     * old route is used: fs.push to /data/local/tmp (needs files.write too) and apps.install from
+     * that path with delete_after. {@code progress} gets bytes sent.
      */
     static AppOpResult installApk(DaemonClient c, InputStream apk, long size, boolean downgrade, Consumer<Long> progress) throws Exception {
         need(c, "packages.manage", "apps.install", "rhizome apps install <file.apk> --confirm");
+        AppInstallRequest up = AppInstallRequest.newBuilder().setUpload(true).setSize(size).setAllowDowngrade(downgrade).build();
+        try {
+            Response r = c.callUpload("apps.install", Request.newBuilder().setAppInstall(up), counting(apk, progress));
+            return expect(r, Response.ResultCase.APP_OP, "apps.install").getAppOp();
+        } catch (DaemonClient.DaemonException e) {
+            if (!uploadNotUnderstood(e)) throw e;
+        }
         need(c, "files.write", "fs.push", "rhizome apps install <file.apk> --confirm");
         String remote = "/data/local/tmp/rhizome-manager-" + Long.toHexString(System.nanoTime()) + ".apk";
         FsPushRequest push = FsPushRequest.newBuilder().setPath(remote).setSize(size).setMode(0644).build();
@@ -379,6 +397,29 @@ final class Daemon {
             }
             throw e;
         }
+    }
+
+    /** An older daemon's answer to an upload install: it looked for the (empty) path instead. */
+    static boolean uploadNotUnderstood(DaemonClient.DaemonException e) {
+        if ("NOT_FOUND".equals(e.code) && e.target.isEmpty()) return true;
+        return "TRANSPORT".equals(e.code) && e.reason.contains("without accepting the upload");
+    }
+
+    /** {@code data}, reporting the bytes read so far to {@code progress}. */
+    private static InputStream counting(InputStream data, Consumer<Long> progress) {
+        return new java.io.FilterInputStream(data) {
+            long sent;
+
+            @Override
+            public int read(byte[] b, int off, int len) throws java.io.IOException {
+                int n = super.read(b, off, len);
+                if (n > 0) {
+                    sent += n;
+                    progress.accept(sent);
+                }
+                return n;
+            }
+        };
     }
 
     // ---- processes (M3)
@@ -427,20 +468,7 @@ final class Daemon {
 
     static FsWriteResult fsPush(DaemonClient c, FsPushRequest req, InputStream data, Consumer<Long> progress) throws Exception {
         need(c, "files.write", "fs.push", "rhizome fs push <file> " + req.getPath() + (req.getOverwrite() ? " --force" : ""));
-        InputStream counted = new java.io.FilterInputStream(data) {
-            long sent;
-
-            @Override
-            public int read(byte[] b, int off, int len) throws java.io.IOException {
-                int n = super.read(b, off, len);
-                if (n > 0) {
-                    sent += n;
-                    progress.accept(sent);
-                }
-                return n;
-            }
-        };
-        return expect(c.callUpload("fs.push", Request.newBuilder().setFsPush(req), counted), Response.ResultCase.FS_WRITE, "fs.push").getFsWrite();
+        return expect(c.callUpload("fs.push", Request.newBuilder().setFsPush(req), counting(data, progress)), Response.ResultCase.FS_WRITE, "fs.push").getFsWrite();
     }
 
     static FsWriteResult fsMkdir(DaemonClient c, String path) throws Exception {
@@ -467,9 +495,82 @@ final class Daemon {
                 Response.ResultCase.FS_WRITE, "fs.chmod").getFsWrite();
     }
 
-    // CHOWN HOOK: `fs.chown` (FsChownRequest, capability files.write) is being added to the
-    // protocol on branch m8-gaps. When protocol.proto has it, add fsChown(c, path, uid, gid)
-    // here and an "Owner…" action in FilesTab.actions(); it is deliberately absent until then.
+    static FsWriteResult fsChown(DaemonClient c, FsChownRequest req) throws Exception {
+        String user = req.getUser().isEmpty() ? (req.getSetUid() ? String.valueOf(req.getUid()) : "") : req.getUser();
+        String group = req.getGroup().isEmpty() ? (req.getSetGid() ? String.valueOf(req.getGid()) : "") : req.getGroup();
+        need(c, "files.write", "fs.chown", "rhizome fs chown " + req.getPath() + " " + user + (group.isEmpty() ? "" : ":" + group));
+        return expect(c.call("fs.chown", Request.newBuilder().setFsChown(req)), Response.ResultCase.FS_WRITE, "fs.chown").getFsWrite();
+    }
+
+    /**
+     * Builds an fs.chown request from {@code user}, {@code user:group}, {@code :group} or
+     * {@code user:} (group = the user, as on Android), like the CLI's chown_request: numbers go
+     * to uid/gid, names to user/group for the daemon to resolve. Throws IllegalArgumentException
+     * with the reason.
+     */
+    static FsChownRequest chownRequest(String path, String spec) {
+        FsChownRequest.Builder b = FsChownRequest.newBuilder().setPath(path);
+        String s = spec.trim();
+        String user;
+        String group;
+        int colon = s.indexOf(':');
+        if (colon < 0) {
+            user = s;
+            group = null;
+        } else {
+            user = s.substring(0, colon);
+            group = s.substring(colon + 1);
+            if (group.contains(":")) throw new IllegalArgumentException("“" + s + "”: at most one “:” (user:group)");
+            if (group.isEmpty()) group = user;
+        }
+        if (!user.isEmpty()) chownPart(b, user, false);
+        if (group != null) {
+            if (group.isEmpty()) throw new IllegalArgumentException("“" + s + "”: give a user and/or a group");
+            chownPart(b, group, true);
+        } else if (user.isEmpty()) {
+            throw new IllegalArgumentException("Give a user and/or a group, e.g. 1000:1000");
+        }
+        return b.build();
+    }
+
+    private static void chownPart(FsChownRequest.Builder b, String part, boolean group) {
+        boolean valid = !part.isEmpty() && part.length() <= 255;
+        for (char ch : part.toCharArray()) {
+            valid &= (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
+        }
+        if (!valid) throw new IllegalArgumentException("“" + part + "” is not a user/group id or name");
+        long n = -1;
+        if (part.chars().allMatch(Character::isDigit) && part.length() <= 10) n = Long.parseLong(part);
+        if (n == 0xFFFFFFFFL) throw new IllegalArgumentException("4294967295 (-1) is not a valid id");
+        if (n >= 0 && n < 0xFFFFFFFFL) {
+            if (group) b.setGid((int) n).setSetGid(true);
+            else b.setUid((int) n).setSetUid(true);
+        } else if (group) {
+            b.setGroup(part);
+        } else {
+            b.setUser(part);
+        }
+    }
+
+    // ---- manager advanced mode
+
+    /** {@code manager.advanced.get}, or null when the daemon is too old to have it. */
+    static ManagerAdvanced advancedGet(DaemonClient c) throws Exception {
+        try {
+            return expect(c.call("manager.advanced.get", Request.newBuilder().setManagerAdvancedGet(ManagerAdvancedGetRequest.getDefaultInstance())),
+                    Response.ResultCase.MANAGER_ADVANCED, "manager.advanced.get").getManagerAdvanced();
+        } catch (DaemonClient.DaemonException e) {
+            if (unsupported(e)) return null;
+            throw e;
+        }
+    }
+
+    /** {@code manager.advanced.set} (grants.manage): on with {@code caps}, or off. */
+    static ManagerAdvanced advancedSet(DaemonClient c, boolean enabled, List<String> caps) throws Exception {
+        ManagerAdvancedSetRequest r = ManagerAdvancedSetRequest.newBuilder().setEnabled(enabled).addAllCapabilities(enabled ? caps : Collections.emptyList()).build();
+        return expect(c.call("manager.advanced.set", Request.newBuilder().setManagerAdvancedSet(r)),
+                Response.ResultCase.MANAGER_ADVANCED, "manager.advanced.set").getManagerAdvanced();
+    }
 
     // ---- modules
 
@@ -623,6 +724,44 @@ final class Daemon {
         return d;
     }
 
+    // ---- boot & rescue (docs/RESCUE.md)
+
+    /** {@code boot.report}: this boot ({@code previous} 0) or archived boot N, with the kernel log. */
+    static dev.rhizome.proto.Protocol.BootReport bootReport(DaemonClient c, int previous, boolean kmsg) throws Exception {
+        need(c, "boot.read", "boot.report", "rhizome boot" + (previous > 0 ? " --previous " + previous : "") + (kmsg ? " --kmsg" : ""));
+        dev.rhizome.proto.Protocol.BootReportRequest r = dev.rhizome.proto.Protocol.BootReportRequest.newBuilder()
+                .setPrevious(previous).setIncludeKmsg(kmsg).setMaxBytes(256 * 1024).build();
+        return expect(c.call("boot.report", Request.newBuilder().setBootReport(r)), Response.ResultCase.BOOT_REPORT, "boot.report").getBootReport();
+    }
+
+    /** {@code rescue.status}: kill switch, guard, Rhizome and provider modules, pending undo. */
+    static dev.rhizome.proto.Protocol.RescueStatus rescueStatus(DaemonClient c) throws Exception {
+        need(c, "boot.read", "rescue.status", "rhizome rescue status");
+        return expect(c.call("rescue.status", Request.newBuilder().setRescueStatus(dev.rhizome.proto.Protocol.RescueStatusRequest.getDefaultInstance())),
+                Response.ResultCase.RESCUE_STATUS, "rescue.status").getRescueStatus();
+    }
+
+    /** {@code rescue.disable_modules} scope "rhizome" or "provider" (dangerous capability rescue). */
+    static dev.rhizome.proto.Protocol.RescueResult rescueDisable(DaemonClient c, boolean provider) throws Exception {
+        need(c, "rescue", "rescue.disable_modules", "rhizome rescue disable-modules" + (provider ? " --provider" : "") + " --confirm");
+        dev.rhizome.proto.Protocol.RescueDisableRequest r = dev.rhizome.proto.Protocol.RescueDisableRequest.newBuilder().setScope(provider ? "provider" : "rhizome").build();
+        return expect(c.call("rescue.disable_modules", Request.newBuilder().setRescueDisable(r)), Response.ResultCase.RESCUE_RESULT, "rescue.disable_modules").getRescueResult();
+    }
+
+    /** {@code rescue.restore}: undoes exactly the pending rescue (dangerous capability rescue). */
+    static dev.rhizome.proto.Protocol.RescueResult rescueRestore(DaemonClient c) throws Exception {
+        need(c, "rescue", "rescue.restore", "rhizome rescue restore --confirm");
+        return expect(c.call("rescue.restore", Request.newBuilder().setRescueRestore(dev.rhizome.proto.Protocol.RescueRestoreRequest.getDefaultInstance())),
+                Response.ResultCase.RESCUE_RESULT, "rescue.restore").getRescueResult();
+    }
+
+    /** {@code rescue.killswitch} on/off (dangerous capability rescue). */
+    static dev.rhizome.proto.Protocol.RescueResult killswitch(DaemonClient c, boolean on) throws Exception {
+        need(c, "rescue", "rescue.killswitch", "rhizome rescue killswitch " + (on ? "on" : "off") + " --confirm");
+        dev.rhizome.proto.Protocol.RescueKillswitchRequest r = dev.rhizome.proto.Protocol.RescueKillswitchRequest.newBuilder().setOn(on).build();
+        return expect(c.call("rescue.killswitch", Request.newBuilder().setRescueKillswitch(r)), Response.ResultCase.RESCUE_RESULT, "rescue.killswitch").getRescueResult();
+    }
+
     // ---- logs
 
     /** The end of one daemon log. */
@@ -725,11 +864,11 @@ final class Daemon {
                         + (n.reason.isEmpty() ? " (or the installed Rhizome module does not know it yet: update the module)." : ": " + n.reason);
             }
             if (dangerous(n.capability)) {
-                return "The daemon does not give the manager app the dangerous capability " + what + ".\n\n"
-                        + "By design (docs/SECURITY.md) the manager holds Rhizome's non-dangerous capabilities plus "
-                        + "grants.manage. Dangerous capabilities are reserved for the host CLI over adb, root, and apps "
-                        + "you granted them to; the installed module has no switch that gives them to the manager."
-                        + (n.cli.isEmpty() ? "" : "\n\nDo this from a computer with:\n" + n.cli);
+                return "The daemon does not give the manager app the dangerous capability " + what + " right now.\n\n"
+                        + "The manager holds Rhizome's non-dangerous capabilities plus grants.manage. Dangerous "
+                        + "capabilities need advanced mode (More › Advanced mode), with " + n.capability + " in its list; "
+                        + "it is off by default (docs/SECURITY.md)."
+                        + (n.cli.isEmpty() ? "" : "\n\nOr do this from a computer with:\n" + n.cli);
             }
             return "The daemon did not grant " + what + " to the manager.";
         }

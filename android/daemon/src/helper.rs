@@ -49,7 +49,7 @@ pub fn spec(jar: &Path, log: Option<PathBuf>) -> WorkerSpec {
 /// Operations that need more than the spec's default timeout: installs can take minutes
 /// (dexopt); everything else is quick.
 pub fn timeout_override(operation: &str) -> Option<Duration> {
-    (operation == "apps.install").then_some(Duration::from_secs(330))
+    matches!(operation, "apps.install" | "backup.install").then_some(Duration::from_secs(330))
 }
 
 #[cfg(test)]

@@ -18,7 +18,7 @@ rhizome shizuku status                 # root + shell server, uid, SELinux conte
 # open a Shizuku app: it asks, the manager shows the prompt (Shell / Root)
 rhizome shizuku apps                   # installed Shizuku apps, decisions, waiting requests
 rhizome shizuku allow com.example.app  # or approve from the computer (shell level)
-rhizome shizuku allow com.example.app --root
+rhizome shizuku allow com.example.app --root --confirm
 rhizome shizuku deny com.example.app   # remembered deny
 rhizome shizuku revoke com.example.app # forget: it asks again
 rhizome shizuku disable
@@ -251,7 +251,7 @@ module built with the new jar, the manager, and `rhizome-shizuku-test`.
 5. **newProcess: id** shows `uid=2000(shell) … context=u:r:shell:s0`. **getSystemProperty**
    shows the SDK. **transactRemote** shows `android.content.pm.IPackageManager`. `daemon.log`
    has one `shizuku audit` line per distinct use.
-6. `rhizome shizuku allow dev.rhizome.shizukutest --root`: the note says it applies after a
+6. `rhizome shizuku allow dev.rhizome.shizukutest --root --confirm`: the note says it applies after a
    restart. Force-stop and reopen the app: `server uid=0`, `id` shows `uid=0`.
 7. `rhizome shizuku allow dev.rhizome.shizukutest` (back to shell): the root server force-stops
    the app. Reopen: uid 2000 again.

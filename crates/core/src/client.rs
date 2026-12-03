@@ -106,11 +106,14 @@ impl<S: Read + Write> Client<S> {
     /// Unknown operations are allowed: a newer daemon (or an extension) may serve them.
     fn require_kind(operation: &str, kind: StreamKind) -> Result<(), ApiError> {
         match registry::stream_kind(operation) {
+            // A call-or-upload operation (apps.install) may be sent either way.
+            Some(StreamKind::CallOrUpload) if matches!(kind, StreamKind::None | StreamKind::Upload) => Ok(()),
             Some(k) if k != kind => {
                 let reason = match k {
                     StreamKind::None => format!("operation does not stream; {kind:?} is not possible"),
                     StreamKind::Download => "download operation: use call_download".to_string(),
                     StreamKind::Upload => "upload operation: use call_upload".to_string(),
+                    StreamKind::CallOrUpload => "call or upload operation: use call or call_upload".to_string(),
                 };
                 Err(ApiError::new(ErrorCode::InvalidRequest, operation, reason))
             }
@@ -280,6 +283,34 @@ impl<S: Read + Write> Client<S> {
         match self.call(operation, Some(body), log)? {
             response::Result::GrantList(g) => Ok(g),
             _ => Err(ApiError::new(ErrorCode::Transport, operation, "daemon answered with the wrong result type")),
+        }
+    }
+
+    /// `manager.advanced.get` (needs `device.read`): the manager advanced-mode state.
+    pub fn manager_advanced_get(&mut self, log: &dyn OperationLog) -> Result<v1::ManagerAdvanced, ApiError> {
+        match self.call("manager.advanced.get", Some(request::Body::ManagerAdvancedGet(v1::ManagerAdvancedGetRequest {})), log)? {
+            response::Result::ManagerAdvanced(m) => Ok(m),
+            _ => Err(ApiError::new(ErrorCode::Transport, "manager.advanced.get", "daemon answered with the wrong result type")),
+        }
+    }
+
+    /// `manager.advanced.set` (needs `grants.manage`): turns manager advanced mode on (with the
+    /// allowed dangerous capabilities; empty = all) or off. Returns the new state.
+    pub fn manager_advanced_set(&mut self, req: v1::ManagerAdvancedSetRequest, log: &dyn OperationLog) -> Result<v1::ManagerAdvanced, ApiError> {
+        match self.call("manager.advanced.set", Some(request::Body::ManagerAdvancedSet(req)), log)? {
+            response::Result::ManagerAdvanced(m) => Ok(m),
+            _ => Err(ApiError::new(ErrorCode::Transport, "manager.advanced.set", "daemon answered with the wrong result type")),
+        }
+    }
+
+    /// `apps.install` from an upload (needs `packages.manage` only): streams exactly `size`
+    /// bytes of the APK from `data`; the daemon keeps them in its own temporary file, installs
+    /// it and deletes it.
+    pub fn install_upload<R: Read + ?Sized>(&mut self, size: u64, allow_downgrade: bool, data: &mut R, log: &dyn OperationLog) -> Result<v1::AppOpResult, ApiError> {
+        let body = request::Body::AppInstall(v1::AppInstallRequest { upload: true, size, allow_downgrade, ..Default::default() });
+        match self.call_upload("apps.install", Some(body), data, log)? {
+            response::Result::AppOp(r) => Ok(r),
+            _ => Err(ApiError::new(ErrorCode::Transport, "apps.install", "daemon answered with the wrong result type")),
         }
     }
 

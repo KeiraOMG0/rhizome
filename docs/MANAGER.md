@@ -14,7 +14,7 @@ Five bottom tabs, sized for narrow phones:
 | **Apps** | Installed apps: list, detail, actions, install an APK |
 | **Files** | File browser |
 | **Device** | Scrolling segments: Overview · Performance · Properties · Mounts · Services · Sources |
-| **More** | Menu: Processes · Modules · Logs · Capabilities · App access |
+| **More** | Menu: Processes · Modules · Logs · Capabilities · App access · Store |
 
 Back leaves a detail view first, then a More screen (or a Device segment), then goes Home.
 Every daemon call runs off the UI thread. Long operations (uploads, downloads, traces, live
@@ -33,11 +33,11 @@ restart the activity, so jobs keep running.
 | Apps: enable / disable | `apps enable/disable --confirm` | `apps.enable`, `apps.disable` | packages.manage ⚠ |
 | Apps: uninstall (keep data option) | `apps uninstall [--keep-data] --confirm` | `apps.uninstall` | packages.manage ⚠ |
 | Apps: grant / revoke a runtime permission | `apps perm-grant/perm-revoke --confirm` | `apps.permission` | packages.manage ⚠ |
-| Apps: install APK (picked with the system file picker) | `apps install [--downgrade] --confirm` | `fs.push` to `/data/local/tmp`, then `apps.install` with `delete_after` | files.write ⚠ + packages.manage ⚠ |
+| Apps: install APK (picked with the system file picker) | `apps install [--downgrade] --confirm` | `apps.install` with `upload` (upload stream; older daemons: `fs.push` to `/data/local/tmp`, then `apps.install` with `delete_after`) | packages.manage ⚠ (older daemons: + files.write ⚠) |
 | Files: browse (path bar, up, sort, hidden; mode, owner, size, mtime, SELinux context) | `fs ls [-a]`, `fs stat` | `fs.list`, `fs.stat` | files.read |
 | Files: download to user storage | `fs pull [-L]` | `fs.pull` (download stream) | files.read |
 | Files: upload a picked document (replace option) | `fs push [--force]` | `fs.push` (upload stream) | files.write ⚠ |
-| Files: new folder, rename / move, chmod, delete (recursive for folders) | `fs mkdir`, `fs mv [--force]`, `fs chmod`, `fs rm [-r] --confirm` | `fs.mkdir`, `fs.rename`, `fs.chmod`, `fs.remove` | files.write ⚠ |
+| Files: new folder, rename / move, chmod, owner (chown: `user`, `user:group`, `:group`, `user:`; names resolved on the device), delete (recursive for folders) | `fs mkdir`, `fs mv [--force]`, `fs chmod`, `fs chown`, `fs rm [-r] --confirm` | `fs.mkdir`, `fs.rename`, `fs.chmod`, `fs.chown`, `fs.remove` | files.write ⚠ |
 | Device › Overview | `device security/battery/thermal/display/storage/network`, `perf` | `diag.*`, `perf.snapshot` (every ~2 s while shown) | device.read, network, performance |
 | Device › Performance: live | `perf watch [--interval]` | `perf.stream` (download stream of delimited PerfSnapshots) | performance |
 | Device › Performance: trace (preset, duration, progress, save, open ui.perfetto.dev) | `perf trace --preset --duration -o` | `perf.trace` (download stream) | performance |
@@ -50,7 +50,13 @@ restart the activity, so jobs keep running.
 | More › Logs: daemon, crash, supervisor, device-operations, helper, module:&lt;pkg&gt;; tail size, search, share, export | `logs <stream> [-n]` | `logs.read` (download stream) | logs.read |
 | More › Capabilities | `capabilities` | `capabilities.describe` | none |
 | More › App access | `grants`, `revoke` (and the prompt answers `grant`) | `grants.list/revoke/decide` | grants.manage |
-| More › Shizuku: on / off, servers, per-app allow (shell / root ⚠) / deny / revoke; prompt with the level choice | `shizuku [status/apps/allow [--root]/deny/revoke/enable/disable]` | `shizuku.*` ([SHIZUKU](SHIZUKU.md)) | grants.manage |
+| More › Shizuku: on / off, servers, per-app allow (shell / root ⚠) / deny / revoke; prompt with the level choice | `shizuku [status/apps/allow [--root --confirm]/deny/revoke/enable/disable]` | `shizuku.*` ([SHIZUKU](SHIZUKU.md)) | grants.manage |
+| More › Advanced mode: master switch, per-capability toggles (described from `capabilities.describe`), device-credential check to turn on | `manager advanced [status\|on\|off] [--caps]` | `manager.advanced.get/set` | device.read; set: grants.manage |
+| More › Store: repositories (add by URL + key after a fingerprint confirmation, remove), browse / search, module detail (root warning, signer, versions, changelogs), install, updates, update all ([STORE](STORE.md)) | `store repos/add/remove/search/info/install/updates/update` | HTTPS fetch in the manager (INTERNET permission; the daemon stays offline), `modules.list`, `apps.info`, then `fs.push` + `apps.install` | grants.manage, packages.read; install: files.write ⚠ + packages.manage ⚠ |
+| More › Boot & rescue: timeline, boot reason, earlier boots' logs and last kernel log; disable all Rhizome modules, disable all root modules (lists them), undo last rescue, kill switch ([RESCUE](RESCUE.md)) | `boot [--previous N] [--kmsg]`, `rescue ...` | `boot.report`, `rescue.status`, `rescue.disable_modules/restore/killswitch` | boot.read; rescue ⚠ |
+| More › Backup & restore: pick user apps (search, multi-select), options (Android/data, obb, caches, no stop), folder (system folder picker), progress per app, cancel | `backup <pkg...> [-o dir] [--external] [--obb] [--include-cache] [--no-stop]` | `apps.list`; `backup.create` (download stream into a new document) | packages.read; backup ⚠ |
+| More › Backup & restore: pick .rzb files, preview each manifest, options (data only / APKs only, reinstall, downgrade, other signer), restore | `restore <file...> [--data-only/--apk-only] [--reinstall] [--allow-downgrade] [--force] --confirm` | `backup.restore` (upload stream) | backup ⚠ |
+| Apps: detail › Back up | `backup <pkg>` | `backup.create` | backup ⚠ |
 
 Not applicable on the phone: `rhizome devices` (lists adb devices of a computer) and the host
 logs `logs operations` / `logs host` (files on the computer).
@@ -61,7 +67,7 @@ The daemon recognises the manager by package name **and** its pinned signing cer
 (`module/manager.cert`) and gives it the detected **non-dangerous** capabilities plus
 `grants.manage` (`android/daemon/src/grants.rs`, `app_access`). Every manager session asks for
 `device.read, grants.manage, process.read, logs.read, network, performance, packages.read,
-files.read`.
+files.read, boot.read`.
 
 An action that needs a **dangerous** capability (⚠ above: `packages.manage`, `files.write`,
 `process.control`, `mod.<pkg>`) is confirmed in a dialog first (the confirm button ignores taps
@@ -71,13 +77,21 @@ manager checks the daemon's `granted_capabilities`; if the capability is missing
 (from `capabilities.describe` when it is not detected) and the equivalent CLI command, with a
 "Copy command" button. The manager never assumes a capability; the daemon decides.
 
-With the current daemon this means: **the manager cannot run the dangerous actions** (force
-stop, enable/disable, uninstall, permission changes, APK install, file writes, signals, root
-module calls). This is by design (docs/SECURITY.md: dangerous capabilities are for the host,
-root and apps the user explicitly granted; the manager cannot grant itself: `grants.set` refuses
-the manager package). The UI is complete and works unchanged once the daemon lets the manager
-hold them; More › Capabilities shows exactly what the daemon grants (that session requests the
-dangerous ones too, so "granted" is accurate).
+The daemon grants the manager those dangerous capabilities only in **advanced mode** (off by
+default; [SECURITY](SECURITY.md#manager-advanced-mode)). While it is off the dangerous actions
+(force stop, enable/disable, uninstall, permission changes, APK install, file writes, chown,
+signals, root module calls) stop with an explanation, "Copy command" (the CLI equivalent) and
+**"Turn on advanced mode"**, which opens More › Advanced mode. `grants.set` still refuses the
+manager package: advanced mode is the only way, and it is a separate, audited switch.
+
+More › Advanced mode explains what it unlocks, shows the state (who changed it and when), a
+master switch and one toggle per listable capability. Turning it on asks for confirmation and
+then the device's lock-screen credential (`KeyguardManager.createConfirmDeviceCredentialIntent`;
+without a secure lock screen the user types `ENABLE`). Turning it off needs no credential. When
+the daemon config sets `manager.allow_self_advanced = false` the screen says so and offers the
+command `rhizome manager advanced on` for the PC; the switch can then only turn it off. More ›
+Capabilities shows exactly what the daemon grants (that session requests the dangerous ones too,
+so "granted" is accurate).
 
 Other rules: the manager refuses to stop, disable or uninstall itself; the daemon's refusals
 (protected paths, mount points, critical packages, setuid modes, ...) are shown verbatim; an
@@ -101,6 +115,14 @@ older daemon's `UNSUPPORTED_OPERATION` is shown as "update the module".
   built.
 
 ## On-device checklist
+
+Advanced mode (M9): More › Advanced mode off → an install/uninstall/file write shows the
+refusal with "Turn on advanced mode"; turn on with a subset (credential prompt appears; cancel
+changes nothing); the ticked actions work, unticked ones are still refused; APK install works
+with only packages.manage ticked (upload path); Files › Owner (chown) with `shell:shell`;
+`manager.allow_self_advanced = false` in the config + daemon restart → the screen shows the PC
+command and only "off" works; `rhizome manager advanced status/on/off` from the PC; daemon.log
+and `logs device-operations` show each change; corrupt `manager.json` → starts off.
 
 See the report of milestone M8 (manager parity) for the lead's test list: Home/approvals,
 each Apps / Files / Device / More screen, refusals for dangerous actions (expected with the

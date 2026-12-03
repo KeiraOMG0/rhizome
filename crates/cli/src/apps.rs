@@ -73,7 +73,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &AppsCmd, timeout: Duration, log: &d
             let remote = format!("/data/local/tmp/rhizome-{}.apk", new_request_id());
             let mut f = std::fs::File::open(apk).map_err(|e| ApiError::new(ErrorCode::Internal, op, e.to_string()).target(apk.display().to_string()))?;
             adb.push(&dev.serial, &mut f, &remote, 0o644)?;
-            Body::AppInstall(v1::AppInstallRequest { path: remote, allow_downgrade: *downgrade, delete_after: true })
+            Body::AppInstall(v1::AppInstallRequest { path: remote, allow_downgrade: *downgrade, delete_after: true, ..Default::default() })
         }
         AppsCmd::Uninstall { package, keep_data, .. } => Body::AppUninstall(v1::AppUninstallRequest { package: package.clone(), keep_data: *keep_data }),
         AppsCmd::Enable { package, .. } => Body::AppSetEnabled(v1::AppSetEnabledRequest { package: package.clone(), enabled: true }),

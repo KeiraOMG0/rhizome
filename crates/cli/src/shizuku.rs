@@ -26,12 +26,16 @@ pub enum ShizukuCmd {
     Status,
     /// Shizuku apps: installed clients, approvals, waiting requests.
     Apps,
-    /// Approve an app (package + signing certificate) at the shell level, or root with --root.
+    /// Approve an app (package + signing certificate) at the shell level, or root with
+    /// --root (needs --confirm).
     Allow {
         package: String,
         /// Root level (uid 0): the app can do anything. Default: shell (what adb can do).
         #[arg(long)]
         root: bool,
+        /// Required with --root.
+        #[arg(long)]
+        confirm: bool,
     },
     /// Deny an app (remembered; it is not asked again until you revoke).
     Deny { package: String },
@@ -49,7 +53,7 @@ pub fn request(cmd: Option<&ShizukuCmd>) -> (&'static str, Body) {
     match cmd {
         None | Some(ShizukuCmd::Status) => ("shizuku.status", Body::ShizukuStatus(v1::ShizukuStatusRequest {})),
         Some(ShizukuCmd::Apps) => ("shizuku.apps", Body::ShizukuApps(v1::ShizukuAppsRequest {})),
-        Some(ShizukuCmd::Allow { package, root }) => ("shizuku.allow", set(package, if *root { "root" } else { "shell" })),
+        Some(ShizukuCmd::Allow { package, root, .. }) => ("shizuku.allow", set(package, if *root { "root" } else { "shell" })),
         Some(ShizukuCmd::Deny { package }) => ("shizuku.deny", set(package, "")),
         Some(ShizukuCmd::Revoke { package }) => ("shizuku.revoke", set(package, "")),
         Some(ShizukuCmd::Enable) => ("shizuku.enable", Body::ShizukuEnable(v1::ShizukuEnableRequest {})),
@@ -57,7 +61,18 @@ pub fn request(cmd: Option<&ShizukuCmd>) -> (&'static str, Body) {
     }
 }
 
+/// `allow --root` gives an app full root: like `modules enable --allow-root`, it needs --confirm.
+pub fn check_confirm(cmd: Option<&ShizukuCmd>) -> Result<(), ApiError> {
+    match cmd {
+        Some(ShizukuCmd::Allow { package, root: true, confirm: false }) => Err(ApiError::new(ErrorCode::PermissionDenied, "shizuku.allow", "--root lets the app run anything as root; add --confirm to proceed")
+            .target(package)
+            .capability("grants.manage")),
+        _ => Ok(()),
+    }
+}
+
 pub fn run(cli: &Cli, adb: &AdbServer, a: &ShizukuArgs, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
+    check_confirm(a.cmd.as_ref())?;
     let (op, body) = request(a.cmd.as_ref());
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
@@ -154,8 +169,13 @@ mod tests {
         assert_eq!(request(parse(&["apps"]).as_ref()).0, "shizuku.apps");
         let (op, body) = request(parse(&["allow", "com.example.app"]).as_ref());
         assert!(op == "shizuku.allow" && matches!(body, Body::ShizukuSet(ref r) if r.package == "com.example.app" && r.level == "shell"));
-        let (_, body) = request(parse(&["allow", "com.example.app", "--root"]).as_ref());
+        let root = parse(&["allow", "com.example.app", "--root"]);
+        assert_eq!(check_confirm(root.as_ref()).unwrap_err().code, ErrorCode::PermissionDenied);
+        let root = parse(&["allow", "com.example.app", "--root", "--confirm"]);
+        assert!(check_confirm(root.as_ref()).is_ok());
+        let (_, body) = request(root.as_ref());
         assert!(matches!(body, Body::ShizukuSet(ref r) if r.level == "root"));
+        assert!(check_confirm(parse(&["allow", "com.example.app"]).as_ref()).is_ok());
         assert_eq!(request(parse(&["deny", "a.b"]).as_ref()).0, "shizuku.deny");
         assert_eq!(request(parse(&["revoke", "a.b"]).as_ref()).0, "shizuku.revoke");
         assert_eq!(request(parse(&["enable"]).as_ref()).0, "shizuku.enable");

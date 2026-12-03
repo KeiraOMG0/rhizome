@@ -6,6 +6,7 @@ use std::io::{self, Cursor, PipeReader, PipeWriter, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use rhizome_core::advanced::{self, AdvancedState};
 use rhizome_core::capability::CapabilitySet;
 use rhizome_core::oplog::JsonLinesLog;
 use rhizome_core::peer::PeerClass;
@@ -58,6 +59,10 @@ pub struct Fake {
     pub uploaded: Arc<Mutex<Option<Vec<u8>>>>,
     /// `audit` calls: "operation peer outcome".
     pub audits: Arc<Mutex<Vec<String>>>,
+    /// Manager advanced mode (shared so a test can look at it, or start sessions on it).
+    pub advanced: Arc<Mutex<AdvancedState>>,
+    /// Config `manager.allow_self_advanced`.
+    pub allow_self_advanced: bool,
 }
 
 impl Fake {
@@ -81,6 +86,8 @@ impl Fake {
             upload_limit: usize::MAX,
             uploaded: Arc::new(Mutex::new(None)),
             audits: Arc::new(Mutex::new(Vec::new())),
+            advanced: Arc::new(Mutex::new(AdvancedState::default())),
+            allow_self_advanced: true,
         }
     }
 }
@@ -131,12 +138,29 @@ impl DeviceBackend for Fake {
     fn detected(&self) -> &CapabilitySet {
         &self.detected
     }
-    fn app_access(&self, uid: u32, _requested: &CapabilitySet, _client: &str) -> Result<AppAccess, ApiError> {
+    fn app_access(&self, uid: u32, requested: &CapabilitySet, _client: &str) -> Result<AppAccess, ApiError> {
         if self.grants.is_empty() {
             return Err(ApiError::new(ErrorCode::PermissionDenied, "handshake", "not granted").target(format!("uid {uid}")));
         }
-        let class = if self.grants.contains(&"grants.manage".parse().unwrap()) { "manager" } else { "app" };
-        Ok(AppAccess { allowed: self.grants.clone(), class })
+        // The manager is the app holding grants.manage; advanced mode widens it like the daemon.
+        if self.grants.contains(&"grants.manage".parse().unwrap()) {
+            let allowed = self.advanced.lock().unwrap().manager_allowed(&self.grants, requested);
+            return Ok(AppAccess { allowed, class: "manager" });
+        }
+        Ok(AppAccess { allowed: self.grants.clone(), class: "app" })
+    }
+    fn manager_advanced(&self, req: &v1::Request, peer_class: &str) -> Result<response::Result, ApiError> {
+        let mut st = self.advanced.lock().unwrap();
+        if let Some(v1::request::Body::ManagerAdvancedSet(r)) = &req.body {
+            *st = advanced::apply(&req.operation, &st, r, peer_class, self.allow_self_advanced, 1)?;
+        }
+        Ok(response::Result::ManagerAdvanced(st.to_wire(self.allow_self_advanced)))
+    }
+    fn packages(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        match &req.body {
+            Some(v1::request::Body::AppInstall(r)) => Ok(response::Result::AppOp(v1::AppOpResult { package: "com.fake".into(), message: format!("installed from {}", r.path) })),
+            _ => Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "fake: no package backend")),
+        }
     }
     fn grants(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::GrantList, ApiError> {
         match (operation, body) {
@@ -164,6 +188,11 @@ impl DeviceBackend for Fake {
         fake_files(req)
     }
     fn download(&self, req: &v1::Request) -> Result<Download<'_>, ApiError> {
+        if let Some(v1::request::Body::BackupCreate(r)) = &req.body {
+            let bytes = fake_backup(&r.package);
+            let info = v1::BackupCreateInfo { package: r.package.clone(), file_name: format!("{}-7-20260101-000000.rzb", r.package), version_code: 7, parts: vec!["ce".into()], ..Default::default() };
+            return Ok(Download::new(response::Result::BackupCreate(info), Box::new(Cursor::new(bytes))));
+        }
         if let Some(v1::request::Body::FsPull(r)) = &req.body {
             return fake_pull(r, self.log_bytes);
         }
@@ -188,10 +217,43 @@ impl DeviceBackend for Fake {
         if let Some(v1::request::Body::FsPush(r)) = &req.body {
             return fake_push(self, r);
         }
+        if let Some(v1::request::Body::BackupRestore(_) | v1::request::Body::BackupInspect(_)) = &req.body {
+            return Ok(Box::new(FakeBackupSink { restore: req.operation == "backup.restore", buf: Vec::new() }));
+        }
+        if let Some(v1::request::Body::AppInstall(r)) = &req.body {
+            if r.size > 64 << 20 {
+                return Err(ApiError::new(ErrorCode::InvalidRequest, &req.operation, "fake: APK too large"));
+            }
+            return Ok(Box::new(FakeInstall { fake: self, size: r.size, buf: Vec::new() }));
+        }
         if self.refuse_upload {
             return Err(ApiError::new(ErrorCode::PermissionDenied, &req.operation, "fake: uploads refused"));
         }
         Ok(Box::new(Collect { fake: self, buf: Vec::new() }))
+    }
+}
+
+/// apps.install from an upload on the fake backend: collects exactly `size` bytes.
+struct FakeInstall<'a> {
+    fake: &'a Fake,
+    size: u64,
+    buf: Vec<u8>,
+}
+impl UploadSink for FakeInstall<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<(), ApiError> {
+        if self.buf.len() as u64 + data.len() as u64 > self.size {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, "apps.install", "received more than the announced bytes"));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<response::Result, ApiError> {
+        if self.buf.len() as u64 != self.size {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, "apps.install", "short upload; nothing was installed"));
+        }
+        let n = self.buf.len();
+        *self.fake.uploaded.lock().unwrap() = Some(self.buf);
+        Ok(response::Result::AppOp(v1::AppOpResult { package: "com.fake".into(), message: format!("installed {n} bytes") }))
     }
 }
 
@@ -342,4 +404,64 @@ pub fn fake_fs_write(req: &v1::Request) -> Option<Result<response::Result, ApiEr
         _ => return None,
     };
     Some(r)
+}
+
+/// A small but real `.rzb` archive (built with the core writer).
+pub fn fake_backup(package: &str) -> Vec<u8> {
+    use rhizome_core::backup::archive::ArchiveWriter;
+    use rhizome_core::backup::manifest::{Manifest, Options, PartInfo, FORMAT, FORMAT_VERSION};
+    use rhizome_core::backup::tar::EntryMeta;
+    let m = Manifest {
+        format: FORMAT.into(),
+        format_version: FORMAT_VERSION,
+        package: package.into(),
+        label: "Example".into(),
+        version_code: 7,
+        version_name: "1.7".into(),
+        signing_cert_sha256: vec!["ab".repeat(32)],
+        uid: 10123,
+        user: 0,
+        system_app: false,
+        target_sdk: 35,
+        min_sdk: 26,
+        android_sdk: 36,
+        android_release: "16".into(),
+        device_model: "Pixel 8 Pro".into(),
+        created_at_ms: 1_767_225_600_000,
+        created_by: "test".into(),
+        compression: "gzip".into(),
+        app_stopped: true,
+        options: Options::default(),
+        apks: vec![],
+        parts: vec![PartInfo { name: "ce".into(), source: format!("/data/user/0/{package}"), excluded: vec!["no_backup".into()], estimated_bytes: 5, estimated_entries: 2 }],
+        warnings: vec![],
+    };
+    let mut w = ArchiveWriter::new(Vec::new(), 1, &m).unwrap();
+    w.begin_part("ce");
+    w.append(&EntryMeta::dir("files", 0o771), &mut io::empty()).unwrap();
+    w.append(&EntryMeta::file("files/a", 0o600, 5), &mut &b"hello"[..]).unwrap();
+    w.finish().unwrap().0
+}
+
+/// backup.restore / backup.inspect on the fake: buffers the upload and runs the core inspection.
+struct FakeBackupSink {
+    restore: bool,
+    buf: Vec<u8>,
+}
+impl UploadSink for FakeBackupSink {
+    fn write(&mut self, data: &[u8]) -> Result<(), ApiError> {
+        self.buf.extend_from_slice(data);
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<response::Result, ApiError> {
+        let rep = rhizome_core::backup::archive::inspect(&self.buf[..], false, 100);
+        if !self.restore {
+            return Ok(response::Result::BackupInspect(rhizome_core::backup::client::inspect_result(&rep)));
+        }
+        if !rep.verified {
+            return Err(ApiError::new(ErrorCode::InvalidRequest, "backup.restore", format!("fake: archive failed verification: {}", rep.problems.join("; "))));
+        }
+        let m = rep.manifest.unwrap();
+        Ok(response::Result::BackupRestore(v1::BackupRestoreResult { package: m.package, restored_parts: vec!["ce".into()], entries: rep.parts.iter().map(|p| p.entries).sum(), uid: m.uid, ..Default::default() }))
+    }
 }

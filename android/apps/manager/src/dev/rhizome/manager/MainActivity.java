@@ -1,6 +1,7 @@
 package dev.rhizome.manager;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -22,7 +23,7 @@ import java.util.function.Consumer;
  * The all-in-one manager, five bottom tabs sized for narrow phones:
  * Home (status, waiting approvals), Apps (installed apps), Files (file browser),
  * Device (diagnostics, live performance, Perfetto, sources) and More (Processes, Modules, Logs,
- * Capabilities, App access). Device and More host sub-screens ({@link HostTab}); Back first
+ * Capabilities, App access, Advanced mode). Device and More host sub-screens ({@link HostTab}); Back first
  * leaves a detail view, then a sub-screen, then goes Home.
  *
  * Every daemon call runs off the main thread; results for a screen that is no longer shown
@@ -45,6 +46,12 @@ public final class MainActivity extends Activity {
     /** The Storage Access Framework request in flight (one at a time). */
     private Consumer<Uri> pendingPick;
     private static final int REQ_DOCUMENT = 41;
+    /** The device-credential confirmation in flight (one at a time). */
+    private Runnable pendingCredential;
+    private static final int REQ_CREDENTIAL = 42;
+    /** Folder (ACTION_OPEN_DOCUMENT_TREE) and multi-document picks (backup & restore). */
+    private Consumer<Intent> pendingIntent;
+    private static final int REQ_INTENT = 44;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -211,10 +218,90 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Asks for the device's lock-screen credential (PIN, pattern, password or biometric
+     * fallback) and runs {@code confirmed} only when the user passed it. Returns false, running
+     * nothing, when the device has no secure lock screen (the caller then asks for a typed
+     * confirmation instead).
+     */
+    @SuppressWarnings("deprecation") // createConfirmDeviceCredentialIntent: no AndroidX/BiometricPrompt dependency
+    boolean confirmCredential(String title, String description, Runnable confirmed) {
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        if (km == null || !km.isDeviceSecure()) return false;
+        Intent i = km.createConfirmDeviceCredentialIntent(title, description);
+        if (i == null) return false;
+        pendingCredential = confirmed;
+        try {
+            startActivityForResult(i, REQ_CREDENTIAL);
+        } catch (ActivityNotFoundException e) {
+            pendingCredential = null;
+            Ui.toast(this, "Cannot show the lock screen check");
+        }
+        return true;
+    }
+
+    /** ACTION_OPEN_DOCUMENT_TREE with persisted read/write access; {@code picked} gets the tree Uri. */
+    void openTree(Consumer<Uri> picked) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent(i, data -> {
+            Uri tree = data.getData();
+            if (tree == null) return;
+            try {
+                getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (SecurityException ignored) {
+                // access lasts until the app process ends
+            }
+            picked.accept(tree);
+        });
+    }
+
+    /** ACTION_OPEN_DOCUMENT allowing several files; {@code picked} gets their Uris. */
+    void openDocuments(String[] mimeTypes, Consumer<List<Uri>> picked) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        if (mimeTypes.length > 0) i.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent(i, data -> {
+            List<Uri> l = new java.util.ArrayList<>();
+            if (data.getClipData() != null) {
+                for (int k = 0; k < data.getClipData().getItemCount(); k++) l.add(data.getClipData().getItemAt(k).getUri());
+            } else if (data.getData() != null) {
+                l.add(data.getData());
+            }
+            if (!l.isEmpty()) picked.accept(l);
+        });
+    }
+
+    @SuppressWarnings("deprecation") // startActivityForResult: plain framework Activity, no AndroidX
+    private void intent(Intent i, Consumer<Intent> then) {
+        pendingIntent = then;
+        try {
+            startActivityForResult(i, REQ_INTENT);
+        } catch (ActivityNotFoundException e) {
+            pendingIntent = null;
+            Ui.toast(this, "No document picker on this device");
+        }
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CREDENTIAL) {
+            Runnable then = pendingCredential;
+            pendingCredential = null;
+            if (then != null && resultCode == RESULT_OK) then.run();
+            else if (then != null) Ui.toast(this, "Not confirmed: nothing changed");
+            return;
+        }
+        if (requestCode == REQ_INTENT) {
+            Consumer<Intent> then = pendingIntent;
+            pendingIntent = null;
+            if (then != null && resultCode == RESULT_OK && data != null) then.accept(data);
+            return;
+        }
         if (requestCode != REQ_DOCUMENT) return;
         Consumer<Uri> then = pendingPick;
         pendingPick = null;

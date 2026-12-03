@@ -341,16 +341,22 @@ final class Ui {
         new AlertDialog.Builder(a).setTitle(title).setView(s).setPositiveButton("OK", null).show();
     }
 
-    /** Explains a failure; for a capability the manager cannot hold, offers to copy the CLI command. */
+    /**
+     * Explains a failure. For a dangerous capability the daemon did not give the manager, offers
+     * to open More › Advanced mode and to copy the CLI command that does the same from a computer.
+     */
     static void error(Activity a, String title, Exception e) {
         if (gone(a) || e instanceof Daemon.Cancelled) {
             if (e instanceof Daemon.Cancelled) toast(a, "Cancelled");
             return;
         }
         AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle(title).setMessage(Daemon.explain(e)).setPositiveButton("OK", null);
-        if (e instanceof Daemon.NotGranted && !((Daemon.NotGranted) e).cli.isEmpty()) {
-            String cli = ((Daemon.NotGranted) e).cli;
-            b.setNeutralButton("Copy command", (d, w) -> copy(a, cli));
+        if (e instanceof Daemon.NotGranted) {
+            Daemon.NotGranted n = (Daemon.NotGranted) e;
+            if (!n.cli.isEmpty()) b.setNeutralButton("Copy command", (d, w) -> copy(a, n.cli));
+            if (n.detected && Daemon.dangerous(n.capability) && a instanceof MainActivity) {
+                b.setNegativeButton("Turn on advanced mode", (d, w) -> ((MainActivity) a).openMore(MoreTab.ADVANCED));
+            }
         }
         b.show();
     }

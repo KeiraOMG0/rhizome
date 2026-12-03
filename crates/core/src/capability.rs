@@ -30,6 +30,16 @@ pub enum Capability {
     /// a Rhizome session or `grants.set`: an app gets it only through the Shizuku approval
     /// (shizuku.json, with a level), so it is not app-grantable here.
     Shizuku,
+    /// Read boot facts and rescue state (`boot.report`, `rescue.status`): boot timeline and
+    /// reasons, archived per-boot Rhizome logs, the last kernel log. Not dangerous.
+    BootRead,
+    /// Rescue changes (`rescue.disable_modules`, `rescue.restore`, `rescue.killswitch`): disable
+    /// every Rhizome or root-provider module, the kill switch. Dangerous, and never grantable to
+    /// an app (host, root, and the manager only if it is ever given dangerous capabilities).
+    Rescue,
+    /// Back up and restore apps (APKs + data) as root (`backup.*`, docs/BACKUP.md). Dangerous:
+    /// backups hold every app secret and restore replaces app data.
+    Backup,
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
@@ -54,6 +64,9 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::GrantsManage, "grants.manage"),
     (Capability::LogsRead, "logs.read"),
     (Capability::Shizuku, "shizuku"),
+    (Capability::BootRead, "boot.read"),
+    (Capability::Rescue, "rescue"),
+    (Capability::Backup, "backup"),
 ];
 
 /// Tier of a capability or operation (proposal §10). Everything today is `Standard`;
@@ -108,6 +121,8 @@ impl Capability {
                 | Capability::KernelInterface
                 | Capability::GrantsManage
                 | Capability::Shizuku
+                | Capability::Rescue
+                | Capability::Backup
                 | Capability::Module(_)
         )
     }
@@ -137,7 +152,7 @@ impl Capability {
 
     /// Whether the user may grant this capability to an ordinary app.
     pub fn is_app_grantable(&self) -> bool {
-        !matches!(self, Capability::GrantsManage | Capability::Shizuku)
+        !matches!(self, Capability::GrantsManage | Capability::Shizuku | Capability::Rescue)
     }
 }
 
@@ -292,6 +307,19 @@ mod tests {
         assert!(c.is_dangerous());
         assert!(!c.is_app_grantable());
         assert_eq!(c.tier(), Tier::Standard);
+    }
+
+    #[test]
+    fn boot_and_rescue_capabilities() {
+        assert_eq!("boot.read".parse::<Capability>().unwrap(), Capability::BootRead);
+        assert_eq!("rescue".parse::<Capability>().unwrap(), Capability::Rescue);
+        assert!(!Capability::BootRead.is_dangerous());
+        assert!(Capability::BootRead.is_app_grantable());
+        assert!(Capability::Rescue.is_dangerous());
+        assert!(!Capability::Rescue.is_app_grantable());
+        // an empty request never gets rescue
+        let all: CapabilitySet = [Capability::Rescue, Capability::BootRead].into_iter().collect();
+        assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["boot.read"]);
     }
 
     #[test]

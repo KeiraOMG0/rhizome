@@ -47,7 +47,7 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 
 | `apps.list` | `packages.read` | `AppsListRequest{include_system}` → `AppList` |
 | `apps.info` | `packages.read` | `AppInfoRequest{package}` → `AppDetail` |
-| `apps.install` | `packages.manage` | `AppInstallRequest{path, allow_downgrade, delete_after}` → `AppOpResult` |
+| `apps.install` | `packages.manage` | `AppInstallRequest{path, allow_downgrade, delete_after}` → `AppOpResult`; with `upload = true, size` an **upload stream** (see below) |
 | `apps.uninstall` | `packages.manage` | `AppUninstallRequest{package, keep_data}` → `AppOpResult` |
 | `apps.enable` / `apps.disable` | `packages.manage` | `AppSetEnabledRequest{package}` → `AppOpResult` |
 
@@ -58,6 +58,8 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `process.info` | `process.read` | `ProcessInfoRequest{pid}` → `ProcessDetail` |
 | `process.signal` | `process.control` | `ProcessSignalRequest{pid, signal}` → `ProcessSignalResult` |
 | `capabilities.describe` | *(none)* | `CapabilitiesDescribeRequest` → `CapabilityList` |
+| `manager.advanced.get` | `device.read` | `ManagerAdvancedGetRequest` (or none) → `ManagerAdvanced{enabled, capabilities, changed_at_ms, changed_by, self_enable_allowed, available}` |
+| `manager.advanced.set` | `grants.manage` | `ManagerAdvancedSetRequest{enabled, capabilities}` → `ManagerAdvanced`. Host/root always; the manager only if `manager.allow_self_advanced` (or to turn it off), else `PERMISSION_DENIED`. `capabilities` empty or `all` = every listable one; ignored when turning off (the list is kept). Unlisted/non-dangerous names → `INVALID_REQUEST` ([SECURITY](SECURITY.md#manager-advanced-mode)) |
 | `logs.read` | `logs.read` | `LogsReadRequest{log, include_backup}` → `LogsReadInfo{log, total_bytes, files}` + **download stream** |
 | `fs.stat` | `files.read` | `FsStatRequest{path}` → `FileStat` (lstat semantics) |
 | `fs.list` | `files.read` | `FsListRequest{path, include_hidden}` → `FileList{path, resolved_path, entries, truncated, total}` |
@@ -73,6 +75,11 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `mod.<package>.<op>` | `mod.<package>` | `ModuleCall{payload}` (or no body) → `ModuleResult{payload}` |
 | `diag.security` / `diag.properties` / `diag.mounts` / `diag.services` / `diag.battery` / `diag.thermal` / `diag.display` / `diag.storage` | `device.read` | `DiagRequest{source, filter}` (or no body) → `SecurityInfo` / `PropertyList` / `MountList` / `ServiceList` / `BatteryInfo` / `ThermalInfo` / `DisplayInfo` / `StorageInfo` |
 | `diag.network` | `network` | `DiagRequest` (or no body) → `NetworkInfo` |
+| `boot.report` | `boot.read` | `BootReportRequest{previous, include_kmsg, max_bytes}` (or no body) → `BootReport` ([RESCUE](RESCUE.md)) |
+| `rescue.status` | `boot.read` | `RescueStatusRequest` (or no body) → `RescueStatus` |
+| `rescue.disable_modules` | `rescue` | `RescueDisableRequest{scope}` (`rhizome` or `provider`) → `RescueResult` |
+| `rescue.restore` | `rescue` | `RescueRestoreRequest` → `RescueResult` |
+| `rescue.killswitch` | `rescue` | `RescueKillswitchRequest{on}` → `RescueResult` |
 | `diag.sources` | `device.read` | `DiagRequest` (or no body) → `SourceList` |
 | `diag.sources.set` | `grants.manage` | `DiagSourcesSetRequest{topic, chain}` (empty chain = reset) → `SourceList` |
 | `perf.snapshot` | `performance` | `PerfSnapshotRequest{window_ms, top_processes}` (or no body) → `PerfSnapshot` |
@@ -80,6 +87,9 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `perf.trace` | `performance` | `PerfTraceRequest{duration_ms, preset, config, buffer_kb}` (or no body) → `PerfTraceInfo{size, duration_ms, preset, perfetto_version, note}` + **download stream** (the Perfetto trace file) |
 | `shizuku.status` / `shizuku.enable` / `shizuku.disable` | `grants.manage` | `ShizukuStatusRequest` / `ShizukuEnableRequest` (or no body) → `ShizukuStatus` ([SHIZUKU](SHIZUKU.md)) |
 | `shizuku.apps` / `shizuku.allow` / `shizuku.deny` / `shizuku.revoke` / `shizuku.decide` | `grants.manage` | `ShizukuAppsRequest` (or no body) / `ShizukuSetRequest{package, level}` / `ShizukuDecideRequest{pending_id, allow, level, remember}` → `ShizukuAppList` |
+| `backup.create` | `backup` | `BackupCreateRequest{package, user, no_stop, include_external, include_obb, include_cache, allow_system, compression_level}` → `BackupCreateInfo{package, file_name, version_code, version_name, estimated_bytes, parts, apks, manifest_json, stopped, warnings}` + **download stream** (the `.rzb` archive, [BACKUP](BACKUP.md)) |
+| `backup.restore` | `backup` | **upload stream** (a `.rzb` archive) with `BackupRestoreRequest{user, reinstall, force, data_only, apk_only, allow_downgrade, allow_system, expected_package}` → `BackupRestoreResult{package, installed, install_message, restored_parts, entries, bytes, uid, selinux, warnings, manifest_json}` |
+| `backup.inspect` | `backup` | **upload stream** (an archive, or empty with `path` set) with `BackupInspectRequest{path, head_only, max_entries}` → `BackupInspectResult{manifest_json, package, version_code, version_name, created_at_ms, parts, complete, verified, problems, entries, entries_truncated}` |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry
 (`crates/core/src/registry.rs`): name, required capability (or none), tier, accepted body
@@ -138,8 +148,8 @@ Some operations move a byte sequence too large for one frame (file transfer, log
 monitors). Each registry row has a fixed **stream kind** (`core::registry::StreamKind`):
 `None` (request → one response, every operation before A4), `Download` or `Upload`. The kind
 belongs to the operation name, so both sides know from the name alone whether chunks follow.
-Today `logs.read`, `fs.pull`, `perf.stream` and `perf.trace` stream (Download) and `fs.push`
-streams (Upload).
+Today `logs.read`, `fs.pull`, `perf.stream`, `perf.trace` and `backup.create` stream (Download)
+and `fs.push`, `backup.restore` and `backup.inspect` stream (Upload).
 
 Frames (add-only, `PROTOCOL_VERSION` stays 1):
 
@@ -372,6 +382,19 @@ name; progress on a TTY), `rhizome fs mkdir <path> [-p] [--mode 0755]`, `rhizome
 `<owner> <path>` in chown(1) order is accepted too: the argument starting with `/` is the path).
 The CLI also refuses setuid/setgid modes locally.
 
+### `apps.install` from an upload
+`apps.install` is the one **call-or-upload** operation (registry `StreamKind::CallOrUpload`): with
+`AppInstallRequest.upload = false` it is an ordinary call (install `path`, already on the
+device); with `upload = true` and `size` = the APK's exact byte count it follows the upload
+rules above: Request → `StreamReady` (or an error Response, and nothing is sent: size 0, over
+2 GiB, not enough free space, no state dir, no helper) → `StreamChunk*` → `AppOpResult`. The
+daemon stores the bytes in its own temporary file (`<state>/tmp`, 0600), installs it through
+the framework helper and always deletes it. Only `packages.manage` is needed. Host API:
+`Client::install_upload(size, allow_downgrade, data, log)`. An older daemon answers such a
+request as a plain install of an empty path (`NOT_FOUND`, empty target) without `StreamReady`;
+the manager then falls back to `fs.push` + install from the path. Proto fields: request body
+150/151 (`manager_advanced_get/set`), result 150 (`manager_advanced`); 152-154 reserved.
+
 ### `perf.snapshot` / `perf.stream` / `perf.trace` (M6)
 System-wide CPU (total and per core, frequencies, clusters, load), memory (meminfo, zram, PSI),
 GPU (best effort), disk and network rates, power (V x I, positive = charging), thermal zones and
@@ -381,6 +404,14 @@ Capability `performance` (standard, not dangerous), detected when the daemon run
 Host API: `Client::perf_snapshot`, `Client::perf_stream(req, on_snapshot, log)` (one callback per
 decoded snapshot), `Client::perf_trace(req, on_chunk, log)` (checks `size`). CLI: `rhizome perf`,
 `rhizome perf watch`, `rhizome perf trace`.
+
+### `backup.create` / `backup.restore` / `backup.inspect`
+App backup & restore; capability `backup` (dangerous). Proto fields 100-103 (`Request.body`;
+103 `BackupInstallRequest` is daemon → helper only, never a client operation) and 100-102
+(`Response.result`). Archive format, restore order and limits: [BACKUP](BACKUP.md). Host API:
+`Client::backup_create(req, on_chunk, log)`, `Client::backup_restore(req, reader, log)`,
+`Client::backup_inspect(req, reader, log)`. CLI: `rhizome backup`, `rhizome backup inspect`
+(offline), `rhizome restore --confirm`.
 
 ## Transports
 - **Socket (proposed default):** `/dev/rhizome/daemon.sock`, reached via the adb

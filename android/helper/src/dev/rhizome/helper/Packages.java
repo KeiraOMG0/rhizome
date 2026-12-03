@@ -38,6 +38,7 @@ import dev.rhizome.proto.Protocol.AppOpResult;
 import dev.rhizome.proto.Protocol.AppPermission;
 import dev.rhizome.proto.Protocol.AppPermissionSetRequest;
 import dev.rhizome.proto.Protocol.AppStorage;
+import dev.rhizome.proto.Protocol.BackupInstallRequest;
 import dev.rhizome.proto.Protocol.AppSummary;
 import dev.rhizome.proto.Protocol.AppUninstallRequest;
 import dev.rhizome.proto.Protocol.AppsListRequest;
@@ -145,6 +146,49 @@ final class Packages {
                 //noinspection ResultOfMethodCallIgnored
                 apk.delete();
             }
+        }
+    }
+
+    /**
+     * backup.install (internal: only the daemon's restore sends it): one MODE_FULL_INSTALL session
+     * holding base.apk and every split, named after the files. setAppPackageName makes
+     * PackageManager reject APKs of another package. The daemon deletes the staged files.
+     */
+    AppOpResult installApks(BackupInstallRequest req) throws Exception {
+        if (req.getApkPathsCount() == 0) throw new HelperException(ErrorCode.INVALID_REQUEST, req.getPackage(), "no APKs");
+        long total = 0;
+        List<File> files = new ArrayList<>();
+        for (String p : req.getApkPathsList()) {
+            File f = new File(p);
+            if (!f.isFile()) throw new HelperException(ErrorCode.NOT_FOUND, p, "no such file on the device");
+            files.add(f);
+            total += f.length();
+        }
+        PackageInstaller installer = pm.getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setSize(total);
+        params.setAppPackageName(req.getPackage());
+        addInstallFlags(params, 0x2); // INSTALL_REPLACE_EXISTING, as in install()
+        if (req.getAllowDowngrade()) callHidden(params, "setRequestDowngrade", true);
+        int id = installer.createSession(params);
+        try (PackageInstaller.Session s = installer.openSession(id)) {
+            byte[] buf = new byte[1 << 16];
+            for (File f : files) {
+                try (InputStream in = new FileInputStream(f); OutputStream os = s.openWrite(f.getName(), 0, f.length())) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    s.fsync(os);
+                }
+            }
+            Result r = new Result();
+            s.commit(r.sender());
+            return r.await("backup.install", req.getPackage());
+        } catch (Exception e) {
+            try {
+                installer.abandonSession(id);
+            } catch (Exception ignored) {
+            }
+            throw e;
         }
     }
 

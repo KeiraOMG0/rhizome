@@ -17,7 +17,10 @@
 #![cfg_attr(not(unix), allow(dead_code))]
 
 mod apksig;
+mod appupload;
 mod apps;
+mod boot;
+mod backup;
 mod capinfo;
 mod config;
 mod crash;
@@ -30,10 +33,12 @@ mod grants;
 mod helper;
 mod log;
 mod logread;
+mod manager_mode;
 mod modules;
 mod perf;
 mod procs;
 mod provider;
+mod rescue;
 mod rotate;
 #[cfg(unix)]
 mod server;
@@ -152,6 +157,15 @@ mod unix_main {
         perf: crate::perf::Perf,
         /// Shizuku API compatibility: shizuku.* (docs/SHIZUKU.md).
         shizuku: Arc<crate::shizuku::Shizuku>,
+        /// Manager advanced mode (`<state>/manager.json`).
+        mode: crate::manager_mode::ManagerMode,
+        /// `<state>/tmp` for apps.install uploads; `None` without --state-dir.
+        tmp_dir: Option<PathBuf>,
+        /// Boot & rescue (docs/RESCUE.md): boot.report and rescue.*.
+        boot: crate::boot::Boot,
+        rescue: crate::rescue::Rescue,
+        /// App backup & restore: backup.create / backup.restore / backup.inspect.
+        backup: crate::backup::Backup,
     }
 
     impl DeviceBackend for Backend {
@@ -168,7 +182,13 @@ mod unix_main {
             Ok(self.snap.info.clone())
         }
         fn app_access(&self, uid: u32, requested: &CapabilitySet, client_name: &str) -> Result<AppAccess, ApiError> {
-            let r = self.grants.app_access(uid, requested, client_name);
+            let mut r = self.grants.app_access(uid, requested, client_name);
+            if let Ok(a) = &mut r {
+                if a.class == "manager" {
+                    // Advanced mode: dangerous capabilities the manager named and the mode allows.
+                    a.allowed = self.mode.manager_allowed(&a.allowed, requested);
+                }
+            }
             match &r {
                 Ok(a) => info!("app uid={uid} allowed as {}: {:?}", a.class, a.allowed.to_strings()),
                 Err(e) => info!("app uid={uid} refused: {} {}", e.code.as_str(), e.reason),
@@ -245,6 +265,13 @@ mod unix_main {
             }
             match (&req.body, &self.logs) {
                 (Some(v1::request::Body::LogsRead(r)), Some(logs)) => logs.open(r),
+                (Some(v1::request::Body::BackupCreate(r)), _) => {
+                    let res = self.backup.create(r);
+                    if let Err(e) = &res {
+                        warn!("backup.create {} refused: {} {}", r.package, e.code.as_str(), e.reason);
+                    }
+                    res
+                }
                 (Some(v1::request::Body::FsPull(r)), _) => {
                     let res = self.fs.pull(r);
                     match &res {
@@ -259,6 +286,35 @@ mod unix_main {
         fn upload(&self, req: &v1::Request) -> Result<Box<dyn rhizome_core::stream::UploadSink + '_>, ApiError> {
             match &req.body {
                 Some(v1::request::Body::FsPush(r)) => self.fsw.push(r),
+                Some(v1::request::Body::AppInstall(r)) => {
+                    if self.workers.get(helper::FRAMEWORK).is_none() {
+                        return Err(ApiError::new(ErrorCode::CapabilityUnavailable, &req.operation, "framework helper is not installed").backend("packagemanager"));
+                    }
+                    let template = req.clone();
+                    let downgrade = r.allow_downgrade;
+                    let sink = crate::appupload::begin(
+                        self.tmp_dir.as_deref(),
+                        r,
+                        Box::new(move |path: &std::path::Path| {
+                            let mut call = template;
+                            call.body = Some(v1::request::Body::AppInstall(v1::AppInstallRequest {
+                                path: path.to_string_lossy().into_owned(),
+                                allow_downgrade: downgrade,
+                                delete_after: true,
+                                upload: false,
+                                size: 0,
+                            }));
+                            self.packages(&call)
+                        }),
+                    );
+                    match &sink {
+                        Ok(_) => info!("apps.install upload accepted: {} bytes", r.size),
+                        Err(e) => info!("apps.install upload refused: {} {}", e.code.as_str(), e.reason),
+                    }
+                    Ok(Box::new(sink?))
+                }
+                Some(v1::request::Body::BackupRestore(r)) => self.backup.restore(r),
+                Some(v1::request::Body::BackupInspect(r)) => self.backup.inspect(r),
                 _ => Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "no upload backend for the operation").backend(self.name)),
             }
         }
@@ -267,7 +323,8 @@ mod unix_main {
                 PeerClass::App { uid } => format!("app uid={uid}"),
                 other => other.as_str().to_string(),
             };
-            info!("audit {} {} peer={who} result={outcome}", req.operation, crate::fswrite::audit_details(req));
+            let details = if req.operation.starts_with("rescue.") { crate::rescue::audit_details(req) } else { crate::fswrite::audit_details(req) };
+            info!("audit {} {details} peer={who} result={outcome}", req.operation);
         }
         fn modules(&self, operation: &str, body: Option<&v1::request::Body>) -> Result<v1::ModuleList, ApiError> {
             let r = self.modules.handle(operation, body, &self.grants);
@@ -301,8 +358,39 @@ mod unix_main {
         fn shizuku(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
             self.shizuku.handle(req)
         }
+        fn manager_advanced(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
+            let r = self.mode.handle(&req.operation, req.body.as_ref(), peer_class);
+            if req.operation == "manager.advanced.set" {
+                match &r {
+                    Ok(_) => info!("manager advanced mode {} (changed by {peer_class})", self.mode.state().summary()),
+                    Err(e) => warn!("manager advanced mode change by {peer_class} refused: {} {}", e.code.as_str(), e.reason),
+                }
+            }
+            r.map(v1::response::Result::ManagerAdvanced)
+        }
         fn dynamic_capabilities(&self) -> CapabilitySet {
             self.modules.dynamic_capabilities()
+        }
+        fn boot(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
+            use crate::diag::props::PropReader;
+            let r = if let Some(v1::request::Body::BootReport(r)) = &req.body { *r } else { Default::default() };
+            let live = crate::boot::Live::read(crate::diag::props::Bionic.all().unwrap_or_default());
+            self.boot.report(&r, peer_class, &live).map(v1::response::Result::BootReport)
+        }
+        fn rescue(&self, req: &v1::Request) -> Result<v1::response::Result, ApiError> {
+            let rhz = crate::modules::RescueModules { modules: &self.modules, grants: &self.grants };
+            let r = self.rescue.handle(req, &rhz, crate::boot::now_ms() as u64);
+            match &r {
+                Ok(_) if req.operation == "rescue.status" => {}
+                Ok(v1::response::Result::RescueResult(x)) => {
+                    for a in &x.actions {
+                        info!("{}: {} {} {}", req.operation, a.target, a.action, a.detail);
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => warn!("{} failed: {} {}", req.operation, e.code.as_str(), e.reason),
+            }
+            r
         }
         fn capability_reason(&self, cap: &Capability) -> String {
             crate::capinfo::reason(cap, self.snap.evidence.euid == 0)
@@ -420,6 +508,13 @@ mod unix_main {
             return probe(&args.socket);
         }
         let (cfg, problems) = load_config(args.config.as_ref());
+        // Boot & rescue: at the first start of a boot, archive the previous boot's logs before
+        // this daemon opens daemon.log (docs/RESCUE.md). Errors are logged once logging is up.
+        let boot_id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string();
+        let rotation = match (&args.state_dir, args.boot && !args.check) {
+            (Some(d), true) => Some(crate::boot::Archive::new(d).rotate(&boot_id, crate::boot::now_ms())),
+            _ => None,
+        };
         let log_dir = args.state_dir.as_ref().map(|d| d.join("logs"));
         if let Some(d) = &log_dir {
             let _ = std::fs::create_dir_all(d);
@@ -429,6 +524,12 @@ mod unix_main {
         crate::crash::install(log_dir.as_ref().map(|d| d.join("crash.log")));
         for p in &problems {
             warn!("config: {p}");
+        }
+        match &rotation {
+            Some(Ok(crate::boot::Rotation::NewBoot { had_logs })) => info!("boot {boot_id}: previous boot archived in boots/1 (logs: {had_logs})"),
+            Some(Ok(crate::boot::Rotation::SameBoot)) => info!("boot {boot_id}: daemon restarted in the same boot"),
+            Some(Err(e)) => warn!("cannot archive the previous boot's logs: {e}"),
+            None => {}
         }
         if !cfg.enabled && !args.check {
             info!("daemon.enabled=false in config; exiting");
@@ -456,6 +557,8 @@ mod unix_main {
             if helper_jar.is_some() {
                 snap.detected.insert(Capability::PackagesRead);
                 snap.detected.insert(Capability::PackagesManage);
+                // App backup & restore: dangerous, needs root + the helper (apps.info/stop/install).
+                snap.detected.insert(Capability::Backup);
             }
             if std::fs::read("/proc/1/stat").is_ok() {
                 snap.detected.insert(Capability::ProcessRead);
@@ -469,6 +572,12 @@ mod unix_main {
         }
         if log_dir.is_some() {
             snap.detected.insert(Capability::LogsRead);
+        }
+        // boot.report / rescue.status: always (they report what is missing); the rescue changes
+        // need root and the state dir (kill switch and undo record live there).
+        snap.detected.insert(Capability::BootRead);
+        if snap.evidence.euid == 0 && args.state_dir.is_some() {
+            snap.detected.insert(Capability::Rescue);
         }
         let det = &snap.detection;
         info!(
@@ -570,6 +679,43 @@ mod unix_main {
         if cfg.files_allow_protected {
             warn!("files.allow_protected = true: fs writes may change /data/adb, /data/system and /data/misc");
         }
+        let live = {
+            use crate::diag::props::PropReader;
+            crate::boot::Live::read(crate::diag::props::Bionic.all().unwrap_or_default())
+        };
+        let started = crate::boot::daemon_start_event(&live, "daemon start");
+        if let (Some(d), true) = (&args.state_dir, args.boot) {
+            let a = crate::boot::Archive::new(d);
+            let meta = match a.current().filter(|m| m.boot_id == live.boot_id) {
+                Some(mut m) => {
+                    m.events.push(crate::boot::daemon_start_event(&live, "daemon restart"));
+                    m
+                }
+                None => crate::boot::current_meta(&live),
+            };
+            if let Err(e) = a.write_current(&meta) {
+                warn!("cannot write boots/current.json: {e}");
+            }
+        }
+        let boot = crate::boot::Boot { state: args.state_dir.clone(), pstore: crate::boot::PSTORE_DIR.into(), last_kmsg: crate::boot::LAST_KMSG.into(), started };
+        let rescue = crate::rescue::Rescue {
+            state: args.state_dir.clone(),
+            modules_dir: rhizome_core::rescue::MODULES_DIR.into(),
+            own_id: crate::rescue::own_module_id(std::env::current_exe().ok().as_deref()),
+            provider: prov.name().to_string(),
+        };
+        let (mode, problems) = crate::manager_mode::ManagerMode::load(args.state_dir.as_ref().map(|d| d.join("manager.json")), cfg.manager_allow_self_advanced);
+        for p in &problems {
+            warn!("manager: {p}");
+        }
+        let st = mode.state();
+        if st.enabled {
+            warn!("manager advanced mode is ON ({}; changed by {}): the manager app may be granted these dangerous capabilities", st.summary(), st.changed_by);
+        }
+        if !cfg.manager_allow_self_advanced {
+            info!("manager.allow_self_advanced = false: only the host or root can turn manager advanced mode on");
+        }
+        let tmp_dir = args.state_dir.as_ref().map(|d| d.join("tmp"));
         let perf = crate::perf::Perf::new(crate::perf::Sampler::default(), crate::perf::trace::Tracer::new(args.state_dir.as_ref().map(|d| d.join("tmp")), snap.facts.android_api));
         let (shizuku, problems) = crate::shizuku::Shizuku::new(crate::shizuku::ShizukuConfig {
             store_path: args.state_dir.as_ref().map(|d| d.join("shizuku.json")),
@@ -584,7 +730,14 @@ mod unix_main {
         if !args.stdio {
             shizuku.start();
         }
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, shizuku });
+        let backup = crate::backup::Backup::new(crate::backup::Ctx {
+            workers: workers.clone(),
+            tmp_dir: args.state_dir.as_ref().map(|d| d.join("tmp")).unwrap_or_else(|| "/data/local/tmp".into()),
+            android_api: snap.facts.android_api,
+            android_release: snap.facts.android_release.clone(),
+            model: snap.facts.model.clone(),
+        });
+        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, shizuku });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

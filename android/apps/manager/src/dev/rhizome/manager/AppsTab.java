@@ -311,6 +311,9 @@ final class AppsTab extends MainActivity.Tab {
         });
         row2.addView(settings, Ui.weight(1f));
         c.addView(row2, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        Button backup = Ui.secureButton(a, "Back up");
+        backup.setOnClickListener(v -> Backups.backup(a, java.util.Collections.singletonList(pkg), new Backups.Options()));
+        c.addView(backup, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         if (Apps.isSelf(a, pkg)) c.addView(Ui.muted(a, "This is the manager itself: it will not stop, disable or uninstall itself.", 12));
 
         c.addView(Ui.header(a, "Permissions (" + info.getPermissionsCount() + ")"));

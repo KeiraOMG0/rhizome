@@ -106,9 +106,27 @@ pub trait DeviceBackend {
     fn shizuku(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no Shizuku support"))
     }
-    /// Audit hook, called after every request for a `files.write` operation (served, refused
-    /// or failed) with the peer and the outcome ("ok" or the error code). The daemon writes it
-    /// to daemon.log; the default does nothing.
+    /// `manager.advanced.get` / `manager.advanced.set` (manager advanced mode,
+    /// [`crate::advanced`]). Called after capability checks. `peer_class` is the class reported
+    /// in the handshake: the backend decides with [`crate::advanced::apply`] whether this peer
+    /// may make the change (the manager only when self-enable is allowed, or to turn it off).
+    fn manager_advanced(&self, req: &v1::Request, _peer_class: &str) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no manager advanced mode"))
+    }
+    /// `boot.report` (docs/RESCUE.md). Called after capability checks. `peer_class` as for
+    /// [`DeviceBackend::diag`]: the backend withholds the kernel log from "app" peers.
+    fn boot(&self, req: &v1::Request, _peer_class: &str) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no boot report"))
+    }
+    /// `rescue.*` (docs/RESCUE.md). Called after capability checks (`boot.read` for
+    /// rescue.status, the dangerous `rescue` for the changes).
+    fn rescue(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no rescue support"))
+    }
+    /// Audit hook, called after every request for a `files.write` or `rescue` operation and every
+    /// `manager.advanced.set` (served, refused or failed; see [`is_audited`]) with the peer and
+    /// the outcome ("ok" or the error code). The daemon writes it to daemon.log; the default
+    /// does nothing.
     fn audit(&self, _peer: &PeerClass, _req: &v1::Request, _outcome: &str) {}
     /// Capabilities that exist only while some runtime state holds, e.g. `mod.<package>` for
     /// each root module enabled with root. Added to [`DeviceBackend::detected`] for the
@@ -140,9 +158,18 @@ pub fn request_target(req: &v1::Request) -> String {
         Some(B::FsChmod(r)) => r.path.clone(),
         Some(B::FsChown(r)) => r.path.clone(),
         Some(B::FsRename(r)) => format!("{} -> {}", r.from, r.to),
+        Some(B::ManagerAdvancedSet(r)) if r.enabled => format!("on: {}", r.capabilities.join(",")),
+        Some(B::ManagerAdvancedSet(_)) => "off".into(),
+        Some(B::AppInstall(r)) if r.upload => format!("(upload, {} bytes)", r.size),
         _ => String::new(),
     }
     .replace('\0', "\\0")
+}
+
+/// Whether requests for `operation` go to [`DeviceBackend::audit`]: every `files.write`
+/// operation and `manager.advanced.set`.
+pub fn is_audited(operation: &str) -> bool {
+    operation == "manager.advanced.set" || registry::lookup(operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue)))
 }
 
 /// Operation name -> capability it requires (a registry lookup). `None` for operations that
@@ -265,8 +292,8 @@ where
         };
         let start = Instant::now();
         let (outcome, end) = match check(&req, &granted, backend, extra) {
-            Ok(spec) if spec.stream == StreamKind::Download => stream::serve_download(stream, &req, backend),
-            Ok(spec) if spec.stream == StreamKind::Upload => stream::serve_upload(stream, &req, backend),
+            Ok(spec) if spec.stream_for(req.body.as_ref()) == StreamKind::Download => stream::serve_download(stream, &req, backend),
+            Ok(spec) if spec.stream_for(req.body.as_ref()) == StreamKind::Upload => stream::serve_upload(stream, &req, backend),
             checked => {
                 let result = match checked {
                     Ok(spec) => dispatch(spec, &req, &granted, backend, class_name),
@@ -280,7 +307,7 @@ where
                 (outcome, end)
             }
         };
-        if registry::lookup(&req.operation).is_some_and(|o| o.capability == Some(Capability::FilesWrite)) {
+        if is_audited(&req.operation) {
             backend.audit(peer, &req, &outcome);
         }
         log.record(&OperationRecord::now(&req.request_id, &req.device, &req.operation, start.elapsed(), &outcome, class_name).with_target(request_target(&req)));
@@ -338,6 +365,9 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Diag => backend.diag(req, peer_class),
         Route::Perf => backend.perf(req),
         Route::Shizuku => backend.shizuku(req),
+        Route::Manager => backend.manager_advanced(req, peer_class),
+        Route::Boot => backend.boot(req, peer_class),
+        Route::Rescue => backend.rescue(req),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.
         Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),

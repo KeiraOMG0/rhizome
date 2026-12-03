@@ -43,7 +43,7 @@ final class Shizuku {
 
     /** {@code verb}: allow | deny | revoke. */
     static ShizukuAppList set(DaemonClient c, String verb, String pkg, String level) throws Exception {
-        String cli = "rhizome shizuku " + verb + " " + pkg + ("allow".equals(verb) && "root".equals(level) ? " --root" : "");
+        String cli = "rhizome shizuku " + verb + " " + pkg + ("allow".equals(verb) && "root".equals(level) ? " --root --confirm" : "");
         ShizukuSetRequest r = ShizukuSetRequest.newBuilder().setPackage(pkg).setLevel(level == null ? "" : level).build();
         return call(c, "shizuku." + verb, Request.newBuilder().setShizukuSet(r), Response.ResultCase.SHIZUKU_APPS, cli).getShizukuApps();
     }

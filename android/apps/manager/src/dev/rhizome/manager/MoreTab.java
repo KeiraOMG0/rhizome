@@ -7,17 +7,22 @@ import android.widget.TextView;
 
 /** More: a menu of the less frequent screens, one open at a time. */
 final class MoreTab extends HostTab {
-    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, SHIZUKU = 5;
-    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Shizuku"};
+    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, ADVANCED = 5, STORE = 6, BOOT = 7, BACKUP = 8, SHIZUKU = 9;
+    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Advanced mode", "Store", "Boot & rescue", "Backup & restore", "Shizuku"};
     private static final String[] HINTS = {
             "Running processes: sort, search, tree, live monitor, details, signals",
             "Rhizome modules: enable, permissions, sources, root operations, logs",
             "Daemon, crash, supervisor, operations, helper and module logs",
             "What this device supports and what the manager may use",
             "Apps that use Rhizome: approve requests, revoke access",
+            "Let the manager install apps, write files and signal processes (off by default)",
+            "Find, install and update modules from signed repositories",
+            "Boot timeline and reason, earlier boots' logs, disable bad modules, kill switch",
+            "Back up apps with their data into a folder; restore .rzb backups",
             "Shizuku apps: shell or root access through Rhizome, per app",
     };
     private TextView accessHint;
+    private TextView advancedHint;
 
     MoreTab(MainActivity a) {
         super(a, NAMES, true);
@@ -25,7 +30,7 @@ final class MoreTab extends HostTab {
 
     @Override
     MainActivity.Tab[] children() {
-        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new ShizukuTab(a)};
+        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new AdvancedTab(a), new StoreTab(a), new BootRescueTab(a), new BackupTab(a), new ShizukuTab(a)};
     }
 
     LogsTab logs() {
@@ -48,6 +53,7 @@ final class MoreTab extends HostTab {
             TextView hint = Ui.muted(a, HINTS[i], 13);
             row.addView(hint);
             if (i == ACCESS) accessHint = hint;
+            if (i == ADVANCED) advancedHint = hint;
             content.addView(Ui.divider(a));
             content.addView(row);
         }
@@ -66,6 +72,16 @@ final class MoreTab extends HostTab {
                 accessHint.setAlpha(1f);
             } else {
                 accessHint.setText(HINTS[ACCESS]);
+            }
+        }, e -> { });
+        call(Daemon::advancedGet, (h, m) -> {
+            if (advancedHint == null || m == null) return;
+            if (m.getEnabled()) {
+                advancedHint.setText("ON: " + String.join(", ", m.getCapabilitiesList()));
+                advancedHint.setTextColor(Ui.AMBER);
+                advancedHint.setAlpha(1f);
+            } else {
+                advancedHint.setText(HINTS[ADVANCED]);
             }
         }, e -> { });
     }

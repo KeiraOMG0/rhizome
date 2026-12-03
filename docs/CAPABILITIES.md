@@ -20,6 +20,9 @@ Nothing is inferred from Android version or root provider.
 | `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |
 | `logs.read` | no | read the daemon's own logs (`logs.read`: daemon, crash, supervisor, operations, helper) | **implemented (A4)**: detected when the daemon has a state dir (`--state-dir`); backend `logfiles`; fixed log names only, never a path |
 | `shizuku` | **yes** | Shizuku API compatibility: apps built on the Shizuku API get shell or root through Rhizome's Shizuku servers, approved per app ([SHIZUKU](SHIZUKU.md)); managed with `shizuku.*` (grants.manage) | **implemented**: detected when root and `bin/shizuku-server.jar` + app_process exist; backend `shizuku`; never app-grantable (apps get access only through a Shizuku approval with a level) |
+| `boot.read` | no | boot timeline, boot reasons, earlier boots' Rhizome logs, last kernel log, rescue status (`boot.report`, `rescue.status`, [RESCUE](RESCUE.md)) | **implemented**: always detected; backend `boot`; app peers never get the kernel log |
+| `rescue` | **yes** | disable all Rhizome or provider modules, undo, kill switch (`rescue.disable_modules`, `rescue.restore`, `rescue.killswitch`, [RESCUE](RESCUE.md)) | **implemented**: detected when the daemon runs as root with a state dir; backend `boot`; never grantable to an app; CLI needs `--confirm`; audited |
+| `backup` | **yes** | back up and restore apps: APKs + data as one `.rzb` archive (`backup.create`, `backup.restore`, `backup.inspect`, [BACKUP](BACKUP.md)) | **implemented**: detected when the daemon runs as root and the framework helper is installed (`requires root` / helper missing otherwise); backend `root`; never granted by an empty request; Rhizome, root managers, the adb bridge and (without `allow_system`) system apps refused; CLI `restore` needs `--confirm` |
 | `mod.<package>` | **yes** | call the root operations `mod.<package>.<op>` of one root module ([MODULES](MODULES.md)) | **implemented (P3)**: one per module, detected only while that module is enabled with root and its signer matches the pin; backend `module:<package>`; never granted by an empty request; the module's own app gets it on enable, other apps only by explicit grant |
 
 Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `apatch.*` (M7), `shizuku.*`
@@ -35,5 +38,12 @@ capability itself.
 
 Dangerous capabilities are never granted implicitly: the client must name them in `Hello`,
 the peer class must allow them, and the operation also needs its explicit CLI flag.
+
+The manager app's peer class allows dangerous capabilities only while **manager advanced mode**
+is on and lists them (`rhizome manager advanced on --caps ...`, or More › Advanced mode in the
+app; [SECURITY](SECURITY.md#manager-advanced-mode)). Listable: `packages.manage`, `files.write`,
+`process.control`, `system.control`, `kernel.interface`, `mod.*` (all module capabilities) or one
+`mod.<package>`; not `grants.manage` (the manager has it anyway). `manager.advanced.get` needs
+`device.read`, `manager.advanced.set` needs `grants.manage`.
 
 Who gets what (peer classes): see [ARCHITECTURE §1.3](ARCHITECTURE.md#13-who-may-connect-peer-classes).

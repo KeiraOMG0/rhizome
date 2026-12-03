@@ -4,6 +4,8 @@
 #![allow(clippy::result_large_err)]
 
 pub mod adb;
+pub mod advanced;
+pub mod backup;
 pub mod capability;
 pub mod client;
 pub mod connect;
@@ -13,6 +15,7 @@ pub mod peer;
 pub mod perf;
 pub mod registry;
 pub mod request_id;
+pub mod rescue;
 pub mod session;
 pub mod stream;
 
