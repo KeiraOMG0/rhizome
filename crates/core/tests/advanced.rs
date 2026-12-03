@@ -219,3 +219,28 @@ fn install_upload_refusals_arrive_before_any_data() {
     assert_eq!((e.code, e.required_capability.as_str()), (ErrorCode::PermissionDenied, "packages.manage"));
 }
 
+
+/// The terminal (advanced tier) reaches the manager only when advanced mode lists it by name
+/// AND the daemon detects it (config `terminal.enabled`), and only when requested.
+#[test]
+fn terminal_needs_listing_and_detection() {
+    let session = |detected: &[&str], st: &Arc<Mutex<AdvancedState>>, requested: &[&str]| {
+        let mut f = Fake::new(detected);
+        f.grants = ["device.read", "grants.manage"].iter().map(|c| c.parse().unwrap()).collect();
+        f.advanced = st.clone();
+        let (s, _h) = spawn_server(f, PeerClass::App { uid: 10300 });
+        let c = Client::handshake(s, "SER", requested).unwrap();
+        c.hello().granted_capabilities.clone()
+    };
+    let enabled = &["device.read", "grants.manage", "terminal", "terminal.root"];
+    let ask = &["device.read", "grants.manage", "terminal", "terminal.root"];
+    // "all" leaves the terminal out.
+    let st = Arc::new(Mutex::new(AdvancedState { enabled: true, capabilities: rhizome_core::advanced::default_list(), ..Default::default() }));
+    assert_eq!(session(enabled, &st, ask), vec!["device.read", "grants.manage"]);
+    // Listed by name: granted when detected and requested.
+    *st.lock().unwrap() = AdvancedState { enabled: true, capabilities: vec!["terminal".into()], ..Default::default() };
+    assert_eq!(session(enabled, &st, ask), vec!["device.read", "grants.manage", "terminal"]);
+    assert_eq!(session(enabled, &st, &[]), vec!["device.read"]); // an empty request gets no dangerous capability
+    // Not detected (terminal.enabled off): not granted even though listed.
+    assert_eq!(session(&["device.read", "grants.manage"], &st, ask), vec!["device.read", "grants.manage"]);
+}

@@ -109,7 +109,7 @@ final class Daemon {
             "packages.read", "files.read", "boot.read"));
     /** Dangerous capabilities the manager's actions may ask for (one session at a time). */
     static final List<String> DANGEROUS = Collections.unmodifiableList(Arrays.asList(
-            "packages.manage", "files.write", "process.control", "system.control", "kernel.interface", "rescue", "backup"));
+            "packages.manage", "files.write", "process.control", "system.control", "kernel.interface", "rescue", "backup", "terminal", "terminal.root"));
     static final int TIMEOUT_MS = 10_000;
     /** Listing apps loads every label; installs run dexopt (the CLI waits as long). */
     static final int SLOW_MS = 90_000;
@@ -850,6 +850,25 @@ final class Daemon {
                 });
         expect(r, Response.ResultCase.LOGS_READ, "logs.read");
         return n[0];
+    }
+
+    // ---- terminal (advanced tier, docs/TERMINAL.md)
+
+    /** The capability for a shell ({@code terminal}) or a root shell ({@code terminal.root}). */
+    static String terminalCap(boolean root) {
+        return root ? "terminal.root" : "terminal";
+    }
+
+    /**
+     * Opens a terminal session on {@code c} (which must have asked for {@link #terminalCap});
+     * throws {@link NotGranted} with the CLI command when the daemon did not grant it. The
+     * daemon grants these dangerous advanced-tier capabilities to the manager only when its
+     * config enables the terminal AND manager advanced mode lists them by name; otherwise this
+     * ends in the refusal with "Copy command" (and "Turn on advanced mode" when detected).
+     */
+    static dev.rhizome.client.TerminalStream openTerminal(DaemonClient c, boolean root, int rows, int cols) throws Exception {
+        need(c, terminalCap(root), dev.rhizome.client.TerminalStream.operation(root), "rhizome shell" + (root ? " --root" : ""));
+        return c.openTerminal(root, "", true, rows, cols, "xterm-256color");
     }
 
     /** Explains a failure in one line (or a short paragraph) for the UI. */

@@ -20,6 +20,8 @@ Nothing is inferred from Android version or root provider.
 | `grants.manage` | **yes** | list/grant/revoke app access, answer prompts | **implemented (M1.5)**. Host, root and the manager app only; never grantable to an app |
 | `logs.read` | no | read the daemon's own logs (`logs.read`: daemon, crash, supervisor, operations, helper) | **implemented (A4)**: detected when the daemon has a state dir (`--state-dir`); backend `logfiles`; fixed log names only, never a path |
 | `shizuku` | **yes** | Shizuku API compatibility: apps built on the Shizuku API get shell or root through Rhizome's Shizuku servers, approved per app ([SHIZUKU](SHIZUKU.md)); managed with `shizuku.*` (grants.manage) | **implemented**: detected when root and `bin/shizuku-server.jar` + app_process exist; backend `shizuku`; never app-grantable (apps get access only through a Shizuku approval with a level) |
+| `terminal` | **yes** | shell as uid 2000 (`terminal.open`, [TERMINAL](TERMINAL.md)) | **implemented**, tier **advanced**: detected only when the daemon runs as root **and** the config sets `terminal.enabled = true` (off by default); backend `terminal`; never grantable to an app; the manager only via manager advanced mode, listed by name |
+| `terminal.root` | **yes** | root shell (`terminal.open.root`, [TERMINAL](TERMINAL.md)) | **implemented**, tier **advanced**: as `terminal`, plus `terminal.root = true` |
 | `boot.read` | no | boot timeline, boot reasons, earlier boots' Rhizome logs, last kernel log, rescue status (`boot.report`, `rescue.status`, [RESCUE](RESCUE.md)) | **implemented**: always detected; backend `boot`; app peers never get the kernel log |
 | `rescue` | **yes** | disable all Rhizome or provider modules, undo, kill switch (`rescue.disable_modules`, `rescue.restore`, `rescue.killswitch`, [RESCUE](RESCUE.md)) | **implemented**: detected when the daemon runs as root with a state dir; backend `boot`; never grantable to an app; CLI needs `--confirm`; audited |
 | `backup` | **yes** | back up and restore apps: APKs + data as one `.rzb` archive (`backup.create`, `backup.restore`, `backup.inspect`, [BACKUP](BACKUP.md)) | **implemented**: detected when the daemon runs as root and the framework helper is installed (`requires root` / helper missing otherwise); backend `root`; never granted by an empty request; Rhizome, root managers, the adb bridge and (without `allow_system`) system apps refused; CLI `restore` needs `--confirm` |
@@ -32,7 +34,7 @@ Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `apatch.*
 lists every capability above with: detected or not, the reason when not (e.g. `framework helper
 (bin/helper.jar) not found next to the daemon`, `/proc/1/stat not readable`, `requires root`,
 `not implemented yet (planned: M4)`), the backend (`procfs`, `packagemanager`, `logfiles`, `fs`, or the root
-provider), tier (all `standard` today; `advanced` is reserved for the advanced tier), whether it
+provider), tier (`standard`, or `advanced` for `terminal` / `terminal.root`), whether it
 is dangerous, whether this session holds it, and which operations need it. It needs no
 capability itself.
 
@@ -42,7 +44,8 @@ the peer class must allow them, and the operation also needs its explicit CLI fl
 The manager app's peer class allows dangerous capabilities only while **manager advanced mode**
 is on and lists them (`rhizome manager advanced on --caps ...`, or More › Advanced mode in the
 app; [SECURITY](SECURITY.md#manager-advanced-mode)). Listable: `packages.manage`, `files.write`,
-`process.control`, `system.control`, `kernel.interface`, `mod.*` (all module capabilities) or one
+`process.control`, `system.control`, `kernel.interface`, `terminal`, `terminal.root` (only by
+name: "all" leaves the terminal out), `mod.*` (all module capabilities) or one
 `mod.<package>`; not `grants.manage` (the manager has it anyway). `manager.advanced.get` needs
 `device.read`, `manager.advanced.set` needs `grants.manage`.
 

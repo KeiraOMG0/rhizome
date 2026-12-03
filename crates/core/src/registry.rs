@@ -55,6 +55,7 @@ pub enum BodyKind {
     /// Internal daemon <-> Shizuku server channel; accepted by no client operation.
     ShizukuServer,
     ShizukuEnable,
+    TerminalOpen,
     ManagerAdvancedGet,
     ManagerAdvancedSet,
     BootReport,
@@ -113,6 +114,7 @@ impl BodyKind {
             Body::ShizukuDecide(_) => BodyKind::ShizukuDecide,
             Body::ShizukuServer(_) => BodyKind::ShizukuServer,
             Body::ShizukuEnable(_) => BodyKind::ShizukuEnable,
+            Body::TerminalOpen(_) => BodyKind::TerminalOpen,
             Body::ManagerAdvancedGet(_) => BodyKind::ManagerAdvancedGet,
             Body::ManagerAdvancedSet(_) => BodyKind::ManagerAdvancedSet,
             Body::BootReport(_) => BodyKind::BootReport,
@@ -143,8 +145,8 @@ pub enum Route {
     Files,
     /// Answered by the session itself from the registry and the backend's detection.
     Describe,
-    /// A streaming operation: `DeviceBackend::download` or `DeviceBackend::upload`,
-    /// according to the row's [`StreamKind`].
+    /// A streaming operation: `DeviceBackend::download`, `DeviceBackend::upload` or (duplex)
+    /// `DeviceBackend::terminal`, according to the row's [`StreamKind`].
     Stream,
     /// `DeviceBackend::modules` (modules.list / modules.enable / modules.disable).
     Modules,
@@ -182,6 +184,10 @@ pub enum StreamKind {
     Download,
     /// Request -> StreamReady -> StreamChunk* (host to daemon), the final one `last` -> Response.
     Upload,
+    /// Both directions at once (the terminal, docs/TERMINAL.md): Request -> Response (metadata)
+    /// -> StreamChunk* (daemon to host) interleaved with TerminalInput frames (host to daemon)
+    /// -> the `last` chunk -> a final Response; ends when the host has sent `close`.
+    Duplex,
     /// Like `None` (Request -> one Response, served by the row's route), unless the body asks
     /// for an upload ([`wants_upload`]): then exactly like `Upload`, served by
     /// `DeviceBackend::upload`. Only `apps.install` (a path on the device, or the APK's bytes).
@@ -244,6 +250,11 @@ const fn download_or_empty(name: &'static str, capability: Option<Capability>, b
 
 const fn upload(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind]) -> OperationSpec {
     OperationSpec { name, capability, tier: Tier::Standard, bodies, allow_no_body: false, route: Route::Stream, stream: StreamKind::Upload }
+}
+
+/// An advanced-tier duplex operation (the terminal).
+const fn duplex_advanced(name: &'static str, capability: Option<Capability>, bodies: &'static [BodyKind]) -> OperationSpec {
+    OperationSpec { name, capability, tier: Tier::Advanced, bodies, allow_no_body: false, route: Route::Stream, stream: StreamKind::Duplex }
 }
 
 /// A normal call that may instead receive an upload (see [`StreamKind::CallOrUpload`]).
@@ -310,6 +321,10 @@ static OPERATIONS: &[OperationSpec] = &[
     op("shizuku.decide", Some(C::GrantsManage), &[B::ShizukuDecide], false, Route::Shizuku),
     op("shizuku.enable", Some(C::GrantsManage), &[B::ShizukuEnable], true, Route::Shizuku),
     op("shizuku.disable", Some(C::GrantsManage), &[B::ShizukuEnable], true, Route::Shizuku),
+    // Terminal (advanced tier, docs/TERMINAL.md): the only operations that run a command, and
+    // only behind a dangerous advanced-tier capability that is off unless the owner enables it.
+    duplex_advanced("terminal.open", Some(C::Terminal), &[B::TerminalOpen]),
+    duplex_advanced("terminal.open.root", Some(C::TerminalRoot), &[B::TerminalOpen]),
     op("manager.advanced.get", Some(C::DeviceRead), &[B::ManagerAdvancedGet], true, Route::Manager),
     op("manager.advanced.set", Some(C::GrantsManage), &[B::ManagerAdvancedSet], false, Route::Manager),
     // Boot & rescue (docs/RESCUE.md): reads under boot.read, changes under the dangerous rescue.
@@ -423,8 +438,8 @@ mod tests {
         // modules.* (P3), fs.push/mkdir/remove/rename/chmod (M4 writes), fs.chown, diag.* (M5: nine
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
         // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect;
-        // shizuku.status/apps/allow/deny/revoke/decide/enable/disable.
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 46);
+        // shizuku.status/apps/allow/deny/revoke/decide/enable/disable; terminal.open/terminal.open.root (advanced tier).
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 48);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             // apps.install streams only when its body asks for an upload.
             let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
@@ -455,9 +470,34 @@ mod tests {
 
     #[test]
     fn unknown_operation_is_not_registered() {
-        assert!(lookup("shell.exec").is_none());
         assert!(lookup("").is_none());
         assert!(lookup("device.info ").is_none());
+    }
+
+    /// There is no general command-execution operation (`shell.exec` or similar). The only rows
+    /// that run a command are the terminal ones, and each needs a dangerous, advanced-tier,
+    /// non-app-grantable capability (off by default; the owner enables it in the daemon config).
+    #[test]
+    fn no_general_command_execution() {
+        for name in ["shell.exec", "exec", "shell", "process.exec", "process.spawn", "system.exec", "terminal.exec", "terminal"] {
+            assert!(lookup(name).is_none(), "{name} must not be an operation");
+        }
+        let command_rows: Vec<_> = OPERATIONS.iter().filter(|o| o.bodies.contains(&B::TerminalOpen)).map(|o| o.name).collect();
+        assert_eq!(command_rows, vec!["terminal.open", "terminal.open.root"]);
+        for name in command_rows {
+            let o = lookup(name).unwrap();
+            let cap = o.capability.clone().expect("a command row always needs a capability");
+            assert!(cap.is_dangerous() && !cap.is_app_grantable(), "{name}");
+            assert_eq!((cap.tier(), o.tier), (Tier::Advanced, Tier::Advanced), "{name}");
+            assert_eq!((o.route, o.stream), (Route::Stream, StreamKind::Duplex), "{name}");
+            assert!(!o.accepts(None), "{name} needs a body");
+        }
+        assert_eq!(lookup("terminal.open").unwrap().capability, Some(Capability::Terminal));
+        assert_eq!(lookup("terminal.open.root").unwrap().capability, Some(Capability::TerminalRoot));
+        // Only the terminal is duplex, and only advanced rows are the terminal ones.
+        assert!(OPERATIONS.iter().filter(|o| o.stream == StreamKind::Duplex || o.tier == Tier::Advanced).all(|o| o.name.starts_with("terminal.")));
+        assert_eq!(operations_for(&Capability::Terminal), vec!["terminal.open"]);
+        assert_eq!(operations_for(&Capability::TerminalRoot), vec!["terminal.open.root"]);
     }
 
     #[test]
@@ -536,6 +576,7 @@ mod tests {
             Body::ShizukuDecide(Default::default()),
             Body::ShizukuServer(Default::default()),
             Body::ShizukuEnable(Default::default()),
+            Body::TerminalOpen(Default::default()),
             Body::ManagerAdvancedGet(Default::default()),
             Body::ManagerAdvancedSet(Default::default()),
             Body::BootReport(Default::default()),
@@ -675,7 +716,7 @@ mod tests {
     #[test]
     fn stream_route_matches_stream_kind() {
         for o in OPERATIONS {
-            assert_eq!(o.route == Route::Stream, matches!(o.stream, StreamKind::Download | StreamKind::Upload), "{}", o.name);
+            assert_eq!(o.route == Route::Stream, matches!(o.stream, StreamKind::Download | StreamKind::Upload | StreamKind::Duplex), "{}", o.name);
         }
         let l = lookup("logs.read").unwrap();
         assert_eq!(l.stream, StreamKind::Download);

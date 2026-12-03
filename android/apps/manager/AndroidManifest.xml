@@ -17,6 +17,7 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <!-- configChanges: rotating keeps uploads, downloads, traces and live views running
                  (the UI is built in code and lays itself out again). -->

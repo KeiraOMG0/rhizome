@@ -58,6 +58,8 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `process.info` | `process.read` | `ProcessInfoRequest{pid}` → `ProcessDetail` |
 | `process.signal` | `process.control` | `ProcessSignalRequest{pid, signal}` → `ProcessSignalResult` |
 | `capabilities.describe` | *(none)* | `CapabilitiesDescribeRequest` → `CapabilityList` |
+| `terminal.open` | `terminal` | `TerminalOpenRequest{command, pty, rows, cols, term}` → `TerminalOpenInfo`, then a duplex stream ending in `TerminalExit` ([Duplex streams](#duplex-streams), [TERMINAL](TERMINAL.md)) |
+| `terminal.open.root` | `terminal.root` | same, as root |
 | `manager.advanced.get` | `device.read` | `ManagerAdvancedGetRequest` (or none) → `ManagerAdvanced{enabled, capabilities, changed_at_ms, changed_by, self_enable_allowed, available}` |
 | `manager.advanced.set` | `grants.manage` | `ManagerAdvancedSetRequest{enabled, capabilities}` → `ManagerAdvanced`. Host/root always; the manager only if `manager.allow_self_advanced` (or to turn it off), else `PERMISSION_DENIED`. `capabilities` empty or `all` = every listable one; ignored when turning off (the list is kept). Unlisted/non-dangerous names → `INVALID_REQUEST` ([SECURITY](SECURITY.md#manager-advanced-mode)) |
 | `logs.read` | `logs.read` | `LogsReadRequest{log, include_backup}` → `LogsReadInfo{log, total_bytes, files}` + **download stream** |
@@ -412,6 +414,42 @@ App backup & restore; capability `backup` (dangerous). Proto fields 100-103 (`Re
 `Client::backup_create(req, on_chunk, log)`, `Client::backup_restore(req, reader, log)`,
 `Client::backup_inspect(req, reader, log)`. CLI: `rhizome backup`, `rhizome backup inspect`
 (offline), `rhizome restore --confirm`.
+
+## Duplex streams
+
+Stream kind `Duplex` (`core::registry::StreamKind::Duplex`): both directions at once, used by
+`terminal.open` and `terminal.open.root` (advanced tier, [TERMINAL](TERMINAL.md)). Fields
+130-139 of `Frame`, `Request` and `Response` are reserved for the terminal.
+
+1. Host: `Request{terminal_open: TerminalOpenRequest}`. `command` empty = interactive shell
+   (`sh -`), else `sh -c command` (at most 64 KiB, no NUL). `pty` = pseudo-terminal, else pipes
+   (stdout and stderr merged). `rows`/`cols` 0 = 24x80, clamped to 1000. `term` at most 64 bytes
+   of `[A-Za-z0-9._+-]`, empty = `xterm-256color`.
+2. Daemon: `Response{terminal_open: TerminalOpenInfo}` (session_id, pid, uid, selinux_context,
+   shell_sandbox, note, pty, rows, cols, idle_timeout_secs), or `Response{error}`, which is
+   final (the session stays in request/response).
+3. Then, concurrently:
+   * daemon → host: the output as `StreamChunk{request_id, seq 0.., data}` (at most
+     `MAX_CHUNK_DATA` per chunk, as read);
+   * host → daemon: `Frame{terminal_input: TerminalInput{request_id, oneof input}}` with
+     `stdin` (bytes, at most 64 KiB per frame), `resize{rows, cols}`, `signal` (INT, TERM, KILL,
+     HUP; to the shell's process group), `stdin_eof` (pipes; with a pty send ^D) or `close`.
+4. When the shell has exited or the session was ended (host `close`, idle timeout, host gone),
+   the daemon sends an empty `StreamChunk{last = true}` and then `Response{terminal_exit:
+   TerminalExit{exit_code, signal, reason, duration_ms}}`.
+5. The session returns to request/response once the daemon has sent `terminal_exit` **and**
+   received `close`: the host sends `close` to end early, or after reading `terminal_exit` as
+   the acknowledgement. Input after the exit is ignored. If no `close` arrives within 10 s of
+   the exit, the daemon shuts the connection down.
+
+Any other frame from the host during the session, a wrong `request_id`, or an oversized stdin
+is a protocol violation: the shell is killed and the connection closed. Out-of-order chunks
+or a second response are violations on the host side too. The connection's idle timeout is
+off during a session; the terminal has its own (`terminal.idle_timeout`).
+
+Clients: Rust `Client::open_terminal(root, terminal::open_body(..), log)` then
+`terminal::TerminalReader` (output/exit) and `TerminalWriter` (input) on two handles of the
+transport; Java `DaemonClient.openTerminal(..)` → `TerminalStream`. CLI: `rhizome shell`.
 
 ## Transports
 - **Socket (proposed default):** `/dev/rhizome/daemon.sock`, reached via the adb

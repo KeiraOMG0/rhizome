@@ -20,6 +20,8 @@ public final class Capabilities {
             case "grants.manage": return "Manage which apps may use Rhizome and answer their requests";
             case "logs.read": return "Read Rhizome's own logs";
             case "shizuku": return "Serve apps built on the Shizuku API (shell or root, approved per app)";
+            case "terminal": return "Open a shell as uid 2000 (adb shell user) on the device";
+            case "terminal.root": return "Open a root shell on the device (full control)";
             case "boot.read": return "Read the boot timeline, boot reasons, earlier boots' Rhizome logs and rescue state";
             case "rescue": return "Disable all Rhizome or root modules and switch the Rhizome daemon off";
             case "backup": return "Back up and restore apps with all their data";
@@ -37,6 +39,8 @@ public final class Capabilities {
             case "kernel.interface":
             case "grants.manage":
             case "shizuku":
+            case "terminal":
+            case "terminal.root":
             case "rescue":
             case "backup":
                 return true;

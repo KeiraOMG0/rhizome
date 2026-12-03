@@ -67,6 +67,8 @@ Commands:
   --confirm`, `mod <pkg> <op> [--payload TEXT]`: LSPosed-style modules ([MODULES](docs/MODULES.md)).
 - `shizuku [status|apps|allow <pkg> [--root --confirm]|deny <pkg>|revoke <pkg>|enable|disable]`: apps built
   on the Shizuku API get shell or root through Rhizome, approved per app ([SHIZUKU](docs/SHIZUKU.md)).
+- `shell [--root] [-c COMMAND]`: a shell on the device (advanced tier, off unless the daemon
+  config enables it; [TERMINAL](docs/TERMINAL.md)). `~.` disconnects; `-c` returns the exit code.
 - `store repos|add|remove|search|info|install|updates|update`, `store repo keygen|build`: install and
   update modules from signed repositories, and publish one ([STORE](docs/STORE.md)).
 - `logs {operations|host|daemon|crash|supervisor|device-operations|helper}`. Device logs come
@@ -84,4 +86,4 @@ advanced mode (More › Advanced mode, off by default). The
 Docs: [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [SHIZUKU](docs/SHIZUKU.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [TERMINAL](docs/TERMINAL.md) · [SHIZUKU](docs/SHIZUKU.md)

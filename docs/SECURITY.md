@@ -34,7 +34,10 @@ either way; the daemon's peer classes are.
 
 ## Daemon hardening (current)
 - No arbitrary command execution: only enumerated operations are dispatched; anything else
-  returns `UNSUPPORTED_OPERATION`.
+  returns `UNSUPPORTED_OPERATION`. The one exception is the **advanced-tier terminal**
+  (`terminal`, `terminal.root`; [TERMINAL](TERMINAL.md)): off unless the daemon config enables
+  it, dangerous, never grantable to apps (the manager only via advanced mode, by name), named explicitly in
+  `Hello`, and audited (session start and end; never keystrokes, output or command text).
 - Frame size cap (16 MiB), per-connection idle timeout (300 s), connection cap.
 - Config is parsed strictly; invalid values fall back to safe defaults and optional features
   stay off. No secrets in config.
@@ -110,6 +113,8 @@ default)**. Standard: the manager, recognised by package name **and** its pinned
 certificate, holds the detected non-dangerous capabilities plus `grants.manage`. Advanced: it
 may additionally be granted the dangerous capabilities in a stored allowed list
 (`packages.manage`, `files.write`, `process.control`, `system.control`, `kernel.interface`,
+`terminal`, `terminal.root` (advanced tier: only by name, never in "all", and only while the
+daemon config enables the terminal; [TERMINAL](TERMINAL.md)),
 `mod.*` = every enabled root module's `mod.<package>`, or one `mod.<package>`); never
 `grants.manage` widening or anything else. Code: `crates/core/src/advanced.rs` (rules),
 `android/daemon/src/manager_mode.rs` (state).
