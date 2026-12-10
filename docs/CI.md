@@ -59,8 +59,9 @@ style (e.g. `max_width`), or do one `cargo fmt --all` commit, then add a step
 Trigger: pushing a tag `v*` (for example `git tag v0.11.0 && git push origin v0.11.0`). Steps:
 
 1. **CI** (`ci.yml` via `workflow_call`): nothing is built for release unless CI passes on the tagged commit.
-2. **Check tag and versions**: the tag must equal `v` + `VERSION` in `scripts/build_apks.py`, and
-   `module/module.prop`, `Cargo.toml` and `CHANGELOG.md` must carry that version.
+2. **Check tag and versions**: the tag must equal `v` + `RHIZOME_VERSION` in `version.env` (the
+   single source), `python3 scripts/version.py --check` must pass (Cargo.toml / Cargo.lock in sync),
+   and `CHANGELOG.md` must have a `## vX.Y.Z` section. CI's lint job runs the same check on every push.
 3. **Daemon, signed apps, module** (ubuntu, environment `release`):
    - fails first, with an explicit error, if `RHIZOME_KEYSTORE_B64`, `RHIZOME_KEYSTORE_PASSWORD` or the
      variable `RHIZOME_MANAGER_CERT_SHA256` is missing. It never falls back to a throwaway key;

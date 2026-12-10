@@ -4,7 +4,7 @@ Rhizome is a modular root framework for Android that runs **on top of** KernelSU
 APatch (it is never a root provider itself): a Rust daemon on the phone, an all-in-one manager
 app, plugin modules (APKs that add operations, enabled per app like LSPosed modules; no code hooking), and a `rhizome` CLI for the computer. Author: KeiraOMG0.
 
-> **Status: v0.11.0, early and under active development.** Expect rough edges, changing
+> **Status: v0.12.0, early and under active development.** Expect rough edges, changing
 > protocols between versions, and features that are still being worked on (see
 > [What still needs doing](#what-still-needs-doing)). Back up your device before installing.
 
@@ -70,7 +70,8 @@ Reports from Magisk and APatch users are very welcome: the checklist is in
 | No-root mode (`rhizome noroot start`) | 🧪 Verified on the emulator from a computer (35 checks); the Shizuku-started path is untested |
 | Settings screen / `rhizome settings`, update check, multi-user backup | 🧪 Settings, users and update check verified on the emulator; multi-user restore untested |
 | Linux / macOS CLI | 🧪 Linux build tested in WSL and CI; macOS builds and passes tests in CI, never run on a real Mac |
-| Module installs the manager app after boot | 🧪 Verified on the emulator (unreleased, v0.12) |
+| Module installs the manager app after boot | 🧪 Verified on the emulator |
+| Apply settings without a reboot (`rhizome daemon restart`) | 🧪 Verified on the emulator |
 | Release builds | ✅ Built and signed by GitHub Actions from a tag, with build attestations ([CI](docs/CI.md)) |
 
 ## What still needs doing
@@ -93,7 +94,7 @@ ID                Model         Android   Backend    State
 
 $ rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.11.0
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.12.0
 ```
 
 Every command accepts `--json`, `--device SERIAL` (or `$ANDROID_SERIAL`) and `--timeout SECS`.

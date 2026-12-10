@@ -24,9 +24,40 @@ class Bundling(unittest.TestCase):
         self.assertEqual(len(ba.check_module_version(f"version=v{ba.VERSION}\nversionCode=1{ba.VERSION_CODE}\n")), 1)
         self.assertEqual(len(ba.check_module_version("id=rhizome\n")), 2)
 
-    def test_repo_module_prop_matches(self):
-        prop = (ba.ROOT / "module" / "module.prop").read_text(encoding="utf-8")
-        self.assertEqual(ba.check_module_version(prop), [], "bump module/module.prop with build_apks.VERSION")
+    def test_zip_module_prop_is_stamped_from_version_env(self):
+        # The repo's module.prop says version=dev; the zip carries version.env's version.
+        import zipfile
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            out = tmp / "m.zip"
+            bm.build_zip(out, ba.ROOT / "module", b"x", b"y")
+            with zipfile.ZipFile(out) as z:
+                prop = z.read("module.prop").decode("utf-8")
+            self.assertEqual(ba.check_module_version(prop), [], prop)
+            self.assertEqual(bm.check_zip(out), [])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_versions_come_from_version_env(self):
+        import version
+        v, code = version.read()
+        self.assertEqual((ba.VERSION, ba.VERSION_CODE), (v, str(code)))
+        self.assertEqual(version.problems(), [], "run python scripts/version.py <version>")
+
+    def test_version_helpers(self):
+        import version
+        self.assertEqual(version.parse("# c\nRHIZOME_VERSION=1.2.3\nRHIZOME_VERSION_CODE=7\n"), ("1.2.3", 7))
+        with self.assertRaises(ValueError):
+            version.parse("RHIZOME_VERSION=1.2\nRHIZOME_VERSION_CODE=7\n")
+        with self.assertRaises(ValueError):
+            version.parse("RHIZOME_VERSION=1.2.3\nRHIZOME_VERSION_CODE=x\n")
+        cargo = '[workspace]\nmembers = []\n\n[workspace.package]\nedition = "2021"\nversion = "0.1.0"\n\n[dependencies]\nversion = "9"\n'
+        self.assertEqual(version.cargo_version(cargo), "0.1.0")
+        new = version.set_cargo_version(cargo, "0.2.0")
+        self.assertEqual(version.cargo_version(new), "0.2.0")
+        self.assertIn('version = "9"', new)  # only the workspace version changes
+        self.assertEqual(version.stamp_module_prop("id=r\nversion=dev\nversionCode=0\n", "1.2.3", 7), "id=r\nversion=v1.2.3\nversionCode=7\n")
+        self.assertIn('NAME = "1.2.3"', version.java_class("1.2.3", 7))
 
     def test_zip_is_reproducible(self):
         tmp = pathlib.Path(tempfile.mkdtemp())

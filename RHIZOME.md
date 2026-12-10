@@ -3,11 +3,11 @@
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
 
-**Status (v0.11.0, 2026-12-10):** M1–M8 are done, plus the all-in-one manager, manager advanced
+**Status (v0.12.0, 2026-12-10):** M1–M8 are done, plus the all-in-one manager, manager advanced
 mode, backup & restore, the Shizuku-compatible server (with coexistence), the module store, the
 advanced-tier terminal, boot & rescue, setup screen and bug reports, no-root mode, settings,
 and Linux/macOS CLIs built by CI. Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
-enforcing) up to v0.10.0; v0.11.0 is verified on the emulator and awaits the on-device pass.
+enforcing) up to v0.10.0; v0.11.0 and v0.12.0 are verified on the emulator and await the on-device pass.
 Magisk is verified on the emulator only; APatch is untested. See "Milestones" below for the
 status table and what is still open.
 
@@ -259,12 +259,13 @@ check/setup screen by hand) and in CI on Linux, Windows and macOS.
   (`users`, `--user N`), module template + author guide, store Pages scaffolding.
 - Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed releases (published automatically).
 
-### v0.12 (in progress)
+### v0.12.0 (2026-12-10)
 - The module zip carries a slim manager and installs it after boot when missing or older
   (docs/ONBOARDING.md#manager-installed-by-the-module); emulator-verified.
 - `daemon.restart`: apply settings without a reboot (`rhizome daemon restart`, `settings set --restart`,
   manager Settings button); supervisor restarts on exit code 75. Friendlier terminal-off guidance
   in the CLI and manager. Emulator-verified under service.sh.
+- Version in one place: `version.env` (+ `scripts/version.py`); releases publish automatically.
 
 ### Not planned
 - **In-process hooking** (Xposed/LSPosed/Vector-style). Owner decision 2026-12-09: too much to maintain; Rhizome

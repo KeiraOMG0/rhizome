@@ -53,7 +53,7 @@ final class BundledModule {
         }
     }
 
-    /** "rhizome-module-v0.11.0.zip" (the release asset's name). */
+    /** "rhizome-module-v<version>.zip" (the release asset's name). */
     String fileName() {
         return "rhizome-module-" + (version.startsWith("v") ? version : "v" + version) + (abi.equals("arm64-v8a") ? "" : "-" + abi) + ".zip";
     }

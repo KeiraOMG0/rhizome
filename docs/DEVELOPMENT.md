@@ -113,8 +113,12 @@ small modules, docs updated with architecture changes.
 
 ## Releasing
 
-1. Bump the version (scripts/build_apks.py `VERSION`/`VERSION_CODE`, Cargo.toml, module/module.prop,
-   the demo/example/manager version strings) and add a `## vX.Y.Z` section to CHANGELOG.md. Commit.
+1. Bump the version: `python scripts/version.py X.Y.Z` writes `version.env` (the single source,
+   version code +1) and syncs Cargo.toml / Cargo.lock. Everything else reads `version.env` when it
+   builds (the apps get the generated `dev.rhizome.client.RhizomeVersion`, the module zip a stamped
+   `module.prop`; the repo's `module/module.prop` says `version=dev`). Add a `## vX.Y.Z` section to
+   CHANGELOG.md, commit, then push the tag `vX.Y.Z`: GitHub Actions builds and publishes the release
+   (docs/CI.md). `python scripts/version.py --check` verifies the sync (CI runs it).
 2. `python scripts/release.py` builds everything and collects the assets in `dist/release/vX.Y.Z/`
    (module zip, manager APK, daemon binary, the CLIs found in `dist/cli/`, SHA256SUMS.txt, NOTES.md
    from the changelog). Locally it builds the host CLI, plus both Linux musl CLIs when cargo-zigbuild

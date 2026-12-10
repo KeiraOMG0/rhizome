@@ -75,18 +75,18 @@ def run(cmd, **kw):
 
 
 def version() -> str:
-    text = (ROOT / "scripts" / "build_apks.py").read_text(encoding="utf-8")
-    return re.search(r'^VERSION = "([^"]+)"', text, re.M).group(1)
+    """From version.env, the single source (scripts/version.py)."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import version as _version  # standard library only
+
+    return _version.read()[0]
 
 
 def check_versions(v: str) -> None:
-    prop = (ROOT / "module" / "module.prop").read_text(encoding="utf-8")
-    cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
-    problems = []
-    if f"version=v{v}" not in prop:
-        problems.append("module/module.prop")
-    if f'version = "{v}"' not in cargo:
-        problems.append("Cargo.toml")
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import version as _version
+
+    problems = list(_version.problems())
     if f"## v{v}" not in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"):
         problems.append("CHANGELOG.md (no section)")
     if problems:

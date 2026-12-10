@@ -3,7 +3,7 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
-## Unreleased (v0.12)
+## v0.12.0 (2026-12-10)
 
 New:
 - **The module installs the manager:** the zip carries a slim manager (no bundled zip, no
@@ -16,6 +16,8 @@ New:
   supervisor in about 1.5 s ([SETTINGS](docs/SETTINGS.md#applying-changes)).
 - `rhizome shell` explains a switched-off terminal step by step, listing only the steps still
   missing (and the manager's Terminal screen does the same).
+- **One version file:** `version.env` is the only place the version is set; `python scripts/version.py X.Y.Z`
+  syncs Cargo, and the apps and module zip read it at build time. CI checks it stays in sync.
 - Tagged releases are published automatically by GitHub Actions (no manual draft step).
 
 Fixed:

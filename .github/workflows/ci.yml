@@ -145,3 +145,5 @@ jobs:
           tar -xzf "$f" actionlint
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/actionlint" -color
+      - name: Version in sync (version.env, Cargo.toml, Cargo.lock)
+        run: python3 scripts/version.py --check

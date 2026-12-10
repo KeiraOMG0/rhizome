@@ -240,7 +240,7 @@ pub(crate) mod tests {
     #[test]
     fn real_apk_matches_keytool() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let apk = root.join("dist/rhizome-manager-v0.11.0.apk");
+        let apk = root.join(format!("dist/rhizome-manager-v{}.apk", env!("CARGO_PKG_VERSION")));
         let Ok(want) = std::fs::read_to_string(root.join("module/manager.cert")) else { return };
         if !apk.is_file() {
             return;

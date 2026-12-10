@@ -45,15 +45,14 @@ jobs:
         with:
           persist-credentials: false
       - id: v
-        name: Tag must match the version in the sources
+        name: Tag must match version.env
         run: |
-          v=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' scripts/build_apks.py)
-          [ -n "$v" ] || { echo "::error::no VERSION in scripts/build_apks.py"; exit 1; }
+          v=$(sed -n 's/^RHIZOME_VERSION=//p' version.env)
+          [ -n "$v" ] || { echo "::error::no RHIZOME_VERSION in version.env"; exit 1; }
           if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match VERSION $v in scripts/build_apks.py"; exit 1
+            echo "::error::tag $GITHUB_REF_NAME does not match RHIZOME_VERSION $v in version.env"; exit 1
           fi
-          grep -qx "version=v$v" module/module.prop || { echo "::error::module/module.prop is not v$v"; exit 1; }
-          grep -q "^version = \"$v\"" Cargo.toml || { echo "::error::Cargo.toml is not $v"; exit 1; }
+          python3 scripts/version.py --check || { echo "::error::Cargo.toml / Cargo.lock disagree with version.env (python scripts/version.py $v)"; exit 1; }
           grep -q "^## v$v" CHANGELOG.md || { echo "::error::CHANGELOG.md has no ## v$v section"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
 

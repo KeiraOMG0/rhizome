@@ -33,6 +33,8 @@ SHIZUKU = ROOT / "build" / "apps" / "shizuku-server.jar"  # from scripts/build_a
 MANAGER = ROOT / "build" / "apps" / "rhizome-manager-slim.apk"  # from scripts/build_apks.py
 MANAGER_ENTRY = "app/rhizome-manager.apk"
 MIN_API = "29"  # Android 10; bionic property callback API needs >= 26
+sys.path.insert(0, str(ROOT / "scripts"))
+import version as _version  # noqa: E402  (version.env)
 
 INSTALLER = "META-INF/com/google/android/update-binary"
 UPDATER = "META-INF/com/google/android/updater-script"
@@ -75,12 +77,18 @@ def add(z: zipfile.ZipFile, name: str, data: bytes) -> None:
 
 
 def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: bytes, arch: str = "arm64", shizuku: bytes = None,
-              manager: bytes = None) -> None:
+              manager: bytes = None, version: tuple = None) -> None:
+    """`version` = (X.Y.Z, code) stamped into module.prop; default: version.env."""
+    v, code = version or _version.read()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(module.rglob("*")):
             if f.is_dir() or f.name == ".gitkeep":
                 continue
-            add(z, f.relative_to(module).as_posix(), f.read_bytes())
+            name = f.relative_to(module).as_posix()
+            data = f.read_bytes()
+            if name == "module.prop":
+                data = _version.stamp_module_prop(data.decode("utf-8"), v, code).encode("utf-8")
+            add(z, name, data)
         add(z, "bin/rhizome-daemon", daemon)
         add(z, "bin/helper.jar", helper)
         if shizuku is not None:
@@ -185,8 +193,7 @@ def main() -> int:
         print(f"missing {HELPER}; run scripts/build_apks.py first", file=sys.stderr)
         return 1
 
-    prop = (MODULE / "module.prop").read_text(encoding="utf-8")
-    version = re.search(r"^version=(.+)$", prop, re.M).group(1).strip()
+    version = "v" + _version.read()[0]
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     suffix = "" if arch == "arm64" else f"-{args.abi}"

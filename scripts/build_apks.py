@@ -18,8 +18,9 @@ Downloads protobuf-javalite once into build/deps (SHA-1 checked against Maven Ce
 manager APK as assets/rhizome-module.zip (+ rhizome-module.properties: version, abi, sha256,
 size), so a user who installed only the app can save the matching module from its setup screen.
 No circular dependency: the zip needs module/manager.cert, which depends only on the signing
-key (computed first), and the helper/Shizuku jars, which are built before the apps. The build
-stops unless module/module.prop has version=v<VERSION> and versionCode=<VERSION_CODE>.
+key (computed first), and the helper/Shizuku jars, which are built before the apps. The version
+comes from version.env (scripts/version.py): the zip's module.prop is stamped with it, and the
+apps get it as the generated class dev.rhizome.client.RhizomeVersion.
 Releases use it; ABI x86_64 bundles the emulator test zip instead (do not distribute).
 
 Signing key: keys/rhizome.jks, created on first run with a random password stored in
@@ -42,8 +43,12 @@ APPS = ROOT / "android" / "apps"
 BUILD = ROOT / "build" / "apps"
 DIST = ROOT / "dist"
 KEYS = ROOT / "keys"
-VERSION = "0.11.0"
-VERSION_CODE = "11"
+sys.path.insert(0, str(ROOT / "scripts"))
+import version as _version  # noqa: E402  (version.env, the single source; standard library only)
+
+_V, _CODE = _version.read()
+VERSION = _V
+VERSION_CODE = str(_CODE)
 MIN_SDK = "29"
 TARGET_SDK = "34"
 PROTOBUF = "4.36.0"  # must match the protoc major/minor (protoc 36.x -> java 4.36.x)
@@ -232,7 +237,7 @@ def build_shizuku(android_jar, bt, proto_jar, gen):
 
 
 def check_module_version(prop_text: str) -> list:
-    """Problems that stop bundling: the bundled zip must be this app's version."""
+    """Problems that stop bundling: the bundled zip's (stamped) module.prop must be this app's version."""
     props = dict(l.split("=", 1) for l in prop_text.splitlines() if "=" in l)
     problems = []
     if props.get("version", "").strip() != f"v{VERSION}":
@@ -248,9 +253,6 @@ def bundle_module(abi: str) -> pathlib.Path:
     sys.path.insert(0, str(ROOT / "scripts"))
     import build_module  # same directory; standard library only
 
-    problems = check_module_version((ROOT / "module" / "module.prop").read_text(encoding="utf-8"))
-    if problems:
-        sys.exit("cannot bundle the module: " + "; ".join(problems))
     run(["cargo", "ndk", "-t", abi, "-P", build_module.MIN_API, "build", "-p", "rhizome-daemon", "--release"], cwd=ROOT)
     triple, arch = build_module.ABIS[abi]
     daemon = ROOT / "target" / triple / "release" / "rhizome-daemon"
@@ -259,6 +261,8 @@ def bundle_module(abi: str) -> pathlib.Path:
     build_module.build_zip(zip_path, ROOT / "module", daemon.read_bytes(), (BUILD / "helper.jar").read_bytes(), arch,
                            (BUILD / "shizuku-server.jar").read_bytes(), SLIM_MANAGER.read_bytes())
     problems = build_module.check_zip(zip_path)
+    with zipfile.ZipFile(zip_path) as z:
+        problems += check_module_version(z.read("module.prop").decode("utf-8"))
     if problems:
         sys.exit("module zip check failed: " + "; ".join(problems))
     data = zip_path.read_bytes()
@@ -348,6 +352,10 @@ def main() -> int:
     shutil.rmtree(gen, ignore_errors=True)
     gen.mkdir(parents=True)
     run(["protoc", f"--java_out=lite:{gen}", "-I", ROOT / "proto", ROOT / "proto" / "rhizome" / "v1" / "protocol.proto"])
+    # The version for the apps (version.env), next to the generated protocol classes.
+    vjava = gen / "dev" / "rhizome" / "client" / "RhizomeVersion.java"
+    vjava.parent.mkdir(parents=True, exist_ok=True)
+    vjava.write_text(_version.java_class(VERSION, int(VERSION_CODE)), encoding="utf-8", newline="\n")
 
     host_tests(proto_jar, gen)
     shizuku_host_tests(proto_jar, gen)

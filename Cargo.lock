@@ -774,7 +774,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rhizome-cli"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "clap",
  "libc",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "flate2",
  "prost",
@@ -802,7 +802,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-daemon"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libc",
  "prost",
@@ -816,7 +816,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-protocol"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -825,7 +825,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-store"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
