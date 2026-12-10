@@ -24,10 +24,16 @@ final class Apps {
     }
 
     static void forceStop(MainActivity a, String pkg, Runnable after) {
-        if (refuseSelf(a, pkg, "force-stop")) return;
-        Ui.confirm(a, "Force stop?", "Force stop " + Daemon.label(a, pkg) + " (" + pkg + ")? It may lose unsaved data.",
+        forceStop(a, pkg, 0, after);
+    }
+
+    /** apps.stop for Android user {@code user} (0 = the main user). */
+    static void forceStop(MainActivity a, String pkg, int user, Runnable after) {
+        if (user == 0 && refuseSelf(a, pkg, "force-stop")) return;
+        Ui.confirm(a, "Force stop?", "Force stop " + Daemon.label(a, pkg) + " (" + pkg + ")" + (user == 0 ? "" : " for user " + user)
+                        + "? It may lose unsaved data.",
                 "Force stop", true, () -> a.job(Daemon.caps("process.control"), Daemon.TIMEOUT_MS,
-                        c -> Daemon.appStop(c, pkg), (h, r) -> {
+                        c -> Daemon.appStop(c, pkg, user), (h, r) -> {
                             Ui.toast(a, "Stopped " + pkg);
                             after.run();
                         }, e -> Ui.error(a, "Not stopped", e)));

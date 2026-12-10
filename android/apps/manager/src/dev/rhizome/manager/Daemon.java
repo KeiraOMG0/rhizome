@@ -288,6 +288,15 @@ final class Daemon {
         return Capabilities.isDangerous(cap) || cap.startsWith("mod.");
     }
 
+    // ---- device
+
+    /** {@code device.info} (rhizome device info): manufacturer, codename, build, patch, kernel. */
+    static dev.rhizome.proto.Protocol.DeviceInfo deviceInfo(DaemonClient c) throws Exception {
+        need(c, "device.read", "device.info", "rhizome device info");
+        return expect(c.call("device.info", Request.newBuilder().setDeviceInfo(dev.rhizome.proto.Protocol.DeviceInfoRequest.getDefaultInstance())),
+                Response.ResultCase.DEVICE_INFO, "device.info").getDeviceInfo();
+    }
+
     // ---- grants
 
     static GrantList list(DaemonClient c) throws Exception {
@@ -300,8 +309,24 @@ final class Daemon {
                 Response.ResultCase.GRANT_LIST, "grants.revoke").getGrantList();
     }
 
+    /**
+     * {@code grants.set} (rhizome grant PKG --caps ...): stores an allow decision for an installed
+     * app with exactly {@code caps} (empty = the daemon's default, its non-dangerous ones) and
+     * answers its waiting request too. The daemon refuses capabilities an app may never hold.
+     */
+    static GrantList grantSet(DaemonClient c, String pkg, List<String> caps) throws Exception {
+        need(c, "grants.manage", "grants.set", "rhizome grant " + pkg + (caps.isEmpty() ? "" : " --caps " + String.join(",", caps)));
+        return expect(c.call("grants.set", Request.newBuilder().setGrantSet(dev.rhizome.proto.Protocol.GrantSetRequest.newBuilder().setPackage(pkg).addAllCapabilities(caps))),
+                Response.ResultCase.GRANT_LIST, "grants.set").getGrantList();
+    }
+
     static GrantList decide(DaemonClient c, String pendingId, boolean allow, boolean remember) throws Exception {
-        GrantDecideRequest d = GrantDecideRequest.newBuilder().setPendingId(pendingId).setAllow(allow).setRemember(remember).build();
+        return decide(c, pendingId, allow, remember, Collections.emptyList());
+    }
+
+    /** grants.decide with {@code caps} a subset of what was asked (empty = all of it). */
+    static GrantList decide(DaemonClient c, String pendingId, boolean allow, boolean remember, List<String> caps) throws Exception {
+        GrantDecideRequest d = GrantDecideRequest.newBuilder().setPendingId(pendingId).setAllow(allow).setRemember(remember).addAllCapabilities(caps).build();
         return expect(c.call("grants.decide", Request.newBuilder().setGrantDecide(d)),
                 Response.ResultCase.GRANT_LIST, "grants.decide").getGrantList();
     }
@@ -323,14 +348,29 @@ final class Daemon {
     // ---- apps (M2)
 
     static AppList apps(DaemonClient c, boolean includeSystem) throws Exception {
-        need(c, "packages.read", "apps.list", "rhizome apps list" + (includeSystem ? " --system" : ""));
-        return expect(c.call("apps.list", Request.newBuilder().setAppsList(AppsListRequest.newBuilder().setIncludeSystem(includeSystem))),
+        return apps(c, includeSystem, 0);
+    }
+
+    /** apps.list for Android user {@code user} (0 = the main user; see users.list). */
+    static AppList apps(DaemonClient c, boolean includeSystem, int user) throws Exception {
+        need(c, "packages.read", "apps.list", "rhizome apps list" + (includeSystem ? " --system" : "") + userFlag(user));
+        return expect(c.call("apps.list", Request.newBuilder().setAppsList(AppsListRequest.newBuilder().setIncludeSystem(includeSystem).setUser(user))),
                 Response.ResultCase.APP_LIST, "apps.list").getAppList();
     }
 
+    /** The CLI's {@code --user N}, empty for the main user. */
+    static String userFlag(int user) {
+        return dev.rhizome.manager.support.Requests.userFlag(user);
+    }
+
     static AppDetail appInfo(DaemonClient c, String pkg) throws Exception {
-        need(c, "packages.read", "apps.info", "rhizome apps info " + pkg);
-        return expect(c.call("apps.info", Request.newBuilder().setAppInfo(AppInfoRequest.newBuilder().setPackage(pkg))),
+        return appInfo(c, pkg, 0);
+    }
+
+    /** apps.info for Android user {@code user} (uid and data dir are that user's). */
+    static AppDetail appInfo(DaemonClient c, String pkg, int user) throws Exception {
+        need(c, "packages.read", "apps.info", "rhizome apps info " + pkg + userFlag(user));
+        return expect(c.call("apps.info", Request.newBuilder().setAppInfo(AppInfoRequest.newBuilder().setPackage(pkg).setUser(user))),
                 Response.ResultCase.APP_DETAIL, "apps.info").getAppDetail();
     }
 
@@ -347,8 +387,13 @@ final class Daemon {
     }
 
     static AppOpResult appStop(DaemonClient c, String pkg) throws Exception {
-        need(c, "process.control", "apps.stop", "rhizome apps stop " + pkg + " --confirm");
-        return expect(c.call("apps.stop", Request.newBuilder().setAppStop(AppStopRequest.newBuilder().setPackage(pkg))),
+        return appStop(c, pkg, 0);
+    }
+
+    /** apps.stop for Android user {@code user}. */
+    static AppOpResult appStop(DaemonClient c, String pkg, int user) throws Exception {
+        need(c, "process.control", "apps.stop", "rhizome apps stop " + pkg + userFlag(user) + " --confirm");
+        return expect(c.call("apps.stop", Request.newBuilder().setAppStop(AppStopRequest.newBuilder().setPackage(pkg).setUser(user))),
                 Response.ResultCase.APP_OP, "apps.stop").getAppOp();
     }
 
@@ -467,14 +512,20 @@ final class Daemon {
     }
 
     static FsWriteResult fsPush(DaemonClient c, FsPushRequest req, InputStream data, Consumer<Long> progress) throws Exception {
-        need(c, "files.write", "fs.push", "rhizome fs push <file> " + req.getPath() + (req.getOverwrite() ? " --force" : ""));
+        need(c, "files.write", "fs.push", "rhizome fs push <file> " + req.getPath() + (req.getOverwrite() ? " --force" : "")
+                + (req.getMakeParents() ? " -p" : "") + (req.getMode() != 0 ? " --mode " + String.format("%04o", req.getMode()) : ""));
         return expect(c.callUpload("fs.push", Request.newBuilder().setFsPush(req), counting(data, progress)), Response.ResultCase.FS_WRITE, "fs.push").getFsWrite();
     }
 
     static FsWriteResult fsMkdir(DaemonClient c, String path) throws Exception {
-        need(c, "files.write", "fs.mkdir", "rhizome fs mkdir " + path);
-        return expect(c.call("fs.mkdir", Request.newBuilder().setFsMkdir(FsMkdirRequest.newBuilder().setPath(path))),
-                Response.ResultCase.FS_WRITE, "fs.mkdir").getFsWrite();
+        return fsMkdir(c, FsMkdirRequest.newBuilder().setPath(path).build());
+    }
+
+    /** fs.mkdir with the CLI's -p (parents) and --mode. */
+    static FsWriteResult fsMkdir(DaemonClient c, FsMkdirRequest req) throws Exception {
+        need(c, "files.write", "fs.mkdir", "rhizome fs mkdir " + (req.getParents() ? "-p " : "")
+                + (req.getMode() != 0 ? "--mode " + String.format("%04o", req.getMode()) + " " : "") + req.getPath());
+        return expect(c.call("fs.mkdir", Request.newBuilder().setFsMkdir(req)), Response.ResultCase.FS_WRITE, "fs.mkdir").getFsWrite();
     }
 
     static FsWriteResult fsRemove(DaemonClient c, String path, boolean recursive) throws Exception {
@@ -502,54 +553,9 @@ final class Daemon {
         return expect(c.call("fs.chown", Request.newBuilder().setFsChown(req)), Response.ResultCase.FS_WRITE, "fs.chown").getFsWrite();
     }
 
-    /**
-     * Builds an fs.chown request from {@code user}, {@code user:group}, {@code :group} or
-     * {@code user:} (group = the user, as on Android), like the CLI's chown_request: numbers go
-     * to uid/gid, names to user/group for the daemon to resolve. Throws IllegalArgumentException
-     * with the reason.
-     */
+    /** The CLI's chown_request rules (see {@link dev.rhizome.manager.support.Requests#chown}). */
     static FsChownRequest chownRequest(String path, String spec) {
-        FsChownRequest.Builder b = FsChownRequest.newBuilder().setPath(path);
-        String s = spec.trim();
-        String user;
-        String group;
-        int colon = s.indexOf(':');
-        if (colon < 0) {
-            user = s;
-            group = null;
-        } else {
-            user = s.substring(0, colon);
-            group = s.substring(colon + 1);
-            if (group.contains(":")) throw new IllegalArgumentException("“" + s + "”: at most one “:” (user:group)");
-            if (group.isEmpty()) group = user;
-        }
-        if (!user.isEmpty()) chownPart(b, user, false);
-        if (group != null) {
-            if (group.isEmpty()) throw new IllegalArgumentException("“" + s + "”: give a user and/or a group");
-            chownPart(b, group, true);
-        } else if (user.isEmpty()) {
-            throw new IllegalArgumentException("Give a user and/or a group, e.g. 1000:1000");
-        }
-        return b.build();
-    }
-
-    private static void chownPart(FsChownRequest.Builder b, String part, boolean group) {
-        boolean valid = !part.isEmpty() && part.length() <= 255;
-        for (char ch : part.toCharArray()) {
-            valid &= (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
-        }
-        if (!valid) throw new IllegalArgumentException("“" + part + "” is not a user/group id or name");
-        long n = -1;
-        if (part.chars().allMatch(Character::isDigit) && part.length() <= 10) n = Long.parseLong(part);
-        if (n == 0xFFFFFFFFL) throw new IllegalArgumentException("4294967295 (-1) is not a valid id");
-        if (n >= 0 && n < 0xFFFFFFFFL) {
-            if (group) b.setGid((int) n).setSetGid(true);
-            else b.setUid((int) n).setSetUid(true);
-        } else if (group) {
-            b.setGroup(part);
-        } else {
-            b.setUser(part);
-        }
+        return dev.rhizome.manager.support.Requests.chown(path, spec);
     }
 
     // ---- manager advanced mode
@@ -646,8 +652,15 @@ final class Daemon {
      * daemon's stop grace (15 s) and a margin, like the CLI.
      */
     static PerfTraceInfo perfTrace(DaemonClient c, int durationMs, String preset, OutputStream out, Consumer<Long> progress) throws Exception {
+        return perfTrace(c, durationMs, preset, null, 0, out, progress);
+    }
+
+    /** perf.trace with a custom TraceConfig text ({@code config}, null = the preset) and buffer (0 = default). */
+    static PerfTraceInfo perfTrace(DaemonClient c, int durationMs, String preset, String config, int bufferKb, OutputStream out, Consumer<Long> progress) throws Exception {
         c.setReadTimeout(durationMs + 15_000 + 60_000);
-        PerfTraceRequest r = PerfTraceRequest.newBuilder().setDurationMs(durationMs).setPreset(preset).build();
+        PerfTraceRequest.Builder b = PerfTraceRequest.newBuilder().setDurationMs(durationMs).setPreset(preset).setBufferKb(bufferKb);
+        if (config != null) b.setConfig(config);
+        PerfTraceRequest r = b.build();
         long[] got = {0};
         Response meta = c.callDownload("perf.trace", Request.newBuilder().setPerfTrace(r), d -> {
             out.write(d);

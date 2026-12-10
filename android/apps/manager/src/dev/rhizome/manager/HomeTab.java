@@ -6,12 +6,14 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import dev.rhizome.proto.Protocol.DeviceInfo;
 import dev.rhizome.proto.Protocol.GrantList;
 import dev.rhizome.proto.Protocol.HelloResponse;
 
 /**
- * Daemon status from the handshake, apps waiting for approval (opens More > App access) and a
- * short capability summary (details in More > Capabilities).
+ * Daemon status from the handshake plus device.info ({@code rhizome device info}), apps waiting
+ * for approval (opens More > App access) and a short capability summary (details in
+ * More > Capabilities).
  */
 final class HomeTab extends MainActivity.Tab {
     private LinearLayout content;
@@ -29,18 +31,33 @@ final class HomeTab extends MainActivity.Tab {
         return scroll;
     }
 
+    /** What one Home session reads besides the handshake; each part may be missing. */
+    private static final class Status {
+        GrantList grants;
+        DeviceInfo device;
+    }
+
     @Override
     void refresh() {
         call(c -> {
+            Status st = new Status();
             try {
-                return Daemon.list(c);
+                st.grants = Daemon.list(c);
             } catch (dev.rhizome.client.DaemonClient.DaemonException e) {
-                return null; // status still shows without the grant list
+                st.grants = null; // status still shows without the grant list
             }
+            try {
+                st.device = Daemon.deviceInfo(c);
+            } catch (dev.rhizome.client.DaemonClient.DaemonException | Daemon.NotGranted e) {
+                st.device = null; // the handshake's facts are shown instead
+            }
+            return st;
         }, this::render, this::renderError);
     }
 
-    private void render(HelloResponse h, GrantList grants) {
+    private void render(HelloResponse h, Status st) {
+        GrantList grants = st.grants;
+        DeviceInfo di = st.device;
         content.removeAllViews();
         content.addView(Ui.colored(a, "●  Connected", 18, Ui.GREEN));
         if (grants != null && grants.getPendingCount() > 0) {
@@ -54,7 +71,7 @@ final class HomeTab extends MainActivity.Tab {
         String variant = h.getRootProviderVariant().isEmpty() ? "" : " (" + h.getRootProviderVariant() + ")";
         row("Manager", "Rhizome manager " + managerVersion());
         row("Daemon", h.getDaemonName() + " " + h.getDaemonVersion());
-        if (!managerVersion().equals(h.getDaemonVersion())) {
+        if (!BundledModule.strip(managerVersion()).equals(BundledModule.strip(h.getDaemonVersion()))) { // as Setup decides
             content.addView(Ui.colored(a, "The manager (" + managerVersion() + ") and the module's daemon ("
                     + h.getDaemonVersion() + ") are different versions. Update the older one.", 13, Ui.RED));
             TextView fix = Ui.colored(a, "Get the matching module  ›", 14, Ui.GREEN);
@@ -64,8 +81,15 @@ final class HomeTab extends MainActivity.Tab {
             content.addView(fix);
         }
         row("Root provider", Ui.provider(h) + variant);
-        row("Device", h.getModel());
+        if (di != null && !di.getManufacturer().isEmpty()) {
+            row("Device", di.getManufacturer() + " " + di.getModel() + (di.getDevice().isEmpty() ? "" : " (" + di.getDevice() + ")"));
+        } else {
+            row("Device", h.getModel());
+        }
         row("Android", h.getAndroidRelease() + " (API " + h.getAndroidApi() + ")");
+        if (di != null && !di.getSecurityPatch().isEmpty()) row("Security patch", di.getSecurityPatch());
+        if (di != null && !di.getKernelRelease().isEmpty()) row("Kernel", di.getKernelRelease());
+        if (di != null && !di.getBuildFingerprint().isEmpty()) row("Build", di.getBuildFingerprint());
         row("Architecture", h.getArchitecture());
         row("SELinux", Ui.selinux(h));
         if (!h.getVerifiedBoot().isEmpty()) row("Verified boot", h.getVerifiedBoot() + " (as reported)");
