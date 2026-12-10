@@ -14,7 +14,7 @@ Five bottom tabs, sized for narrow phones:
 | **Apps** | Installed apps: list, detail, actions, install an APK |
 | **Files** | File browser |
 | **Device** | Scrolling segments: Overview · Performance · Properties · Mounts · Services · Sources |
-| **More** | Menu: Processes · Modules · Logs · Capabilities · App access · Store | · Terminal
+| **More** | Menu: Processes · Modules · Logs · Capabilities · App access · Advanced mode · Store · Boot & rescue · Backup & restore · Terminal · Shizuku |
 
 Back leaves a detail view first, then a More screen (or a Device segment), then goes Home.
 Every daemon call runs off the UI thread. Long operations (uploads, downloads, traces, live
@@ -53,7 +53,7 @@ restart the activity, so jobs keep running.
 | More › Shizuku: on / off, servers, per-app allow (shell / root ⚠) / deny / revoke; prompt with the level choice | `shizuku [status/apps/allow [--root --confirm]/deny/revoke/enable/disable]` | `shizuku.*` ([SHIZUKU](SHIZUKU.md)) | grants.manage |
 | More › Terminal: shell / root selector (root: confirmation + warning banner), VT100 subset view, extra keys (Esc, Tab, Ctrl, arrows, ^C, ^D), resize on rotation / keyboard | `shell [--root]` | `terminal.open`, `terminal.open.root` (duplex stream) | terminal ⚠ / terminal.root ⚠ (advanced tier, off by default; [TERMINAL](TERMINAL.md)) |
 | More › Advanced mode: master switch, per-capability toggles (described from `capabilities.describe`), device-credential check to turn on | `manager advanced [status\|on\|off] [--caps]` | `manager.advanced.get/set` | device.read; set: grants.manage |
-| More › Store: repositories (add by URL + key after a fingerprint confirmation, remove), browse / search, module detail (root warning, signer, versions, changelogs), install, updates, update all ([STORE](STORE.md)) | `store repos/add/remove/search/info/install/updates/update` | HTTPS fetch in the manager (INTERNET permission; the daemon stays offline), `modules.list`, `apps.info`, then `fs.push` + `apps.install` | grants.manage, packages.read; install: files.write ⚠ + packages.manage ⚠ |
+| More › Store: repositories (add by URL + key after a fingerprint confirmation, remove), browse / search, module detail (root warning, signer, versions, changelogs), install, updates, update all ([STORE](STORE.md)) | `store repos/add/remove/search/info/install/updates/update` | HTTPS fetch in the manager (INTERNET permission; the daemon stays offline), `modules.list`, `apps.info`, then `apps.install` with `upload` | grants.manage, packages.read; install: packages.manage ⚠ |
 | More › Boot & rescue: timeline, boot reason, earlier boots' logs and last kernel log; disable all Rhizome modules, disable all root modules (lists them), undo last rescue, kill switch ([RESCUE](RESCUE.md)) | `boot [--previous N] [--kmsg]`, `rescue ...` | `boot.report`, `rescue.status`, `rescue.disable_modules/restore/killswitch` | boot.read; rescue ⚠ |
 | More › Backup & restore: pick user apps (search, multi-select), options (Android/data, obb, caches, no stop), folder (system folder picker), progress per app, cancel | `backup <pkg...> [-o dir] [--external] [--obb] [--include-cache] [--no-stop]` | `apps.list`; `backup.create` (download stream into a new document) | packages.read; backup ⚠ |
 | More › Backup & restore: pick .rzb files, preview each manifest, options (data only / APKs only, reinstall, downgrade, other signer), restore | `restore <file...> [--data-only/--apk-only] [--reinstall] [--allow-downgrade] [--force] --confirm` | `backup.restore` (upload stream) | backup ⚠ |
@@ -125,7 +125,11 @@ with only packages.manage ticked (upload path); Files › Owner (chown) with `sh
 command and only "off" works; `rhizome manager advanced status/on/off` from the PC; daemon.log
 and `logs device-operations` show each change; corrupt `manager.json` → starts off.
 
-See the report of milestone M8 (manager parity) for the lead's test list: Home/approvals,
-each Apps / Files / Device / More screen, refusals for dangerous actions (expected with the
-current daemon), live views stopping when leaving the screen, cancel of a long download and of
-a trace, rotation during an upload, dark and light theme.
+General: Home/approvals, each Apps / Files / Device / More screen, dangerous actions refused
+while advanced mode is off and working for the ticked capabilities when it is on, live views
+stopping when leaving the screen, cancel of a long download and of a trace, rotation during an
+upload, dark and light theme.
+
+Status on the owner's Pixel (v0.10.0, 2026-12-03): Home, Device (Overview, Performance), Files,
+More, Boot & rescue screens checked; advanced mode turned on from the app. Not yet checked on
+the device: backup/restore, terminal, Shizuku with real apps, store.

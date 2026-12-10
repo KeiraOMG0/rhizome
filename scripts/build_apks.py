@@ -88,7 +88,10 @@ def run(cmd, **kw):
     # never echo secrets (apksigner pass:<password> arguments)
     shown = ["pass:***" if str(c).startswith("pass:") else str(c) for c in cmd]
     print("+", " ".join(shown))
-    subprocess.run([str(c) for c in cmd], check=True, **kw)
+    try:
+        subprocess.run([str(c) for c in cmd], check=True, **kw)
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"command failed (exit {e.returncode}): {' '.join(shown)}")
 
 
 def fetch_protobuf() -> pathlib.Path:
@@ -115,12 +118,13 @@ def keystore():
         pw = secrets.token_urlsafe(24)
         run([jdk("keytool"), "-genkeypair", "-keystore", ks, "-storetype", "PKCS12", "-alias", ALIAS,
              "-keyalg", "EC", "-groupname", "secp256r1", "-sigalg", "SHA256withECDSA", "-validity", "10000",
-             "-dname", "CN=Rhizome", "-storepass", pw, "-keypass", pw])
+             "-dname", "CN=Rhizome", "-storepass:env", "RHIZOME_KS_PASS", "-keypass:env", "RHIZOME_KS_PASS"],
+            env={**os.environ, "RHIZOME_KS_PASS": pw})
         props.write_text(f"storePassword={pw}\n", encoding="utf-8")
         print(f"created signing key {ks}; back up {ks.name} and {props.name}")
     pw = props.read_text(encoding="utf-8").split("=", 1)[1].strip()
-    der = subprocess.run([jdk("keytool"), "-exportcert", "-keystore", str(ks), "-alias", ALIAS, "-storepass", pw],
-                         check=True, capture_output=True).stdout
+    der = subprocess.run([jdk("keytool"), "-exportcert", "-keystore", str(ks), "-alias", ALIAS, "-storepass:env", "RHIZOME_KS_PASS"],
+                         check=True, capture_output=True, env={**os.environ, "RHIZOME_KS_PASS": pw}).stdout
     return ks, pw, hashlib.sha256(der).hexdigest()
 
 
@@ -227,8 +231,11 @@ def build_app(name, android_jar, bt, proto_jar, gen, ks, pw):
     run([tool(bt, "zipalign"), "-p", "-f", "4", unsigned, aligned])
     DIST.mkdir(exist_ok=True)
     out = DIST / f"rhizome-{name}-v{VERSION}.apk"
-    run([tool(bt, "apksigner"), "sign", "--ks", ks, "--ks-key-alias", ALIAS, "--ks-pass", f"pass:{pw}",
-         "--key-pass", f"pass:{pw}", "--v4-signing-enabled", "false", "--out", out, aligned])
+    # The password goes through the environment, never argv: argv shows up in error messages
+    # (CalledProcessError) and in other processes' view of the command line.
+    os.environ["RHIZOME_KS_PASS"] = pw
+    run([tool(bt, "apksigner"), "sign", "--ks", ks, "--ks-key-alias", ALIAS, "--ks-pass", "env:RHIZOME_KS_PASS",
+         "--key-pass", "env:RHIZOME_KS_PASS", "--v4-signing-enabled", "false", "--out", out, aligned])
     print(f"wrote {out} ({out.stat().st_size} bytes)")
 
 

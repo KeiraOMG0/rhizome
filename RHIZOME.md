@@ -236,13 +236,23 @@ the all-in-one manager, manager advanced mode, app backup & restore (`.rzb`), mo
 commands sent by the host"; off by default, see docs/TERMINAL.md), boot report and rescue.
 
 ### Still open
-- On-device pass of v0.10.0 on the Pixel (manager advanced mode, backup, Shizuku with real apps, terminal, rescue).
-- Magisk on real phones; APatch anywhere (needs a KernelPatch device).
-- In-process hooking (Xposed/LSPosed-style, via Zygisk): modules cannot hook other apps' code yet.
-- A public module repository for the store, a module template and an author guide.
-- Rhizome without root (the original M8 idea: run through Shizuku or adb shell, read-only features).
-- Release automation (CI), in-app update checks, multi-user (backup and Shizuku handle user 0 only),
-  manager settings screens for config-only switches (terminal, self-enable).
+- On-device pass on the Pixel: backup/restore, terminal, Shizuku with real apps (v0.10.0 status, brightness/SSID,
+  boot report, rescue status and advanced mode are verified on the device, 2026-12-03).
+- Magisk on real phones; APatch anywhere (needs a KernelPatch device). Left to community testers.
+
+### v0.11 (in progress, one agent each, worktrees F:hizome-*)
+| Branch | Scope |
+|---|---|
+| v11-onboard | Module-missing setup screen (bundled module zip + GitHub link), bug-report bundle (`rhizome report`), issue templates |
+| v11-shizuku | Coexistence with the real Shizuku app, UserService, full API audit, real-app compatibility |
+| v11-noroot | Shell-level daemon without root (host-started over adb, or via Shizuku), read-only features |
+| v11-gaps | Settings screen (config switches), opt-in update check, multi-user backup, module template + author guide, store Pages scaffolding |
+| v11-linux | Linux (musl) and macOS-ready CLI builds; release script collects all CLIs |
+| v11-ci | GitHub Actions: CI on push/PR, tagged draft releases with secrets-based signing |
+
+### Not planned
+- **In-process hooking** (Xposed/LSPosed/Vector-style). Owner decision 2026-12-09: too much to maintain; Rhizome
+  modules add operations through the daemon and do not hook other apps' code. Use LSPosed/Vector alongside.
 
 **Future (after the core is stable):** wireless ADB, auto-discovery, `--device all`, incremental install, structured dumpsys, protobuf output, device profiles, module WebUI, host trust management.
 

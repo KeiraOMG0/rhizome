@@ -2,7 +2,7 @@
 
 Rhizome is a modular root framework for Android that runs **on top of** KernelSU, Magisk or
 APatch (it is never a root provider itself): a Rust daemon on the phone, an all-in-one manager
-app, LSPosed-style modules, and a `rhizome` CLI for the computer. Author: KeiraOMG0.
+app, plugin modules (APKs that add operations, enabled per app like LSPosed modules; no code hooking), and a `rhizome` CLI for the computer. Author: KeiraOMG0.
 
 > **Status: v0.10.0, early and under active development.** Expect rough edges, changing
 > protocols between versions, and features that are still being worked on (see
@@ -53,24 +53,29 @@ Reports from Magisk and APatch users are very welcome: the checklist is in
 | Daemon, app access approvals, manager app | ✅ Verified on device |
 | Apps, processes, files (incl. writes), diagnostics, performance + Perfetto | ✅ Verified on device |
 | Modules (normal + root workers, enable/disable, module logs) | ✅ Verified on device |
-| fs chown, brightness and Wi-Fi name readings | 🧪 Verified on the emulator, device test pending |
-| Manager advanced mode (the manager can do the changing actions) | 🧪 Built and tested from the CLI; in-app flow untested |
+| Brightness and Wi-Fi name readings | ✅ Verified on device |
+| fs chown | 🧪 Verified on the emulator |
+| Manager advanced mode (the manager can do the changing actions) | ✅ Turned on in the app on device; individual actions partly tested |
 | App backup & restore (`.rzb`) | 🧪 Verified on the emulator |
-| Shizuku-compatible server (Shizuku apps get shell or root through Rhizome) | 🧪 Verified on the emulator with a test client; real Shizuku apps not tried yet |
+| Shizuku-compatible server (Shizuku apps get shell or root through Rhizome) | 🧪 Servers run on device; app calls verified on the emulator with a test client; real Shizuku apps and coexistence with the Shizuku app being worked on |
 | Terminal (`rhizome shell`, advanced tier, off by default) | 🧪 Verified on the emulator |
-| Boot report and rescue | 🧪 Verified on the emulator |
+| Boot report and rescue | ✅ Boot report and rescue status on device; disable/undo/kill switch verified on the emulator |
 | Module store (signed repositories) | 🚧 Built; there is no public repository to use yet |
 
 ## What still needs doing
 
 - **Magisk and APatch need testing on real phones** (see above).
-- **On-device pass of the v0.10.0 features** (backup, Shizuku with real apps, terminal, rescue, advanced mode in the app).
-- **In-process hooking** (Xposed/LSPosed-style via Zygisk): modules cannot hook other apps' code yet.
-- **A public module repository** for the store, a module template and a module author guide.
-- **Rhizome without root** (read-only features through Shizuku or adb shell).
-- **Release automation and in-app update checks.**
-- **Multi-user**: backup and Shizuku handle the main user (user 0) only.
-- **Settings screens** in the manager for switches that are config-only today (terminal, self-enable of advanced mode).
+- **On-device tests** of backup/restore, the terminal and Shizuku with real apps.
+
+Being worked on for v0.11:
+- A setup screen when the module isn't installed (with the module zip bundled in the app), and a "Share bug report" button.
+- Shizuku: coexisting with the real Shizuku app, UserService support, testing with real apps.
+- Rhizome without root (shell-level features through adb or Shizuku).
+- A settings screen, an opt-in update check, multi-user backup, a module template, an author guide and a public module repository.
+- Linux and macOS builds of the CLI, and GitHub Actions builds.
+
+Not planned:
+- **In-process hooking** (Xposed-style). Rhizome won't reimplement LSPosed or Vector; use them alongside Rhizome.
 
 ## The CLI
 
