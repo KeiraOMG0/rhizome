@@ -1,0 +1,10 @@
+# GitHub issue chooser (docs/ONBOARDING.md). Blank issues are off so reports come with the
+# facts needed to act on them.
+blank_issues_enabled: false
+contact_links:
+  - name: Setup help (module missing, manager says "not running")
+    url: https://github.com/KeiraOMG0/rhizome/blob/master/docs/ONBOARDING.md
+    about: The manager app needs the Rhizome module flashed in KernelSU, Magisk or APatch, then a reboot. Read this first.
+  - name: Troubleshooting
+    url: https://github.com/KeiraOMG0/rhizome/blob/master/docs/TROUBLESHOOTING.md
+    about: Error messages and what they mean.

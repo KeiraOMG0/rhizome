@@ -2,6 +2,8 @@
 
 | Symptom | Meaning / fix |
 |---|---|
+| Manager shows a setup screen instead of Home ("module is not running", "not running", "blocked", "does not trust this app") | The manager cannot use the daemon; the screen says which case it is and what to do (flash the matching module, reboot). Details: [ONBOARDING.md](ONBOARDING.md). |
+| Reporting a bug | Attach a bug report: manager More › Setup & bug report › Share bug report, or `rhizome report` from a computer (works with the daemon down). Identifiers are removed; read it before sharing ([ONBOARDING.md](ONBOARDING.md#bug-report)). |
 | `DAEMON_UNAVAILABLE ... cannot reach the adb server` | Start it: `adb start-server`. Honors `ANDROID_ADB_SERVER_ADDRESS/PORT`. |
 | `DAEMON_UNAVAILABLE ... cannot reach the daemon socket` | Module not installed, daemon not running, or disabled. Check `/data/adb/rhizome/logs/supervisor.log` and `daemon.log`. Dev alternative: `--stdio-daemon` (DEVELOPMENT.md). |
 | `devices` shows `Backend: adb` | adb works but the daemon did not answer; same checks as above. |

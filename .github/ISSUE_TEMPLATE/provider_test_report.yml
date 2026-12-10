@@ -1,0 +1,69 @@
+name: Magisk / APatch test report
+description: Results of the provider checklist (docs/PROVIDERS.md). Only KernelSU is tested by the maintainer, so these reports matter.
+title: "[test] <Magisk|APatch> <version> on <device>"
+labels: ["provider-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow the [tester checklist](https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROVIDERS.md#tester-checklist-magisk--apatch) on a device with SELinux **enforcing**, then tick what worked and paste the outputs that did not.
+        Attach a bug report bundle too (`rhizome report`, or More › Setup & bug report › Share bug report).
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      options:
+        - Magisk
+        - Magisk fork (Alpha, Kitsune, ...)
+        - APatch
+        - Other (say which below)
+    validations:
+      required: true
+  - type: input
+    id: provider_version
+    attributes:
+      label: Provider version
+      placeholder: "Magisk 31.1 (31100)"
+    validations:
+      required: true
+  - type: input
+    id: rhizome_version
+    attributes:
+      label: Rhizome version (module zip and manager)
+      placeholder: "v0.11.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device, Android version, SELinux mode
+      placeholder: "Pixel 7, Android 15, enforcing"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist (docs/PROVIDERS.md)
+      options:
+        - label: "1. Install from the provider's app: the log says `Root provider: Magisk` / `APatch` and mentions the untested status; rebooted."
+        - label: "2. `supervisor.log`: the supervisor started (Magisk: a line about `sepolicy.rule`)."
+        - label: "3. `rhizome-daemon --check`: `detection:` shows the right provider, confidence and signals; `facts:` shows the version."
+        - label: "4. `/dev/rhizome` and `daemon.sock` labelled `u:object_r:magisk_file:s0`; daemon context `u:r:magisk:s0`."
+        - label: "5. From the PC: `rhizome devices` and `rhizome device info` show the provider and the daemon version."
+        - label: "6. The Rhizome manager app connects to the daemon."
+        - label: "7. No `avc: denied` for adbd/app → magisk `connectto` or magisk_file `sock_file write`."
+        - label: "8. Disabling the module stops the daemon after a reboot; removing it deletes `/data/adb/rhizome` and `/dev/rhizome`."
+        - label: "9. Magisk only: with \"Unable to find preinit dir\" in the install log, step 5 still works (live apply in `service.sh`)."
+        - label: "10. v0.10 features: `rescue status`, `boot`, `shizuku enable` + `status` (both servers), manager Advanced mode after the lock-screen check."
+        - label: "11. Optional: `rescue disable-modules --provider --confirm` then `rescue restore --confirm` undoes exactly that."
+  - type: textarea
+    id: failures
+    attributes:
+      label: Outputs of the steps that failed
+      description: Paste the command output (`--check`, `ls -Z`, avc lines, CLI errors).
+      render: text
+  - type: textarea
+    id: bundle
+    attributes:
+      label: Bug report bundle
+      description: Drag the `rhizome-report-….txt` file here.
