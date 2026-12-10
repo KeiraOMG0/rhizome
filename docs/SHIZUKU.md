@@ -7,8 +7,10 @@ needed: Rhizome runs its own implementation of the Shizuku *server* API. Sui (a 
 module that also implements the Shizuku server API) is the precedent. Rhizome shares no code with
 Sui: Sui is GPL-3.0, so only its documented behaviour was used as a reference.
 
-Status: implemented and host-tested. **Not yet verified on a device or emulator** (see the
-[emulator test plan](#emulator-test-plan)).
+Status: v0.10.0 verified on the Android 16 emulator with the test app (attach, getUid,
+newProcess, getSystemProperty, transactRemote, root level, revoke). v0.11 additions
+([coexistence](#coexistence-with-the-shizuku-app-and-sui), [user services](#user-services)) are
+host-tested only; `scripts/e2e_shizuku.sh` covers them on the emulator.
 
 ## Quick start
 
@@ -21,7 +23,9 @@ rhizome shizuku allow com.example.app  # or approve from the computer (shell lev
 rhizome shizuku allow com.example.app --root --confirm
 rhizome shizuku deny com.example.app   # remembered deny
 rhizome shizuku revoke com.example.app # forget: it asks again
-rhizome shizuku disable
+rhizome shizuku mode                   # the Shizuku app / Sui on this device; auto | always
+rhizome shizuku prefer com.example.app # Rhizome serves it even while the Shizuku app runs (--off: undo)
+rhizome shizuku disable                # if the Shizuku app's server runs, apps are handed over to it
 ```
 
 On the phone: **More › Shizuku** (switch it on or off, both servers, per-app decisions) and the
@@ -114,6 +118,110 @@ Both servers' stderr is a pipe that the daemon writes to `logs/shizuku-root.log`
 logs are readable with `logs.read` as `shizuku-root` / `shizuku-shell`. The daemon restarts a
 server that exits (backoff 2..32 s) and gives up after 5 failures without a 10-minute stable run.
 
+## Coexistence with the Shizuku app and Sui
+
+### What happens when two servers deliver to one app (research)
+
+Sources: RikkaApps/Shizuku-API 5ab1d6f, RikkaApps/Shizuku b844bc4, RikkaApps/Sui 2f5fd2a.
+
+- **First live binder wins.** `ShizukuProvider.handleSendBinder` (provider/.../ShizukuProvider.java)
+  returns at once when `Shizuku.pingBinder()` is true ("sendBinder is called when already a
+  living binder"). `Shizuku.onBinderReceived` (api/.../Shizuku.java) only replaces the binder when
+  the old one died (its `DEATH_RECIPIENT` sets it to null). So with the real Shizuku server and
+  Rhizome both running, whichever `sendBinder` reaches the app's provider first after the app
+  starts owns the app until the app restarts or that server dies. Both servers react to the same
+  event (Shizuku `BinderSender`: `IUidObserver` ACTIVE/CACHED/IDLE + `IProcessObserver`; Rhizome:
+  `IUidObserver` ACTIVE), so the winner is a race.
+- **Permission requests go to the winner.** `Shizuku.requestPermission` calls the binder the app
+  holds. The two servers keep separate approvals (Shizuku: its config + the `API_V23` runtime
+  permission; Rhizome: `shizuku.json`), so an app approved in Shizuku may show Rhizome's prompt
+  (or the reverse) depending on who won the race that time.
+- **The losing server is not told.** Neither server can see that its binder was ignored.
+- **No re-delivery after a server stops.** Shizuku's `BinderSender` keeps a uid/pid list and only
+  sends on a uid/process *start*. When Rhizome's server dies, its apps get `onBinderDead` and stay
+  without a binder until they restart, even though the Shizuku server runs.
+- **The Shizuku manager app breaks.** It declares the `moe.shizuku.privileged.api.shizuku`
+  provider (`ShizukuManagerProvider extends ShizukuProvider`, manager/AndroidManifest.xml) and gets
+  its own server's binder through it (`ShizukuService.sendBinderToManger`). Rhizome v0.10.0 treated
+  every app declaring a `<pkg>.shizuku` provider as a client, so it **also sent its binder to the
+  Shizuku app**. If Rhizome won, the Shizuku app held Rhizome's binder: its manager-only calls
+  (`getFlagsForUid`, `updateFlagsForUid`, `exit`, `attachUserService`) were refused, its status
+  and app list broke, and the real server's binder was ignored until the app was killed. This is
+  the collision the owner saw. Fixed in v0.11: Rhizome never delivers to it.
+- **Sui always wins.** `ShizukuProvider.onCreate` calls `Sui.init(pkg)` (unless the app opts
+  out), which asks Sui's bridge in system_server (`activity` service, code `_SUI`, action
+  `GET_BINDER`, module/.../systemserver/BridgeService.java). If it answers, `Sui.isSui()` is true
+  and `ShizukuProvider.call` ignores **every** `sendBinder` ("Are you using Shizuku and Sui at the
+  same time?"). Sui does not coexist with Shizuku: it pre-empts it in each app's own process. Apps
+  Sui hides (`isHidden`) get no Sui binder and accept `sendBinder` normally.
+
+### What Rhizome does (v0.11)
+
+`android/daemon/src/shizuku/coexist.rs`, decisions in the daemon's `shizuku.server.check`:
+
+| Situation | Rhizome delivers its binder to |
+|---|---|
+| neither the Shizuku app's server nor Sui active | every Shizuku app (as before) |
+| Shizuku server running or Sui installed, mode `auto` (default) | only the apps in `rhizome_serves` (`rhizome shizuku prefer <pkg>`) |
+| same, mode `always` | every Shizuku app (best effort: the first server to reach an app wins) |
+| the Shizuku app (`moe.shizuku.privileged.api`, or any app requesting `moe.shizuku.manager.permission.MANAGER`) | never, in any mode; `shizuku allow` / `prefer` refuse it |
+
+- **Detection** (daemon, root, every 5 s while enabled and on each delivery, cached 2 s): the
+  Shizuku server process by argv[0] `shizuku_server` (the starter's `--nice-name`,
+  manager/src/main/jni/starter.cpp), the Shizuku app in `packages.list`, Sui by module directory
+  `/data/adb/modules/{zygisk,riru}-sui` without `disable`/`remove`. The root server also probes
+  Sui's bridge (`sui_active` in status). Forks of Shizuku under another package are detected if
+  they keep the `shizuku_server` process name.
+- **Shizuku starts after Rhizome:** from then on Rhizome does not deliver to new app starts (mode
+  auto). Apps already attached to Rhizome keep working on Rhizome until they restart (a client
+  cannot be moved without killing it); `rhizome shizuku apps` shows them as running on a Rhizome
+  server.
+- **Shizuku stops while Rhizome runs:** the watcher sees it and asks both servers to deliver to
+  running clients not attached to them (`sweep`), so apps that lost Shizuku's binder get
+  Rhizome's at once (undecided apps still have to ask).
+- **Rhizome starts after Shizuku:** apps already holding Shizuku's binder ignore Rhizome's; in
+  mode auto Rhizome does not even try.
+- **Disable** (`shizuku.disable`): each server first gets `shizuku.server.shutdown` (it removes its
+  user services and destroys the processes it started, then exits), then it is killed. If the
+  Shizuku app's server runs, the daemon then runs a one-shot helper as root (`Main handover
+  <pkg>:<uid> …`, `Handover.java`): it reads the binder the Shizuku app holds from that app's own
+  provider (`call("getBinder")`, answered for callers holding INTERACT_ACROSS_USERS_FULL) and gives
+  it to each app that was attached to Rhizome with `sendBinder`. Their old binder is dead, so they
+  accept it and attach to the Shizuku server, which applies its own permissions. If the Shizuku
+  app holds no live binder, the helper logs that those apps reattach when restarted.
+- **Per app / global choice**: `rhizome shizuku prefer <pkg>` (manager: "Use Rhizome" on the app)
+  and `rhizome shizuku mode always` (manager: "Serve all apps anyway", with a warning). Both apply
+  from the app's next start; while the Shizuku server runs they are a race Rhizome may lose.
+
+## User services
+
+`Shizuku.bindUserService` / `unbindUserService` / `peekUserService` (API 10+), used by aShell
+and Inure among others, are implemented (`core/UserServices.java`, `UserServiceHost.java`,
+`UserServiceMain.java`), following upstream `UserServiceManager` / `UserServiceRecord`:
+
+- `addUserService(conn, args)` (approved callers; audited `addUserService <class>`): one record per
+  (caller uid, package, tag or class). The package must belong to the caller. A different
+  version code or a dead service replaces the record; `no-create` (peek) answers the running
+  version (API 13 clients) / -1, or 0 / 1 for older clients.
+- The service process: `app_process /system/bin --nice-name=<pkg>:<suffix>
+  dev.rhizome.shizuku.UserServiceMain --token= --package= --class= --uid=`, started by the server,
+  so with its uid and SELinux domain (root, or `u:r:shell:s0`). It loads the class from the app's
+  APK (`createPackageContextAsUser(INCLUDE_CODE | IGNORE_SECURITY)`; constructor `(Context)` or
+  `()`), exits when the server dies.
+- **Reporting back:** upstream relays through the Shizuku manager app's provider
+  (`sendUserService`). Rhizome has no app for that, so the service process asks the client app's
+  own ShizukuProvider for the server binder it holds (`getBinder`, the method the library uses
+  for multi-process apps) and calls `attachUserService(binder, {token})` on it. The server accepts
+  that only from its own uid and with a token it issued (random UUID), once.
+- Connections get `IShizukuServiceConnection.connected(binder)`. A non-daemon service is removed
+  when its last connection dies; a service that does not report back within 30 s is removed;
+  `removeUserService(remove=true)` sends `destroy` (16777115). Unlike upstream, Rhizome then kills
+  the process after 3 s, and kills a uid's services as soon as a decision means this server may
+  no longer serve it (revoke, deny, level change), so app code never keeps running as root/shell
+  after access is taken away. Shutdown kills them all. Limits: 16 per uid, 64 per server.
+- Not supported: `debuggable` (no JDWP options are passed), and user services of apps whose
+  provider cannot answer `getBinder` (an app without ShizukuProvider, or one using Sui).
+
 ## IShizukuService coverage
 
 | Method (code) | Rhizome |
@@ -123,18 +231,37 @@ server that exits (backoff 2..32 s) and gives up after 5 failures without a 10-m
 | `checkPermission` (5) | `IActivityManager.checkPermission` for the server's uid |
 | `newProcess` (8) | `Runtime.exec` as the server; `IRemoteProcess` (pipes for stdin/stdout/stderr, `waitFor`, `exitValue`, `destroy`, `alive`, `waitForTimeout`); destroyed when the client dies; audited (argv[0]) |
 | `getSystemProperty` (10), `setSystemProperty` (11) | via `android.os.SystemProperties`; set is audited (name) and limited by the level's SELinux rights |
-| `addUserService` (12), `removeUserService` (13) | **not supported yet**: `UnsupportedOperationException` |
+| `addUserService` (12), `removeUserService` (13) | [user services](#user-services); approved callers only |
 | `attachApplication` (18), legacy (14) | package checked against the calling uid; replies with `bindApplication` (version 13, or 12 for legacy clients; patch 6; uid; SELinux context; permission granted; rationale) |
 | `requestPermission` (15) | answered at once when decided, else a pending request + prompt; result via `dispatchRequestPermissionResult` (allowed, is-onetime) |
 | `checkSelfPermission` (16), `shouldShowRequestPermissionRationale` (17) | from the daemon's decision (rationale = denied) |
-| `exit` (101), `attachUserService` (102), `getFlagsForUid` (106), `updateFlagsForUid` (107) | refused (`SecurityException`): manager-only upstream, and Rhizome has no Shizuku manager |
+| `exit` (101), `getFlagsForUid` (106), `updateFlagsForUid` (107) | refused (`SecurityException`): manager-only upstream, and Rhizome has no Shizuku manager |
+| `attachUserService` (102) | only from this server's own uid with a token it issued (its user service processes); else `SecurityException` |
 | `dispatchPackageChanged` (103), `dispatchPermissionConfirmationResult` (105) | ignored (oneway; manager / Sui only) |
 | `isHidden` (104) | `false` |
 
-Not supported: user services (`bindUserService`), `rish` (needs the Shizuku manager app),
+Not supported: `rish` (needs the Shizuku manager app),
 multi-process client delivery (`ShizukuProvider.enableMultiProcessSupport` relies on the main
 process, which works; the broadcast to other processes is the app's own), secondary users'
 private apps (discovery uses user 0's PackageManager; delivery itself uses the uid's user).
+
+## App compatibility
+
+From the apps' public sources (calls of the Shizuku API they make). "Expected" means the calls are
+all implemented and covered by the test app; none of these apps was run against Rhizome yet.
+
+| App (source, commit) | Shizuku API used | With Rhizome |
+|---|---|---|
+| aShell (sunilpaulmathew/aShell 490094b) | permission flow, `bindUserService` (non-daemon, `ShellService`), `pingBinder` | expected (user services new in v0.11) |
+| Canta (samolego/Canta bbebcda) | permission flow, `ShizukuBinderWrapper` (transactRemote on IPackageManager), `getUid`, `Sui.init` | expected |
+| Hail (aistra0528/Hail 8a3b653) | permission flow, `ShizukuBinderWrapper`, `getUid`, `IShizukuService.newProcess` via the raw binder | expected |
+| Inure (Hamza417/Inure 8c7b192) | permission flow, `bindUserService` (non-daemon `UserService`), `ShizukuBinderWrapper`, `getVersion`, `getUid` | expected |
+| App Ops, Swift Backup, SystemUI Tuner | closed source (SystemUI Tuner's public repo predates its Shizuku support) | not known; any that checks that the Shizuku app is installed, or opens it, will not work |
+
+Typical uses, all supported: the permission flow (`requestPermission`, result listener,
+`checkSelfPermission`, `shouldShowRequestPermissionRationale`), `transactRemote` through
+`ShizukuBinderWrapper` + `SystemServiceHelper`, `newProcess`, user services, `getUid` /
+`getVersion` to tell root from adb.
 
 ## Known limitations
 
@@ -149,7 +276,11 @@ private apps (discovery uses user 0's PackageManager; delivery itself uses the u
 - A new approval level applies after the app restarts if it is already running on the other
   server (`shizuku apps` says so; force-stop the app to apply it now). Revocations apply at once
   (the app is stopped).
-- Not tested on a device or emulator yet.
+- With the Shizuku app's server running, Rhizome steps aside (mode auto); a per-app or global
+  choice to serve anyway is a race Rhizome can lose (see above). Apps attached to Rhizome when
+  Shizuku starts stay on Rhizome until they restart.
+- Sui pre-empts both servers in every app it does not hide.
+- v0.11 coexistence and user services are not verified on a device yet.
 
 ## Security model
 
@@ -189,6 +320,12 @@ Field range 110-119 (request body / response result), see `proto/rhizome/v1/prot
 | `shizuku.allow` / `shizuku.deny` / `shizuku.revoke` | `grants.manage` | `ShizukuSetRequest{package, level}` → `ShizukuAppList` |
 | `shizuku.decide` | `grants.manage` | `ShizukuDecideRequest{pending_id, allow, level, remember}` → `ShizukuAppList` |
 | `shizuku.enable` / `shizuku.disable` | `grants.manage` | `ShizukuEnableRequest` (or none) → `ShizukuStatus` |
+| `shizuku.coexist` (v0.11, field 170) | `grants.manage` | `ShizukuCoexistRequest{mode, package, rhizome_serves}` → `ShizukuStatus` |
+
+v0.11 also adds `ShizukuStatus.coexistence` (`ShizukuCoexistence{shizuku_installed,
+shizuku_running, shizuku_pid, sui_installed, sui_active, mode, yielding, rhizome_serves, note}`),
+`ShizukuApp.rhizome_serves`, `ShizukuServerInfo.user_services`, and on the internal channel
+`ShizukuServerMessage.{sui_active, user_services}` and the operation `shizuku.server.shutdown`.
 
 App states: `allowed`, `denied`, `undecided`, `pending`, `signer_changed`. Levels: `shell`
 (default), `root`. Internal (daemon ↔ server only, field 114 `ShizukuServerMessage`):
@@ -219,8 +356,12 @@ package name, and does not declare the client permission. Attribution is in [NOT
 - CLI: `crates/cli/src/shizuku.rs`. Manager: `Shizuku.java`, `ShizukuTab.java` (More ›
   Shizuku), `ShizukuPromptActivity.java`.
 - Test client: `android/apps/shizuku-test` (`dist/rhizome-shizuku-test-<v>.apk`), a hand-written
-  Shizuku client (provider, attach, requestPermission, newProcess, getSystemProperty,
-  transactRemote).
+  Shizuku client (provider with sendBinder + getBinder, attach, requestPermission,
+  checkSelfPermission, newProcess, getSystemProperty, getSELinuxContext, transactRemote, user
+  service bind / peek / call / remove). Steps can be run from adb: `am start -n
+  dev.rhizome.shizukutest/.MainActivity --es steps wait,status,request,...`.
+- Emulator end-to-end: `scripts/e2e_shizuku.sh` (refuses non-emulator serials; default
+  `emulator-5580`).
 
 ## Tests
 
@@ -229,7 +370,13 @@ package name, and does not declare the client permission. Attribution is in [NOT
   enable needs the capability; supervision with an in-process fake server: hello, status, scan,
   decision push, restart, unavailable shell level not retried, unusable level refused);
   `drop`/`spawn` command lines (unix only); core registry/capability; CLI parsing and JSON.
-- Java (host, `scripts/build_apks.py`): `ShizukuCoreTest` (codes, serving rule, decision cache,
+- Rust v0.11: `coexist` (process detection, packages/modules probe, delivery rule, modes),
+  `store` (coexistence settings persist), `tests` (stepping aside, per-app and global choice,
+  never the Shizuku app, status, refusals, watcher sweep when Shizuku stops, graceful shutdown
+  and handover on disable), `spawn::handover_command` (unix only), CLI `mode` / `prefer`.
+- Java (host, `scripts/build_apks.py`): `ShizukuCoreTest` (user services: bind, attach once,
+  peek, version replace, non-daemon removal, daemon survival, timeout, removeUid, dead service
+  restart, limits; Shizuku-app detection; codes, serving rule, decision cache,
   one-time allows, delivery bookkeeping, waiting requests, force-stop decisions, channel
   round-trips both ways, errors, close).
 
@@ -266,6 +413,9 @@ module built with the new jar, the manager, and `rhizome-shizuku-test`.
     SecurityException.
 12. Optional: a real Shizuku-API app (e.g. one built with `dev.rikka.shizuku:api:13.x`) works
     the same.
+13. v0.11: `scripts/e2e_shizuku.sh` automates 1-11 plus user services, the prompt (tapped through
+    `uiautomator`), and, with the Shizuku app installed and its server started, stepping aside
+    and the handover on disable.
 
 ## Sources
 
@@ -282,8 +432,20 @@ module built with the new jar, the manager, and `rhizome-shizuku-test`.
   version 12), `server/.../BinderSender.java` (process/uid observers, client discovery by the
   API_V23 permission, sending to all clients at start), `ShizukuUserServiceManager`,
   `starter` (rish / user services need the manager app). https://github.com/RikkaApps/Shizuku
-- RikkaApps/Sui (GPL-3.0): behaviour reference only (server without the Shizuku app, per-app
-  confirmation). https://github.com/RikkaApps/Sui
+- RikkaApps/Sui (GPL-3.0), commit 2f5fd2a: behaviour reference only (server without the Shizuku
+  app, per-app confirmation; `systemserver/BridgeService.java` bridge actions, `module.gradle`
+  module ids). https://github.com/RikkaApps/Sui
+- v0.11 coexistence / user services: Shizuku-API `provider/.../ShizukuProvider.java`
+  (`handleSendBinder`, `handleGetBinder`, Sui check in `call` / `onCreate`), `api/.../Sui.java`,
+  `api/.../Shizuku.java` (`onBinderReceived`, `bindUserService`, `peekUserService`,
+  `unbindUserService`), `server-shared/.../UserServiceManager.java`, `UserServiceRecord.java`,
+  `UserService.java`, `aidl/.../IShizukuServiceConnection.aidl`; Shizuku `server/.../BinderSender.java`,
+  `ShizukuService.java` (`sendBinderToManger`), `ShizukuUserServiceManager.java`,
+  `starter/.../ServiceStarter.java`, `manager/.../ShizukuManagerProvider.kt`,
+  `manager/src/main/AndroidManifest.xml`, `manager/src/main/jni/starter.cpp` (`shizuku_server`).
+- App usage: aShell 490094b (`utils/ShizukuShell.java`), Canta bbebcda
+  (`core/shizuku/ShizukuServices.kt`), Hail 8a3b653 (`utils/HShizuku.kt`), Inure 8c7b192
+  (`helpers/ShizukuServiceHelper.kt`).
 - AOSP `system/sepolicy/private/shell.te` (shell may not find `default_android_service`: no
   servicemanager rendezvous for a shell process; `zygote_exec` executable),
   `packages/modules/adb/daemon/main.cpp` (`drop_privileges` group list),
