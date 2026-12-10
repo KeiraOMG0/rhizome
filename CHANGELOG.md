@@ -3,8 +3,20 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
-## Unreleased (v0.11 gaps)
+## Unreleased (v0.11)
 
+New:
+- **Setup screen** when the daemon can't be reached (module missing, not rebooted, stopped, SELinux,
+  untrusted, version mismatch, no root manager). The manager carries the matching module zip: save it,
+  or hand it to KernelSU / KernelSU Next / APatch's installer ([ONBOARDING](docs/ONBOARDING.md)).
+- **Bug reports:** "Share bug report" in the manager and `rhizome report`, redacted (Wi-Fi names,
+  addresses, e-mails, serials, account names); GitHub issue templates.
+- **No-root mode:** the daemon runs as shell (uid 2000) without root, started from a computer
+  (`rhizome noroot start`) or by the manager through Shizuku ([NOROOT](docs/NOROOT.md)).
+- **Shizuku:** steps aside while the real Shizuku server or Sui runs (mode `auto`, per-app
+  `prefer`), hands apps back to Shizuku on disable, UserService support ([SHIZUKU](docs/SHIZUKU.md)).
+- **Linux and macOS CLI** builds (static musl for Linux); GitHub Actions CI and tagged draft
+  releases with build attestations ([CI](docs/CI.md)).
 - Daemon settings: `settings.get` / `settings.set` (new dangerous capability
   `settings.advanced`), manager More › Settings, `rhizome settings` ([SETTINGS](docs/SETTINGS.md)).
 - Opt-in update check in the manager (off by default) and `rhizome update check`
@@ -13,6 +25,16 @@ module and the manager app of the same version.
   user picker in the manager's Backup screen ([BACKUP § Multi-user](docs/BACKUP.md#multi-user)).
 - Module developer kit: `examples/module-template`, `examples/store-pages`,
   [MODULE_AUTHORS](docs/MODULE_AUTHORS.md).
+
+Fixed:
+- v0.10.0's Shizuku server also sent its binder to the Shizuku app itself, which could break the
+  Shizuku app until it restarted.
+- The Shizuku shell server's files moved to `/data/local/tmp/rhizome-shizuku` (they were in the
+  directory no-root mode uses, which the server wiped on start).
+- Release builds strip every local path (only the first `--remap-path-prefix` took effect); the
+  keystore password is passed to the signing tools through the environment, never on a command line.
+
+Not planned: in-process hooking (Xposed-style). Use LSPosed / Vector alongside Rhizome.
 
 ## v0.10.0 (2026-12-03)
 

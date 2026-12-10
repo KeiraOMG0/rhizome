@@ -61,22 +61,23 @@ Reports from Magisk and APatch users are very welcome: the checklist is in
 | fs chown | 🧪 Verified on the emulator |
 | Manager advanced mode (the manager can do the changing actions) | ✅ Turned on in the app on device; individual actions partly tested |
 | App backup & restore (`.rzb`) | 🧪 Verified on the emulator |
-| Shizuku-compatible server (Shizuku apps get shell or root through Rhizome) | 🧪 Servers run on device; app calls verified on the emulator with a test client; real Shizuku apps and coexistence with the Shizuku app being worked on |
+| Shizuku-compatible server (Shizuku apps get shell or root through Rhizome; steps aside for the real Shizuku) | 🧪 Verified on the emulator with a test client (42 checks incl. user services); real Shizuku apps and the coexistence path not tried yet |
 | Terminal (`rhizome shell`, advanced tier, off by default) | 🧪 Verified on the emulator |
 | Boot report and rescue | ✅ Boot report and rescue status on device; disable/undo/kill switch verified on the emulator |
-| Module store (signed repositories) | 🚧 Built; there is no public repository to use yet |
+| Module store (signed repositories) | 🚧 Built; there is no public repository to use yet (template in `examples/store-pages`) |
+| Setup screen, bundled module zip, bug reports (`rhizome report`) | 🧪 Verified on the emulator (unreleased) |
+| No-root mode (`rhizome noroot start`) | 🧪 Verified on the emulator from a computer (35 checks); the Shizuku-started path is untested (unreleased) |
+| Settings screen / `rhizome settings`, update check, multi-user backup | 🧪 Settings, users and update check verified on the emulator; multi-user restore untested (unreleased) |
+| Linux / macOS CLI | 🧪 Linux build tested in WSL; macOS untested (unreleased) |
 
 ## What still needs doing
 
 - **Magisk and APatch need testing on real phones** (see above).
 - **On-device tests** of backup/restore, the terminal and Shizuku with real apps.
 
-Being worked on for v0.11:
-- A setup screen when the module isn't installed (with the module zip bundled in the app), and a "Share bug report" button.
-- Shizuku: coexisting with the real Shizuku app, UserService support, testing with real apps.
-- Rhizome without root (shell-level features through adb or Shizuku).
-- A settings screen, an opt-in update check, multi-user backup, a module template, an author guide and a public module repository.
-- Linux and macOS builds of the CLI, and GitHub Actions builds.
+- **Shizuku with real apps** (aShell, Canta, Hail, Inure) and next to the real Shizuku app.
+- **No-root mode started through Shizuku** from the manager.
+- **A public module repository** (the scaffolding is in `examples/store-pages`).
 
 Not planned:
 - **In-process hooking** (Xposed-style). Rhizome won't reimplement LSPosed or Vector; use them alongside Rhizome.

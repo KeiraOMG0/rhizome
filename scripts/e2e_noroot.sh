@@ -47,7 +47,7 @@ contains "start reports started" "$out" '"started": true'
 contains "packages.read detected" "$out" '"packages.read"'
 
 out=$("$RHIZOME" noroot start --from "$FROM" $FORCE_FLAG --json 2>&1)
-contains "second start: already running" "$out" 'already running'
+contains "second start: already running" "$out" '"started": false'
 
 out=$("$RHIZOME" noroot status --json 2>&1)
 contains "status running" "$out" '"running": true'

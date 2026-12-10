@@ -91,7 +91,7 @@ Like the upstream server's `BinderSender`:
 | Level | Command | Identity |
 |---|---|---|
 | root | `CLASSPATH=<module>/bin/shizuku-server.jar app_process /system/bin dev.rhizome.shizuku.Main root` | uid 0, the root provider's domain |
-| shell | `rhizome-daemon --exec-as-shell -- app_process /system/bin dev.rhizome.shizuku.Main shell` with `CLASSPATH=/data/local/tmp/rhizome/shizuku-server.jar` | uid/gid 2000, adbd's groups, `u:r:shell:s0` |
+| shell | `rhizome-daemon --exec-as-shell -- app_process /system/bin dev.rhizome.shizuku.Main shell` with `CLASSPATH=/data/local/tmp/rhizome-shizuku/shizuku-server.jar` | uid/gid 2000, adbd's groups, `u:r:shell:s0` |
 
 **Shell level** (`android/daemon/src/shizuku/drop.rs`): the daemon re-executes itself with
 `--exec-as-shell`, which is handled first in `main` while the process is single-threaded:
@@ -108,7 +108,7 @@ Like the upstream server's `BinderSender`:
 Any failure exits with code 3 and one stderr line. The daemon then marks the shell level
 **unavailable** with that line as the reason and does not retry it. Root then answers undecided
 apps, and approving "shell" is refused (`CAPABILITY_UNAVAILABLE`). The jar is copied to
-`/data/local/tmp/rhizome/` (root-owned 0755/0644, `shell_data_file`), because the module
+`/data/local/tmp/rhizome-shizuku/` (root-owned 0755/0644, `shell_data_file`), because the module
 directory is not readable from `u:r:shell:s0`. This is the same place adb users put
 scrcpy-server.jar. Whoever can replace that copy is already shell, so a replaced copy gains
 nothing.

@@ -33,7 +33,11 @@ use crate::workers::{ProcessControl, Spawned, Spawner, WorkerSpec};
 pub const JAR_NAME: &str = "shizuku-server.jar";
 pub const MAIN_CLASS: &str = "dev.rhizome.shizuku.Main";
 const APP_PROCESS: &str = "/system/bin/app_process";
-const SHELL_DIR: &str = "/data/local/tmp/rhizome";
+/// Its own directory: /data/local/tmp/rhizome belongs to no-root mode (core::noroot::DIR), and
+/// this one is wiped and recreated on every start.
+const SHELL_DIR: &str = "/data/local/tmp/rhizome-shizuku";
+/// v0.10.0 put the jar in no-root mode's directory; removed if that is all it holds.
+const LEGACY_DIR: &str = "/data/local/tmp/rhizome";
 const LOG_MAX: u64 = 512 * 1024;
 
 /// `bin/shizuku-server.jar` next to the daemon, when installed (and app_process exists).
@@ -81,10 +85,27 @@ pub fn setups(jar: &Path, log_dir: Option<&Path>) -> Vec<ServerSetup> {
         .collect()
 }
 
+/// Removes v0.10.0's root-owned `<dir>/shizuku-server.jar` and the directory, only when the
+/// directory holds nothing else (it may be no-root mode's now).
+fn remove_legacy_dir(dir: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = std::fs::symlink_metadata(dir) else { return };
+    if !meta.is_dir() || meta.uid() != 0 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let names: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    if names.len() == 1 && names[0] == JAR_NAME {
+        let _ = std::fs::remove_file(dir.join(JAR_NAME));
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
 /// Copies the jar where the shell domain can read it: root-owned 0755 dir, 0644 file,
 /// `shell_data_file` label inherited from /data/local/tmp.
 fn shell_copy(jar: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
+    remove_legacy_dir(Path::new(LEGACY_DIR));
     let dir = Path::new(SHELL_DIR);
     let _ = std::fs::remove_dir_all(dir); // whatever shell may have put there
     std::fs::create_dir_all(dir)?;
@@ -258,7 +279,7 @@ mod tests {
         let (p, a, cp) = command(Level::Shell, Path::new("/m/bin/rhizome-daemon"), Path::new("/m/bin/shizuku-server.jar"));
         assert_eq!(p, PathBuf::from("/m/bin/rhizome-daemon"));
         assert_eq!(a, ["--exec-as-shell", "--", "/system/bin/app_process", "/system/bin", MAIN_CLASS, "shell"].map(OsString::from).to_vec());
-        assert_eq!(cp, OsString::from("/data/local/tmp/rhizome/shizuku-server.jar"));
+        assert_eq!(cp, OsString::from("/data/local/tmp/rhizome-shizuku/shizuku-server.jar"));
         // the shell server's command line parses back through drop::parse
         assert_eq!(super::super::drop::parse(&a).unwrap().unwrap()[0], OsString::from("/system/bin/app_process"));
     }
