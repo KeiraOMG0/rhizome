@@ -37,7 +37,9 @@ NOTES.md) and exits non-zero on any problem. --leak-name NAME adds a name to the
 
 Release notes: the version's section of CHANGELOG.md.
 Refuses to run with uncommitted changes (the tag must match what was built) unless --allow-dirty.
-Signing keys stay in keys/ (gitignored); nothing secret is uploaded. Standard library only.
+Signing keys stay in keys/ (gitignored); nothing secret is uploaded. This script never reads or
+passes the keystore password: build_apks.py gets it itself and hands it to apksigner/keytool
+through the environment, so it is in no command line or log printed here. Standard library only.
 """
 import argparse
 import gzip
