@@ -45,15 +45,18 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `grants.revoke` | `grants.manage` | `GrantRevokeRequest{package}` → `GrantList` |
 | `grants.decide` | `grants.manage` | `GrantDecideRequest{pending_id, allow, capabilities, remember}` → `GrantList` |
 
-| `apps.list` | `packages.read` | `AppsListRequest{include_system}` → `AppList` |
-| `apps.info` | `packages.read` | `AppInfoRequest{package}` → `AppDetail` |
+| `apps.list` | `packages.read` | `AppsListRequest{include_system, user}` → `AppList` |
+| `apps.info` | `packages.read` | `AppInfoRequest{package, user}` → `AppDetail` |
+| `users.list` | `packages.read` | none → `UserList{users: [UserEntry{id, name, running, unlocked, type}]}` (Android users; `user` fields elsewhere take these ids, [BACKUP § Multi-user](BACKUP.md#multi-user)) |
+| `settings.get` | `device.read` | none → `SettingsList` ([SETTINGS](SETTINGS.md)) |
+| `settings.set` | `grants.manage` (+ `settings.advanced` for a dangerous value) | `SettingsSetRequest{key, value}` → `SettingsList`; audited |
 | `apps.install` | `packages.manage` | `AppInstallRequest{path, allow_downgrade, delete_after}` → `AppOpResult`; with `upload = true, size` an **upload stream** (see below) |
 | `apps.uninstall` | `packages.manage` | `AppUninstallRequest{package, keep_data}` → `AppOpResult` |
 | `apps.enable` / `apps.disable` | `packages.manage` | `AppSetEnabledRequest{package}` → `AppOpResult` |
 
 | `apps.permission` | `packages.manage` | `AppPermissionSetRequest{package, permission, grant}` → `AppOpResult` |
 | `apps.storage` | `packages.read` | `AppStorageRequest{package}` → `AppStorage` |
-| `apps.stop` | `process.control` | `AppStopRequest{package}` → `AppOpResult` (force-stop) |
+| `apps.stop` | `process.control` | `AppStopRequest{package, user}` → `AppOpResult` (force-stop) |
 | `process.list` | `process.read` | `ProcessListRequest` → `ProcessList` |
 | `process.info` | `process.read` | `ProcessInfoRequest{pid}` → `ProcessDetail` |
 | `process.signal` | `process.control` | `ProcessSignalRequest{pid, signal}` → `ProcessSignalResult` |
@@ -90,7 +93,7 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `shizuku.status` / `shizuku.enable` / `shizuku.disable` | `grants.manage` | `ShizukuStatusRequest` / `ShizukuEnableRequest` (or no body) → `ShizukuStatus` ([SHIZUKU](SHIZUKU.md)) |
 | `shizuku.apps` / `shizuku.allow` / `shizuku.deny` / `shizuku.revoke` / `shizuku.decide` | `grants.manage` | `ShizukuAppsRequest` (or no body) / `ShizukuSetRequest{package, level}` / `ShizukuDecideRequest{pending_id, allow, level, remember}` → `ShizukuAppList` |
 | `backup.create` | `backup` | `BackupCreateRequest{package, user, no_stop, include_external, include_obb, include_cache, allow_system, compression_level}` → `BackupCreateInfo{package, file_name, version_code, version_name, estimated_bytes, parts, apks, manifest_json, stopped, warnings}` + **download stream** (the `.rzb` archive, [BACKUP](BACKUP.md)) |
-| `backup.restore` | `backup` | **upload stream** (a `.rzb` archive) with `BackupRestoreRequest{user, reinstall, force, data_only, apk_only, allow_downgrade, allow_system, expected_package}` → `BackupRestoreResult{package, installed, install_message, restored_parts, entries, bytes, uid, selinux, warnings, manifest_json}` |
+| `backup.restore` | `backup` | **upload stream** (a `.rzb` archive) with `BackupRestoreRequest{user (restore into; may differ from the backup's), reinstall, force, data_only, apk_only, allow_downgrade, allow_system, expected_package}` → `BackupRestoreResult{package, installed, install_message, restored_parts, entries, bytes, uid, selinux, warnings, manifest_json}` |
 | `backup.inspect` | `backup` | **upload stream** (an archive, or empty with `path` set) with `BackupInspectRequest{path, head_only, max_entries}` → `BackupInspectResult{manifest_json, package, version_code, version_name, created_at_ms, parts, complete, verified, problems, entries, entries_truncated}` |
 
 **Dispatch is registry-driven (A1).** Every operation is one row in the operation registry

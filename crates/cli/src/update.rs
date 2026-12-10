@@ -43,7 +43,9 @@ pub struct Release {
 
 pub fn parse_release(bytes: &[u8]) -> Result<Release, String> {
     let v: Value = serde_json::from_slice(bytes).map_err(|e| format!("not a GitHub release: {e}"))?;
-    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    // Control characters (except newline and tab) are dropped, so a release text cannot send
+    // escape sequences to the terminal.
+    let s = |k: &str| clean(v.get(k).and_then(Value::as_str).unwrap_or_default());
     let tag = s("tag_name");
     if tag.is_empty() {
         return Err("not a GitHub release: no tag_name".into());
@@ -58,12 +60,16 @@ pub fn parse_release(bytes: &[u8]) -> Result<Release, String> {
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
-                .filter_map(|x| Some((x.get("name")?.as_str()?.to_string(), x.get("browser_download_url")?.as_str()?.to_string())))
+                .filter_map(|x| Some((clean(x.get("name")?.as_str()?), x.get("browser_download_url")?.as_str()?.to_string())))
                 .filter(|(_, u)| u.starts_with("https://github.com/"))
                 .collect()
         })
         .unwrap_or_default();
     Ok(Release { tag, name: s("name"), url, body: s("body"), published_at: s("published_at"), assets })
+}
+
+fn clean(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect()
 }
 
 /// `v1.2.3`, `1.2.3`, `1.2.3-rc1` -> ((1, 2, 3), is_prerelease). `None` when not a version.
@@ -162,5 +168,7 @@ mod tests {
         assert!(parse_release(b"{}").is_err());
         assert!(parse_release(b"<html>").is_err());
         assert!(parse_release(br#"{"tag_name":"v1","html_url":"https://evil.example/"}"#).is_err());
+        let r = parse_release(br#"{"tag_name":"v1","body":"a\u001b[31mred\n\tb"}"#).unwrap();
+        assert_eq!(r.body, "a[31mred\n\tb", "escape sequences are dropped, newline and tab kept");
     }
 }
