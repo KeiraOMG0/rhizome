@@ -18,6 +18,7 @@ import dev.rhizome.shizuku.core.Channel;
  * <pre>
  * root:  CLASSPATH=bin/shizuku-server.jar app_process /system/bin dev.rhizome.shizuku.Main root
  * shell: rhizome-daemon --exec-as-shell -- app_process /system/bin dev.rhizome.shizuku.Main shell
+ * (handover: the same with "handover &lt;pkg&gt;:&lt;uid&gt; …", see Handover)
  * </pre>
  * stdin/stdout carry the daemon channel (frames only); logs go to stderr, which the daemon
  * writes to logs/shizuku-&lt;level&gt;.log. Exits 3 when this level cannot work here (the daemon
@@ -29,6 +30,16 @@ public final class Main {
     public static void main(String[] args) {
         FileOutputStream rawOut = new FileOutputStream(FileDescriptor.out);
         System.setOut(System.err); // keep stray prints out of the frame stream
+        if (args.length > 0 && "handover".equals(args[0])) {
+            int code;
+            try {
+                code = Handover.run(java.util.Arrays.copyOfRange(args, 1, args.length));
+            } catch (Throwable t) {
+                System.err.println("handover failed: " + t);
+                code = 1;
+            }
+            System.exit(code);
+        }
         String level = args.length > 0 ? args[0] : "";
         int expected = "root".equals(level) ? 0 : "shell".equals(level) ? 2000 : -1;
         if (expected < 0) {

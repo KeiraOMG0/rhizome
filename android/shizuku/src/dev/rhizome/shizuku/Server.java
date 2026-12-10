@@ -1,5 +1,6 @@
 package dev.rhizome.shizuku;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -13,6 +14,7 @@ import android.os.RemoteException;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +29,7 @@ import dev.rhizome.proto.Protocol.ShizukuServerMessage;
 import dev.rhizome.shizuku.core.Channel;
 import dev.rhizome.shizuku.core.Codes;
 import dev.rhizome.shizuku.core.Policy;
+import dev.rhizome.shizuku.core.UserServices;
 
 /**
  * Rhizome's implementation of {@code moe.shizuku.server.IShizukuService} (Shizuku server API 13),
@@ -52,6 +55,11 @@ final class Server extends Binder implements Hidden.UidListener {
     });
     private final Map<IBinder, String> descriptors = new WeakHashMap<>();
     private final Map<String, boolean[]> clientKinds = new LinkedHashMap<>();
+    private final UserServices userServices = new UserServices(new UserServiceHost());
+    /** Processes started by newProcess, destroyed at shutdown (each also dies with its client). */
+    private final Map<java.lang.Process, Boolean> processes = Collections.synchronizedMap(new WeakHashMap<>());
+    private volatile long suiCheckedAt;
+    private volatile boolean suiActive;
 
     Server(String level, Context ctx, Channel channel) {
         this.level = level;
@@ -105,7 +113,11 @@ final class Server extends Binder implements Hidden.UidListener {
                 for (ShizukuPolicyEntry e : m.getPolicyList()) applyDecision(e, m.getOnetime());
                 return ShizukuServerMessage.getDefaultInstance();
             case "shizuku.server.status":
-                return ShizukuServerMessage.newBuilder().setLevel(level).setServerUid(Process.myUid()).setDetail(Hidden.seLinuxContext()).setVersion(Codes.SERVER_VERSION).addAllClients(attached()).build();
+                return ShizukuServerMessage.newBuilder().setLevel(level).setServerUid(Process.myUid()).setDetail(Hidden.seLinuxContext()).setVersion(Codes.SERVER_VERSION).addAllClients(attached())
+                        .setUserServices(userServices.count()).setSuiActive(suiActive()).build();
+            case "shizuku.server.shutdown":
+                shutdownGracefully();
+                return ShizukuServerMessage.getDefaultInstance();
             case "shizuku.server.scan":
                 return ShizukuServerMessage.newBuilder().addAllClients(scan()).build();
             case "shizuku.server.sweep":
@@ -114,6 +126,35 @@ final class Server extends Binder implements Hidden.UidListener {
             default:
                 throw new UnsupportedOperationException("unknown operation " + op);
         }
+    }
+
+    /** Sui probe (root server only; cached 10 s). */
+    private boolean suiActive() {
+        if (!Policy.ROOT.equals(level)) return false;
+        long now = System.currentTimeMillis();
+        if (now - suiCheckedAt > 10_000) {
+            suiActive = Hidden.suiActive();
+            suiCheckedAt = now;
+        }
+        return suiActive;
+    }
+
+    /** The daemon is turning the feature off: nothing privileged may outlive this server. */
+    private void shutdownGracefully() {
+        System.err.println("shizuku " + level + ": shutting down (" + userServices.count() + " user service(s))");
+        userServices.removeAll();
+        synchronized (processes) {
+            for (java.lang.Process p : processes.keySet()) p.destroy();
+        }
+        Thread exit = new Thread(() -> {
+            try {
+                Thread.sleep(300); // let the answer reach the daemon
+            } catch (InterruptedException ignored) {
+                // exit now
+            }
+            System.exit(0);
+        }, "rhizome-exit");
+        exit.start();
     }
 
     private void applyDecision(ShizukuPolicyEntry e, boolean onetime) {
@@ -131,6 +172,12 @@ final class Server extends Binder implements Hidden.UidListener {
             }
             // allowed at a level this server cannot serve: the app must reattach to the other server
             if (after.allowed() && !can && !clients.isEmpty()) stop = true;
+        }
+        // user services run the app's code with this server's identity, even after the app
+        // itself is gone (daemon mode): they go as soon as this server may not serve the app
+        if (!policy.mayServe(uid)) {
+            int n = userServices.removeUid(uid);
+            if (n > 0) System.err.println("shizuku: uid " + uid + " can no longer use the " + level + " server; removed its " + n + " user service(s)");
         }
         if (stop) {
             String pkg = clients.get(0).packageName;
@@ -166,6 +213,7 @@ final class Server extends Binder implements Hidden.UidListener {
             if (pi.requestedPermissions != null) for (String p : pi.requestedPermissions) if (Codes.CLIENT_PERMISSION.equals(p)) perm = true;
             if (pi.providers != null) for (android.content.pm.ProviderInfo p : pi.providers) if ((pi.packageName + Codes.PROVIDER_SUFFIX).equals(p.authority)) provider = true;
             if (!perm && !provider) continue;
+            if (Codes.isShizukuManager(pi.packageName, pi.requestedPermissions)) continue; // a server's manager, not a client
             ShizukuClientInfo.Builder b = ShizukuClientInfo.newBuilder().setPackage(pi.packageName).setUid(pi.applicationInfo == null ? 0 : pi.applicationInfo.uid).setHasPermission(perm).setHasProvider(provider).setApiVersion(-1);
             ShizukuClientInfo a = attachedBy.get(pi.packageName);
             if (a != null) b.addAllPids(a.getPidsList()).setApiVersion(a.getApiVersion());
@@ -223,7 +271,7 @@ final class Server extends Binder implements Hidden.UidListener {
         if (pkgs == null) return;
         for (String pkg : pkgs) {
             boolean[] kind = clientKind(pkg);
-            if (!kind[0] && !kind[1]) continue;
+            if (!kind[0] && !kind[1]) continue; // not a client, or the Shizuku app itself (kind[2])
             ShizukuServerMessage r = ask("shizuku.server.check", uid, 0, pkg, 0);
             if (!r.getDeliver()) continue;
             if (!kind[1]) {
@@ -279,6 +327,7 @@ final class Server extends Binder implements Hidden.UidListener {
                     if (cmd == null || cmd.length == 0) throw new IllegalArgumentException("empty command");
                     audit(uid, pid, "newProcess " + cmd[0]);
                     java.lang.Process p = Runtime.getRuntime().exec(cmd, env, dir == null ? null : new File(dir));
+                    processes.put(p, Boolean.TRUE);
                     Policy.Client c = policy.client(pid);
                     RemoteProcess rp = new RemoteProcess(p, c == null ? null : (IBinder) c.app);
                     reply.writeNoException();
@@ -304,9 +353,32 @@ final class Server extends Binder implements Hidden.UidListener {
                     reply.writeNoException();
                     return true;
                 }
-                case Codes.ADD_USER_SERVICE:
-                case Codes.REMOVE_USER_SERVICE:
-                    throw new UnsupportedOperationException("Shizuku user services are not supported by Rhizome yet");
+                case Codes.ADD_USER_SERVICE: {
+                    IBinder conn = data.readStrongBinder();
+                    Bundle args = data.readInt() != 0 ? Bundle.CREATOR.createFromParcel(data) : null;
+                    int result = addUserService(uid, pid, conn, args);
+                    reply.writeNoException();
+                    reply.writeInt(result);
+                    return true;
+                }
+                case Codes.REMOVE_USER_SERVICE: {
+                    IBinder conn = data.readStrongBinder();
+                    Bundle args = data.readInt() != 0 ? Bundle.CREATOR.createFromParcel(data) : null;
+                    int result = removeUserService(uid, conn, args);
+                    reply.writeNoException();
+                    reply.writeInt(result);
+                    return true;
+                }
+                case Codes.ATTACH_USER_SERVICE: {
+                    // upstream: the manager app's relay; here: our own user service processes,
+                    // which run with this server's uid and know a token only this server issued
+                    if (uid != Process.myUid()) throw new SecurityException("Rhizome: attachUserService is for Rhizome's user service processes only");
+                    IBinder service = data.readStrongBinder();
+                    Bundle opts = data.readInt() != 0 ? Bundle.CREATOR.createFromParcel(data) : new Bundle();
+                    if (!userServices.attach(opts.getString(Codes.US_TOKEN), service)) throw new IllegalArgumentException("unknown or already attached user service token");
+                    reply.writeNoException();
+                    return true;
+                }
                 case Codes.ATTACH_APPLICATION_LEGACY: {
                     IBinder app = data.readStrongBinder();
                     String pkg = data.readString();
@@ -353,6 +425,48 @@ final class Server extends Binder implements Hidden.UidListener {
             }
             return true;
         }
+    }
+
+    // ---- user services (docs/SHIZUKU.md "User services")
+
+    private void checkOwnPackage(int uid, String pkg) {
+        String[] pkgs = ctx.getPackageManager().getPackagesForUid(uid);
+        if (pkg == null || pkgs == null || !Arrays.asList(pkgs).contains(pkg)) throw new SecurityException("package " + pkg + " does not belong to uid " + uid);
+    }
+
+    @SuppressWarnings("deprecation") // getParcelable(String): the typed overload is API 33+
+    private static ComponentName component(Bundle b) {
+        if (b == null) throw new IllegalArgumentException("options is null");
+        b.setClassLoader(ComponentName.class.getClassLoader());
+        ComponentName cn = b.getParcelable(Codes.US_COMPONENT);
+        if (cn == null) throw new IllegalArgumentException("component is null");
+        return cn;
+    }
+
+    private int addUserService(int uid, int pid, IBinder conn, Bundle b) throws Exception {
+        ComponentName cn = component(b);
+        checkOwnPackage(uid, cn.getPackageName());
+        UserServices.Args a = new UserServices.Args();
+        a.packageName = cn.getPackageName();
+        a.className = cn.getClassName();
+        a.tag = b.getString(Codes.US_TAG);
+        a.processSuffix = b.getString(Codes.US_PROCESS_NAME);
+        a.versionCode = b.getInt(Codes.US_VERSION_CODE, 1);
+        a.daemon = b.getBoolean(Codes.US_DAEMON, true);
+        a.noCreate = b.getBoolean(Codes.US_NO_CREATE, false);
+        a.debuggable = b.getBoolean(Codes.US_DEBUGGABLE, false);
+        a.use32Bit = b.getBoolean(Codes.US_USE_32_BIT, false);
+        Policy.Client c = policy.client(pid);
+        if (!a.noCreate) audit(uid, pid, "addUserService " + a.className);
+        return userServices.add(uid, c == null ? Codes.SERVER_VERSION : c.apiVersion, conn, a, System.currentTimeMillis());
+    }
+
+    private int removeUserService(int uid, IBinder conn, Bundle b) {
+        ComponentName cn = component(b);
+        checkOwnPackage(uid, cn.getPackageName());
+        // clients before API 13.1.4 do not send the flag: remove by default, like upstream
+        boolean remove = !b.containsKey(Codes.US_REMOVE) || b.getBoolean(Codes.US_REMOVE);
+        return userServices.remove(uid, conn, cn.getPackageName(), cn.getClassName(), b.getString(Codes.US_TAG), remove);
     }
 
     private boolean serves(int uid, int pid) {
@@ -477,7 +591,12 @@ final class Server extends Binder implements Hidden.UidListener {
         }
     }
 
+    /** The daemon closed the channel (it stopped or died): clean up before exiting. */
     void shutdown() {
+        userServices.removeAll();
+        synchronized (processes) {
+            for (java.lang.Process p : processes.keySet()) p.destroy();
+        }
         delivery.shutdownNow();
         try {
             delivery.awaitTermination(1, TimeUnit.SECONDS);
