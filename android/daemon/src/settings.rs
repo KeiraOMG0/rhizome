@@ -312,11 +312,24 @@ pub struct Settings {
     lock: Mutex<()>,
     /// Whether the file watcher (watch.rs) is running.
     watching: AtomicBool,
+    /// The file's problems as last logged by the watcher (logged again only when they change).
+    reported: Mutex<Vec<String>>,
 }
 
 impl Settings {
     pub fn new(path: Option<PathBuf>, running: Config) -> Self {
-        Self { path, running: RwLock::new(running), lock: Mutex::new(()), watching: AtomicBool::new(false) }
+        Self { path, running: RwLock::new(running), lock: Mutex::new(()), watching: AtomicBool::new(false), reported: Mutex::new(Vec::new()) }
+    }
+
+    /// `problems` unless they are the ones reported last time (the watcher sees the file after
+    /// every save, including the daemon's own; the same problems need not be logged again).
+    pub fn changed_problems(&self, problems: Vec<String>) -> Vec<String> {
+        let mut last = self.reported.lock().unwrap_or_else(|p| p.into_inner());
+        if *last == problems {
+            return Vec::new();
+        }
+        *last = problems.clone();
+        problems
     }
 
     /// The config in force now (live keys as last applied; next-start keys as at the start).
@@ -359,7 +372,9 @@ impl Settings {
                 }
             }
         }
-        (c, parsed.problems)
+        // At start an invalid value means the default; here the running value stays.
+        let problems = parsed.problems.into_iter().map(|p| p.replace(", using default", ", keeping the running value")).collect();
+        (c, problems)
     }
 
     /// Makes `target`'s live keys (only `only`, if given; else also the diagnostics source
@@ -811,6 +826,16 @@ mod tests {
         assert!(s.reload_apply(&apply).is_err());
         assert_eq!(s.running().terminal.max_sessions, 5);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_same_problems_are_reported_once() {
+        let s = Settings::new(None, Config::default());
+        let p = vec!["line 1: x".to_string()];
+        assert_eq!(s.changed_problems(p.clone()), p);
+        assert!(s.changed_problems(p.clone()).is_empty());
+        assert!(s.changed_problems(vec![]).is_empty(), "no problems: nothing to log");
+        assert_eq!(s.changed_problems(p.clone()), p, "back again: logged again");
     }
 
     #[test]

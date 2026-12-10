@@ -138,12 +138,13 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &SettingsArgs, timeout: Duration, log:
     // --restart only helps a daemon that does not apply settings live (v0.12).
     let asked_restart = matches!(&a.cmd, Some(SettingsCmd::Set { restart: true, .. }));
     let restart_now = asked_restart && !list.live_apply;
+    let reloaded = op == "settings.reload";
     if restart_now && cli.json {
-        print(&list, true);
+        print(&list, true, reloaded);
     } else if restart_now {
         println!("Changed {} in {}.", list.changed_key, list.config_path);
     } else {
-        print(&list, cli.json);
+        print(&list, cli.json, reloaded);
         if asked_restart && !cli.json {
             println!("\n(--restart skipped: this daemon applies settings when they are saved.)");
         }
@@ -160,9 +161,9 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &SettingsArgs, timeout: Duration, log:
 }
 
 /// The line(s) after a change: what the daemon did with it.
-pub fn change_summary(l: &v1::SettingsList, cli_device: &str) -> Vec<String> {
+pub fn change_summary(l: &v1::SettingsList, cli_device: &str, reloaded: bool) -> Vec<String> {
     let mut out = Vec::new();
-    if l.changed_key.is_empty() && !l.live_apply {
+    if l.changed_key.is_empty() && !reloaded {
         return out;
     }
     let entry = l.settings.iter().find(|e| e.key == l.changed_key);
@@ -186,7 +187,7 @@ pub fn change_summary(l: &v1::SettingsList, cli_device: &str) -> Vec<String> {
     out
 }
 
-fn print(l: &v1::SettingsList, json: bool) {
+fn print(l: &v1::SettingsList, json: bool, reloaded: bool) {
     if json {
         let s: Vec<_> = l
             .settings
@@ -209,7 +210,7 @@ fn print(l: &v1::SettingsList, json: bool) {
         );
         return;
     }
-    let summary = change_summary(l, "");
+    let summary = change_summary(l, "", reloaded);
     for line in &summary {
         println!("{line}");
     }
@@ -231,7 +232,7 @@ fn print(l: &v1::SettingsList, json: bool) {
         println!("{line}");
     }
     for p in &l.problems {
-        println!("config problem: {p}{}", if l.live_apply { " (the running value is kept)" } else { "" });
+        println!("config problem: {p}");
     }
     if !l.writable {
         println!("\nThe daemon has no config file to change (started without --config).");
@@ -279,7 +280,7 @@ mod tests {
             applied: vec!["daemon.log_level: info -> debug".into()],
             ..Default::default()
         };
-        let s = change_summary(&l, "");
+        let s = change_summary(&l, "", false);
         assert_eq!(s, ["Changed daemon.log_level in /data/adb/rhizome/config: applied.", "  daemon.log_level: info -> debug"]);
         assert!(!s.concat().contains("restart"));
         let f = footer(&l);
@@ -287,19 +288,20 @@ mod tests {
         assert!(f[0].contains("read when the daemon starts"), "{f:?}");
         l.changed_key = "daemon.autostart".into();
         l.applied.clear();
-        assert!(change_summary(&l, "")[0].contains("read when the daemon starts"));
-        // A reload with nothing new.
+        assert!(change_summary(&l, "", false)[0].contains("read when the daemon starts"));
+        // A reload with nothing new; a plain list says nothing.
         l.changed_key.clear();
-        assert_eq!(change_summary(&l, ""), ["Reloaded /data/adb/rhizome/config: nothing to apply."]);
+        assert_eq!(change_summary(&l, "", true), ["Reloaded /data/adb/rhizome/config: nothing to apply."]);
+        assert!(change_summary(&l, "", false).is_empty());
         l.reload_pending = true;
         assert!(footer(&l)[0].contains("rhizome settings reload"));
 
         // A v0.12 daemon: no live_apply, no applies; the old restart hint.
         let old = v1::SettingsList { settings: vec![entry("daemon.log_level", "debug", "info", "")], changed_key: "daemon.log_level".into(), restart_required: true, config_path: "c".into(), ..Default::default() };
-        assert!(change_summary(&old, " --device x")[0].contains("`rhizome daemon restart --device x`"));
+        assert!(change_summary(&old, " --device x", false)[0].contains("`rhizome daemon restart --device x`"));
         assert!(footer(&old)[0].contains("rhizome daemon restart"));
         let listed = v1::SettingsList { changed_key: String::new(), ..old };
-        assert!(change_summary(&listed, "").is_empty());
+        assert!(change_summary(&listed, "", false).is_empty());
     }
 
     #[test]

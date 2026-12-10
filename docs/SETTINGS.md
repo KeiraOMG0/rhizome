@@ -62,6 +62,15 @@ daemon.log (`settings.set ... applied (...)`, `settings.reload by ...`, and
 `audit settings.reload peer=file-watcher ...` for the watcher), and `settings.set` /
 `settings.reload` are in the audit trail (`operations.log`).
 
+Verified on the Android 16 emulator (daemon as root with `--boot --config --state-dir`, SELinux
+permissive): terminal on then `rhizome shell --root` without a restart; terminal.root / terminal
+off closing open sessions with the reason; log level change visible in daemon.log; a lower
+`daemon.max_connections` refusing the next connection while the open one finished; `files.allow_protected`
+on/off; `manager.allow_self_advanced` off ending a self-enabled advanced mode (a host-enabled one
+kept); a hand edit applied by the watcher with invalid lines reported and kept; the manager's
+Settings screen saying **Applied**; the v0.12 CLI against this daemon and this CLI against a
+v0.12 daemon (restart hints).
+
 ### daemon.restart
 
 `daemon.restart` stays (e.g. to start the helper, workers and Shizuku servers afresh, or to apply

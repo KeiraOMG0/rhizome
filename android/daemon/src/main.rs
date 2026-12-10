@@ -481,7 +481,7 @@ mod unix_main {
                         Ok(l) => {
                             info!("settings.reload by {peer_class}: {}", if l.applied.is_empty() { "nothing changed".to_string() } else { format!("applied ({})", l.applied.join("; ")) });
                             for p in &l.problems {
-                                warn!("config: {p} (the running value is kept)");
+                                warn!("config: {p}");
                             }
                         }
                         Err(e) => warn!("settings.reload by {peer_class} failed: {} {}", e.code.as_str(), e.reason),
@@ -561,8 +561,8 @@ mod unix_main {
             let apply = |old: &Config, new: &Config| self.apply_settings(old, new);
             match self.settings.reload_apply(&apply) {
                 Ok((applied, problems)) => {
-                    for p in &problems {
-                        warn!("config: {p} (the running value is kept)");
+                    for p in &self.settings.changed_problems(problems) {
+                        warn!("config: {p}");
                     }
                     if !applied.is_empty() {
                         info!("audit settings.reload peer=file-watcher result=ok applied: {}", applied.join("; "));

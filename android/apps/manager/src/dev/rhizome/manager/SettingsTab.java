@@ -236,7 +236,7 @@ final class SettingsTab extends MainActivity.Tab {
             }
             render(h, l);
             StringBuilder msg = new StringBuilder(l.getAppliedCount() == 0 ? "Nothing to apply." : String.join("\n", l.getAppliedList()));
-            for (String p : l.getProblemsList()) msg.append("\n\nNot applied (the running value is kept): ").append(p);
+            for (String p : l.getProblemsList()) msg.append("\n\nNot applied: ").append(p);
             Ui.info(a, "Config file applied", msg.toString());
         }, ex -> Ui.error(a, "Not applied", ex));
     }

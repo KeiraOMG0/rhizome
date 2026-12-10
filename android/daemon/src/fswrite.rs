@@ -162,6 +162,8 @@ pub fn audit_details(req: &rhizome_protocol::v1::Request) -> String {
         }
         Some(B::ManagerAdvancedSet(r)) if r.enabled => format!("enabled=true capabilities={}", if r.capabilities.is_empty() { "all".to_string() } else { target(&r.capabilities.join(",")) }),
         Some(B::ManagerAdvancedSet(_)) => "enabled=false".into(),
+        Some(B::SettingsSet(r)) => format!("key={} value={}", target(&r.key), target(&r.value)),
+        Some(B::SettingsReload(_)) => "config file".into(),
         _ => "(no body)".into(),
     }
 }
