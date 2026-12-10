@@ -11,6 +11,7 @@ mod files;
 mod logs;
 mod manager;
 mod modules;
+mod noroot;
 mod perf;
 mod process;
 mod shell;
@@ -135,6 +136,12 @@ enum Cmd {
         /// Bytes kept from the end of each log (default 65536, at most 1048576).
         #[arg(long, default_value_t = 0)]
         max_bytes: u32,
+    },
+    /// Rhizome without root (docs/NOROOT.md): start / stop / status of the daemon running as
+    /// shell (uid 2000). Other commands use it when the root daemon is not there.
+    Noroot {
+        #[command(subcommand)]
+        cmd: noroot::NorootCmd,
     },
     /// Recover from bad modules: status, disable-modules [--provider], restore, killswitch on|off.
     /// Works without the daemon (over adb with root) when it is down (docs/RESCUE.md).
@@ -523,7 +530,12 @@ fn main() -> ExitCode {
 fn connect(cli: &Cli, adb: &AdbServer, serial: &str, requested: &[&str], timeout: Duration) -> Result<Client<std::net::TcpStream>, ApiError> {
     match &cli.stdio_daemon {
         Some(cmd) => connect_daemon_exec(adb, serial, cmd, requested, timeout),
-        None => connect_daemon(adb, serial, requested, timeout),
+        // No root daemon socket: use the no-root daemon if one runs (docs/NOROOT.md); if none
+        // does either, the root daemon's error stands.
+        None => connect_daemon(adb, serial, requested, timeout).or_else(|e| match e.code {
+            rhizome_core::ErrorCode::DaemonUnavailable => rhizome_core::noroot::connect(adb, serial, requested, timeout).map_err(|_| e),
+            _ => Err(e),
+        }),
     }
 }
 
@@ -602,6 +614,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         }
         Cmd::Store(a) => store::run(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Boot { previous, kmsg, max_bytes } => boot::run(cli, &adb, *previous, *kmsg, *max_bytes, timeout, log.as_ref()),
+        Cmd::Noroot { cmd } => noroot::run(cli, &adb, cmd, timeout),
         Cmd::Rescue { cmd, offline } => rescue::run(cli, &adb, cmd, *offline, timeout, log.as_ref()),
         Cmd::Backup(a) => backup::backup(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Restore(a) => backup::restore(cli, &adb, a, timeout, log.as_ref()),
@@ -709,6 +722,18 @@ mod tests {
         assert!(matches!(Cli::try_parse_from(["rhizome", "rescue", "status"]).unwrap().cmd, Cmd::Rescue { cmd: RescueCmd::Status, .. }));
         assert!(Cli::try_parse_from(["rhizome", "rescue", "killswitch", "maybe"]).is_err());
         assert!(Cli::try_parse_from(["rhizome", "rescue", "restore", "--confirm"]).is_ok());
+    }
+
+    #[test]
+    fn noroot_commands_parse() {
+        use super::noroot::NorootCmd;
+        use super::{Cli, Cmd};
+        use clap::Parser;
+        let c = Cli::try_parse_from(["rhizome", "noroot", "start", "--from", "m.zip", "--restart"]).unwrap();
+        assert!(matches!(&c.cmd, Cmd::Noroot { cmd: NorootCmd::Start { from: Some(_), restart: true, force: false } }));
+        assert!(matches!(Cli::try_parse_from(["rhizome", "noroot", "stop", "--purge"]).unwrap().cmd, Cmd::Noroot { cmd: NorootCmd::Stop { purge: true } }));
+        assert!(matches!(Cli::try_parse_from(["rhizome", "noroot", "status", "--json"]).unwrap().cmd, Cmd::Noroot { cmd: NorootCmd::Status }));
+        assert!(Cli::try_parse_from(["rhizome", "noroot"]).is_err());
     }
 
     #[test]

@@ -93,6 +93,12 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32, StoreError> {
 
 /// Extracts one entry (stored or deflated) via the central directory.
 pub fn zip_entry(data: &[u8], want: &str) -> Result<Vec<u8>, StoreError> {
+    zip_entry_limited(data, want, MAX_MANIFEST)
+}
+
+/// [`zip_entry`] with an explicit size limit for the extracted entry (e.g. a daemon binary in a
+/// module zip, docs/NOROOT.md).
+pub fn zip_entry_limited(data: &[u8], want: &str, limit: usize) -> Result<Vec<u8>, StoreError> {
     const EOCD: u32 = 0x0605_4b50;
     const CDH: u32 = 0x0201_4b50;
     const LFH: u32 = 0x0403_4b50;
@@ -124,12 +130,12 @@ pub fn zip_entry(data: &[u8], want: &str) -> Result<Vec<u8>, StoreError> {
         }
         let start = local + 30 + u16_at(data, local + 26)? as usize + u16_at(data, local + 28)? as usize;
         let raw = data.get(start..start.checked_add(csize).ok_or_else(|| err("size"))?).ok_or_else(|| err("entry runs past the end"))?;
-        if usize_ > MAX_MANIFEST {
+        if usize_ > limit {
             return Err(err(format!("{want} is too large")));
         }
         return match method {
             0 => Ok(raw.to_vec()),
-            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, MAX_MANIFEST).map_err(|e| err(format!("{want}: inflate failed: {e:?}"))),
+            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, limit).map_err(|e| err(format!("{want}: inflate failed: {e:?}"))),
             m => Err(err(format!("{want}: unsupported compression method {m}"))),
         };
     }
