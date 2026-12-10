@@ -91,9 +91,12 @@ and puts it into the manager as `assets/rhizome-module.zip` plus
   `versionName`, and every copy is checked against the SHA-256.
 - **Same bytes as the release asset.** The zip is deterministic (fixed timestamps), so
   `release.py`, which runs `build_module.py` afterwards, writes the identical file.
-- **Size:** the v0.10.0 zip is 2.64 MB; the manager APK grows by about that (3.47 MB with it).
+- **Size:** the module zip is about 2.7 MB; the manager APK grows by about that. With no-root
+  mode's `lib/arm64-v8a/librhizome_daemon.so` as well, the v0.11 manager is about 6 MB (the
+  daemon is in it twice; open item).
 - Without the flag the manager has no bundled zip and offers the GitHub button only.
-  **Releases must pass `--bundle-module`** (one-line change in `scripts/release.py`).
+  `scripts/release.py` and the release workflow (`.github/workflows/release.yml`) pass
+  `--bundle-module arm64-v8a`.
 - `--bundle-module x86_64` bundles the emulator test zip (do not distribute). The screen warns
   when the zip's ABI is not one of the phone's.
 

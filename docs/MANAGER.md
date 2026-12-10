@@ -14,7 +14,7 @@ Five bottom tabs, sized for narrow phones:
 | **Apps** | Installed apps: list, detail, actions, install an APK |
 | **Files** | File browser |
 | **Device** | Scrolling segments: Overview · Performance · Properties · Mounts · Services · Sources |
-| **More** | Menu: Processes · Modules · Logs · Capabilities · App access · Advanced mode · Store · Boot & rescue · Backup & restore · Terminal · Shizuku · Setup & bug report · Settings |
+| **More** | Menu: Processes · Modules · Logs · Capabilities · App access · Advanced mode · Store · Boot & rescue · Backup & restore · Terminal · Shizuku · Setup & bug report · Settings · No-root mode |
 
 Back leaves a detail view first, then a More screen (or a Device segment), then goes Home.
 Every daemon call runs off the UI thread. Long operations (uploads, downloads, traces, live
@@ -57,6 +57,7 @@ restart the activity, so jobs keep running.
 | More › Store: repositories (add by URL + key after a fingerprint confirmation, remove), browse / search, module detail (root warning, signer, versions, changelogs), install, updates, update all ([STORE](STORE.md)) | `store repos/add/remove/search/info/install/updates/update` | HTTPS fetch in the manager (INTERNET permission; the daemon stays offline), `modules.list`, `apps.info`, then `apps.install` with `upload` | grants.manage, packages.read; install: packages.manage ⚠ |
 | More › Boot & rescue: timeline, boot reason, earlier boots' logs and last kernel log; disable all Rhizome modules, disable all root modules (lists them), undo last rescue, kill switch ([RESCUE](RESCUE.md)) | `boot [--previous N] [--kmsg]`, `rescue ...` | `boot.report`, `rescue.status`, `rescue.disable_modules/restore/killswitch` | boot.read; rescue ⚠ |
 | More › Settings: daemon settings (value, value in use, "applies after reboot"; dangerous ones confirmed with the device credential, host-only ones shown read-only with the reason) and the opt-in update check ([SETTINGS](SETTINGS.md), [UPDATES](UPDATES.md)) | `settings [set <key> <value> [--confirm]]`, `update check` | `settings.get`, `settings.set`; update check: HTTPS fetch in the manager | device.read; set: grants.manage (+ settings.advanced ⚠ to turn on a dangerous key) |
+| More › No-root mode (also offered by the setup screen when there is no root): start, stop and check the daemon running as shell through Shizuku, and what works without root ([NOROOT](NOROOT.md)) | `noroot start [--from ZIP]` / `stop` / `status` (from a computer, over adb) | Shizuku `newProcess` starts the relay; then the normal handshake | none (Shizuku permission for the manager) |
 | More › Backup & restore: Android user picker (shown only when the device has more than one user; backup, app list and restore act in that user) | `users`, `backup --user N`, `restore --user N` | `users.list` ([BACKUP § Multi-user](BACKUP.md#multi-user)) | packages.read |
 | More › Backup & restore: pick user apps (search, multi-select), options (Android/data, obb, caches, no stop), folder (system folder picker), progress per app, cancel | `backup <pkg...> [-o dir] [--external] [--obb] [--include-cache] [--no-stop]` | `apps.list`; `backup.create` (download stream into a new document) | packages.read; backup ⚠ |
 | More › Backup & restore: pick .rzb files, preview each manifest, options (data only / APKs only, reinstall, downgrade, other signer), restore | `restore <file...> [--data-only/--apk-only] [--reinstall] [--allow-downgrade] [--force] --confirm` | `backup.restore` (upload stream) | backup ⚠ |
@@ -136,3 +137,7 @@ upload, dark and light theme.
 Status on the owner's Pixel (v0.10.0, 2026-12-03): Home, Device (Overview, Performance), Files,
 More, Boot & rescue screens checked; advanced mode turned on from the app. Not yet checked on
 the device: backup/restore, terminal, Shizuku with real apps, store.
+
+v0.11.0 (emulator, 2026-12-10): setup screen (daemon not running: steps, bundled module zip,
+GitHub, Share bug report), More › Settings (live values, dangerous keys marked) checked. Not yet
+checked anywhere: More › No-root mode through Shizuku, the multi-user picker in Backup.

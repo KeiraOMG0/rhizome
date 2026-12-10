@@ -5,8 +5,11 @@ CLI and the manager work the same; what shell cannot do is reported as unavailab
 reason `needs root`, never assumed. This is the original M8 idea ("Plain ADB / Shizuku"
 backends in RHIZOME.md).
 
-Status: implemented and host-tested. **Not yet verified on a device or emulator**; see
-[the test checklist](#test-checklist) and `scripts/e2e_noroot.sh`.
+Status (v0.11.0): verified on the Android 16 emulator started from a computer
+(`scripts/e2e_noroot.sh`: 35/35 checks, including the stdio session and an app install as shell).
+The Shizuku-started path from the manager and real phones are not verified yet; see
+[the test checklist](#test-checklist). On Windows Git Bash run the script with
+`MSYS_NO_PATHCONV=1` so device paths are not rewritten.
 
 ## Quick start
 

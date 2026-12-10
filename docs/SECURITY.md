@@ -206,8 +206,25 @@ Every change is audited. Details: [SETTINGS](SETTINGS.md).
 
 ## Update check
 Opt-in, off by default, client-side only (manager and CLI; the daemon stays offline). It
-reads GitHub's latest-release JSON over HTTPS, opens only `https://github.com/` links, strips
+reads GitHub's release list (JSON) over HTTPS and takes the newest published entry, opens only `https://github.com/` links, strips
 control characters in the CLI and never downloads or installs anything ([UPDATES](UPDATES.md)).
+
+## No-root mode
+Without root the daemon runs as shell (uid 2000), started over adb or through Shizuku, and
+listens on a random abstract socket name published in `/data/local/tmp/rhizome/state/run.json`.
+It can do only what shell can; root-only capabilities report `needs root`. Manager advanced mode
+does not apply there, because the peer is shell itself ([NOROOT](NOROOT.md#design)).
+
+## Bug reports
+`rhizome report` and the manager's "Share bug report" build a text file locally; Wi-Fi names, IP
+and MAC addresses, e-mail addresses, serial numbers and account names are removed (the same
+redaction rules in Rust and Java, tested against one shared vector file). Nothing is uploaded:
+the user reads it and decides where to share it ([ONBOARDING](ONBOARDING.md#bug-report)).
+
+## Release signing
+Release APKs are signed in GitHub Actions from repository secrets (keystore and password); the
+workflow checks the signer against the pinned `RHIZOME_MANAGER_CERT_SHA256` before publishing a
+draft, and every asset gets a build attestation ([CI](CI.md)). The keystore is never committed.
 
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop

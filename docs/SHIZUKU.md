@@ -8,9 +8,12 @@ module that also implements the Shizuku server API) is the precedent. Rhizome sh
 Sui: Sui is GPL-3.0, so only its documented behaviour was used as a reference.
 
 Status: v0.10.0 verified on the Android 16 emulator with the test app (attach, getUid,
-newProcess, getSystemProperty, transactRemote, root level, revoke). v0.11 additions
-([coexistence](#coexistence-with-the-shizuku-app-and-sui), [user services](#user-services)) are
-host-tested only; `scripts/e2e_shizuku.sh` covers them on the emulator.
+newProcess, getSystemProperty, transactRemote, root level, revoke). v0.11.0: `scripts/e2e_shizuku.sh`
+passes 42/42 on the emulator, including [user services](#user-services), revoke and deny; the
+[coexistence](#coexistence-with-the-shizuku-app-and-sui) part (real Shizuku app installed) and real
+Shizuku apps are not tested yet. Since v0.11 the shell server's jar lives in
+`/data/local/tmp/rhizome-shizuku/` (v0.10.0 used `/data/local/tmp/rhizome/`, which now belongs
+to no-root mode; the old jar is removed on start).
 
 ## Quick start
 
@@ -280,7 +283,8 @@ Typical uses, all supported: the permission flow (`requestPermission`, result li
   choice to serve anyway is a race Rhizome can lose (see above). Apps attached to Rhizome when
   Shizuku starts stay on Rhizome until they restart.
 - Sui pre-empts both servers in every app it does not hide.
-- v0.11 coexistence and user services are not verified on a device yet.
+- Coexistence is not tested with the real Shizuku app yet; user services are verified on the
+  emulator only.
 
 ## Security model
 

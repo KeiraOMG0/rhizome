@@ -4,7 +4,7 @@ Rhizome is a modular root framework for Android that runs **on top of** KernelSU
 APatch (it is never a root provider itself): a Rust daemon on the phone, an all-in-one manager
 app, plugin modules (APKs that add operations, enabled per app like LSPosed modules; no code hooking), and a `rhizome` CLI for the computer. Author: KeiraOMG0.
 
-> **Status: v0.10.0, early and under active development.** Expect rough edges, changing
+> **Status: v0.11.0, early and under active development.** Expect rough edges, changing
 > protocols between versions, and features that are still being worked on (see
 > [What still needs doing](#what-still-needs-doing)). Back up your device before installing.
 
@@ -26,7 +26,7 @@ From the [Releases](../../releases) page:
 | File | What it is |
 |---|---|
 | `rhizome-module-vX.Y.Z.zip` | The root module: the daemon (arm64), its helper and the Shizuku server. Install it in KernelSU / Magisk / APatch, then reboot. |
-| `rhizome-manager-vX.Y.Z.apk` | The manager app (install like any APK). |
+| `rhizome-manager-vX.Y.Z.apk` | The manager app (install like any APK). It carries the matching module zip: if the module is missing, its setup screen lets you save the zip and flash it. |
 | `rhizome-daemon-arm64-vX.Y.Z` | The daemon binary on its own (the module already contains it; for manual setups). |
 | `rhizome-cli-windows-x64-vX.Y.Z.exe` | The computer-side CLI (talks to the phone over stock `adb`). |
 | `rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz` | The CLI for Linux x86_64 (static, any distro). Unpack, put `rhizome` on your PATH; needs a running adb server. |
@@ -36,6 +36,7 @@ From the [Releases](../../releases) page:
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
 Requirements: an arm64 phone, Android 10+ (API 29+), rooted with KernelSU, Magisk or APatch.
+No root? [No-root mode](docs/NOROOT.md) runs a reduced daemon as shell, started from a computer or through Shizuku.
 If a module ever stops your phone from booting, see [RESCUE](docs/RESCUE.md) (kill switch,
 provider safe modes).
 
@@ -65,16 +66,16 @@ Reports from Magisk and APatch users are very welcome: the checklist is in
 | Terminal (`rhizome shell`, advanced tier, off by default) | 🧪 Verified on the emulator |
 | Boot report and rescue | ✅ Boot report and rescue status on device; disable/undo/kill switch verified on the emulator |
 | Module store (signed repositories) | 🚧 Built; there is no public repository to use yet (template in `examples/store-pages`) |
-| Setup screen, bundled module zip, bug reports (`rhizome report`) | 🧪 Verified on the emulator (unreleased) |
-| No-root mode (`rhizome noroot start`) | 🧪 Verified on the emulator from a computer (35 checks); the Shizuku-started path is untested (unreleased) |
-| Settings screen / `rhizome settings`, update check, multi-user backup | 🧪 Settings, users and update check verified on the emulator; multi-user restore untested (unreleased) |
-| Linux / macOS CLI | 🧪 Linux build tested in WSL; macOS untested (unreleased) |
+| Setup screen, bundled module zip, bug reports (`rhizome report`) | 🧪 Verified on the emulator |
+| No-root mode (`rhizome noroot start`) | 🧪 Verified on the emulator from a computer (35 checks); the Shizuku-started path is untested |
+| Settings screen / `rhizome settings`, update check, multi-user backup | 🧪 Settings, users and update check verified on the emulator; multi-user restore untested |
+| Linux / macOS CLI | 🧪 Linux build tested in WSL and CI; macOS builds and passes tests in CI, never run on a real Mac |
+| Release builds | ✅ Built and signed by GitHub Actions from a tag, with build attestations ([CI](docs/CI.md)) |
 
 ## What still needs doing
 
 - **Magisk and APatch need testing on real phones** (see above).
-- **On-device tests** of backup/restore, the terminal and Shizuku with real apps.
-
+- **On-device tests** of backup/restore, the terminal, and everything new in v0.11.
 - **Shizuku with real apps** (aShell, Canta, Hail, Inure) and next to the real Shizuku app.
 - **No-root mode started through Shizuku** from the manager.
 - **A public module repository** (the scaffolding is in `examples/store-pages`).
@@ -91,7 +92,7 @@ ID                Model         Android   Backend    State
 
 $ rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.10.0
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.11.0
 ```
 
 Every command accepts `--json`, `--device SERIAL` (or `$ANDROID_SERIAL`) and `--timeout SECS`.
@@ -104,7 +105,8 @@ Commands:
   diagnostics, each with `--source <name>`; the footer says which source answered.
   `device sources`, `device sources set <topic> <a,b,...>`, `device sources reset <topic>`:
   which source answers each topic ([DIAGNOSTICS](docs/DIAGNOSTICS.md)).
-- `apps list [--system]`, `apps info <pkg>`
+- `apps list [--system]`, `apps info <pkg>` (`--user N` on apps list/info/permissions/stop for
+  other Android users; `users` lists them)
 - `apps install <file.apk>`, `apps uninstall <pkg> [--keep-data]`, `apps enable <pkg>`,
   `apps disable <pkg>`. These change the device, so each needs `--confirm`.
 - `apps permissions <pkg>`, `apps storage <pkg>`, `apps perm-grant|perm-revoke <pkg> <perm>`,
@@ -129,7 +131,7 @@ Commands:
   [--force]`: records a system trace with the device's Perfetto, to open at
   https://ui.perfetto.dev ([PERFORMANCE](docs/PERFORMANCE.md)).
 - `backup <pkg...> [-o dir] [--external] [--obb] [--include-cache] [--no-stop]`, `backup --all-user`,
-  `backup inspect <file>` (offline), `restore <file...> [--reinstall] [--force]
+  `backup inspect <file>` (offline), `--user N`, `restore <file...> [--reinstall] [--force]
   [--data-only|--apk-only] --confirm`: app backup & restore as `.rzb` archives ([BACKUP](docs/BACKUP.md)).
 - `capabilities`: every capability, whether it is available on this device (and why not),
   tier, backend, and whether this session holds it.
@@ -141,6 +143,8 @@ Commands:
   --confirm`, `mod <pkg> <op> [--payload TEXT]`: LSPosed-style modules ([MODULES](docs/MODULES.md)).
 - `shizuku [status|apps|allow <pkg> [--root --confirm]|deny <pkg>|revoke <pkg>|enable|disable]`: apps built
   on the Shizuku API get shell or root through Rhizome, approved per app ([SHIZUKU](docs/SHIZUKU.md)).
+  `shizuku mode [auto|always]`, `shizuku prefer <pkg> [--off]`: by default Rhizome steps aside while
+  the real Shizuku app's server or Sui runs, except for apps you `prefer`.
 - `shell [--root] [-c COMMAND]`: a shell on the device (advanced tier, off unless the daemon
   config enables it; [TERMINAL](docs/TERMINAL.md)). `~.` disconnects; `-c` returns the exit code.
 - `store repos|add|remove|search|info|install|updates|update`, `store repo keygen|build`: install and
@@ -150,13 +154,24 @@ Commands:
 - `boot [--previous N] [--kmsg]`, `rescue status|disable-modules [--provider]|restore|killswitch
   on|off --confirm`: boot timeline and reasons, earlier boots' logs, recovering from bad modules,
   also without the daemon ([RESCUE](docs/RESCUE.md)).
+- `settings`, `settings set <key> <value> [--confirm]`: the daemon's config file, applied on
+  restart ([SETTINGS](docs/SETTINGS.md)).
+- `noroot start [--from module.zip]|stop|status`: run the daemon as shell on an unrooted phone
+  ([NOROOT](docs/NOROOT.md)). Other commands use it automatically when there is no root daemon.
+- `report [-o file]`: a redacted bug report to attach to an issue; works with the daemon down
+  ([ONBOARDING](docs/ONBOARDING.md)).
+- `update check`: compare this CLI with the newest GitHub release (only when you run it;
+  [UPDATES](docs/UPDATES.md)).
 
 ## The manager app
 
 On the phone: the **Rhizome** manager app shows a prompt when an app asks for access, and
 mirrors the CLI: apps, files, processes, diagnostics and sources, live performance and Perfetto
-traces, modules, logs and capabilities ([MANAGER](docs/MANAGER.md)); changing actions need
-advanced mode (More › Advanced mode, off by default). The
+traces, modules, logs, capabilities, settings and backup ([MANAGER](docs/MANAGER.md)); changing
+actions need advanced mode (More › Advanced mode, off by default). When the daemon can't be
+reached it shows a setup screen that says what is missing, offers the bundled module zip and a
+"Share bug report" button ([ONBOARDING](docs/ONBOARDING.md)). More › No-root mode starts the
+daemon through Shizuku on an unrooted phone. An update check is available, off by default. The
 **Rhizome Demo** app is an example client.
 
 ## Docs
@@ -164,7 +179,7 @@ advanced mode (More › Advanced mode, off by default). The
 [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [TERMINAL](docs/TERMINAL.md) · [SHIZUKU](docs/SHIZUKU.md) · [SETTINGS](docs/SETTINGS.md) · [UPDATES](docs/UPDATES.md) · [MODULE_AUTHORS](docs/MODULE_AUTHORS.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [TERMINAL](docs/TERMINAL.md) · [SHIZUKU](docs/SHIZUKU.md) · [SETTINGS](docs/SETTINGS.md) · [UPDATES](docs/UPDATES.md) · [MODULE_AUTHORS](docs/MODULE_AUTHORS.md) · [NOROOT](docs/NOROOT.md) · [ONBOARDING](docs/ONBOARDING.md) · [CI](docs/CI.md) · [CHANGELOG](CHANGELOG.md)
 
 The daemon talks only over a local UNIX socket (no network listener), every operation is
 capability-gated, and dangerous actions need an explicit grant: see [SECURITY](docs/SECURITY.md).

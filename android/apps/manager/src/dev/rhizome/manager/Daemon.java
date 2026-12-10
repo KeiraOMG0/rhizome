@@ -102,7 +102,7 @@ import dev.rhizome.proto.Protocol.SourceList;
  * otherwise the action stops with {@link NotGranted} before anything is sent.
  */
 final class Daemon {
-    static final String VERSION = "0.10.0";
+    static final String VERSION = "0.11.0";
     /** What every manager session asks for; names an older daemon does not know are ignored. */
     static final List<String> CAPS = Collections.unmodifiableList(Arrays.asList(
             "device.read", "grants.manage", "process.read", "logs.read", "network", "performance",

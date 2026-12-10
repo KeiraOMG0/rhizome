@@ -4,7 +4,8 @@
 > names "ADB Ultimate" and "Ultimate Root" as they were when it was written. Read "ADB Ultimate"
 > as Rhizome's standard tier and "Ultimate Root" as its advanced tier.
 
-**Status:** proposal, awaiting approval. No implementation. This file is the only repository
+**Status:** historical. The proposal was approved and became Rhizome; see README.md and RHIZOME.md
+for the current state. Originally the only repository
 change made for this task.
 **Date:** 2026-11-27. **Author of the brief:** KeiraOMG0 (`ultimate_root.md`).
 **Owner input received while this was being written:** "what if adb ultimate and ultimate

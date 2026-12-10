@@ -184,6 +184,9 @@ with SELinux enforcing:
 11. Rescue on your provider (optional, reversible): `rhizome rescue disable-modules --provider
     --confirm` marks the other modules disabled, `rhizome rescue restore --confirm` undoes exactly
     that. Don't reboot in between unless you want to test it.
+12. v0.11 features: `rhizome settings` lists the config with values in use; `rhizome report -o
+    report.txt` writes a report naming your provider; with the module disabled, the manager's Home
+    shows the setup screen and its "Root manager" card finds your provider's app.
 
 Report with the "Magisk/APatch test report" issue template on GitHub
 (https://github.com/KeiraOMG0/rhizome/issues), or in the XDA thread.

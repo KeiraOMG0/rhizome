@@ -3,7 +3,7 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
-## Unreleased (v0.11)
+## v0.11.0 (2026-12-10)
 
 New:
 - **Setup screen** when the daemon can't be reached (module missing, not rebooted, stopped, SELinux,
@@ -33,8 +33,17 @@ Fixed:
   directory no-root mode uses, which the server wiped on start).
 - Release builds strip every local path (only the first `--remap-path-prefix` took effect); the
   keystore password is passed to the signing tools through the environment, never on a command line.
+- The update check missed pre-releases (it used GitHub's "latest release", which skips them).
+- Audit entries are written before the reply is sent (a fast client could miss them).
 
 Not planned: in-process hooking (Xposed-style). Use LSPosed / Vector alongside Rhizome.
+
+Testing status: v0.11.0 is verified on the Android 16 emulator (all Android test binaries, the
+Shizuku script 42/42, the no-root script 35/35, settings, users, update check, setup screen) and in
+CI on Linux, Windows and macOS. Not yet tried on a real phone: the v0.11 features, Shizuku next to
+the real Shizuku app and with real Shizuku apps, no-root mode through Shizuku. **Magisk (emulator
+only) and APatch (never run) need testing on real devices.** The manager APK is about 6 MB now
+(it carries the module zip).
 
 ## v0.10.0 (2026-12-03)
 

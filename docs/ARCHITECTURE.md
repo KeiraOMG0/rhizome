@@ -391,10 +391,17 @@ proto/rhizome/v1/protocol.proto   wire protocol (prost)
 crates/protocol   generated types + length-prefixed framing (u32 BE, 16 MiB cap)
 crates/core       capabilities, operation registry, structured errors, peer policy, session (daemon side),
                   client (host side), adb host-protocol client, device selection, op log
-crates/cli        rhizome binary (thin)
-android/daemon    rhizome-daemon (Android; pure modules also build on host for tests)
-module/           KernelSU/Magisk module skeleton
-scripts/build_module.py
+crates/cli        rhizome binary (thin; also report, noroot, settings, update)
+crates/store      module store: signed repositories, selection, APK checks
+android/daemon    rhizome-daemon (Android; pure modules also build on host for tests; --shell-mode
+                  for no-root mode)
+android/helper    framework helper (app_process, Java) for PackageManager and friends
+android/shizuku   Shizuku-compatible server (app_process, Java)
+android/apps      manager, demo client, example module
+module/           KernelSU / Magisk / APatch module
+scripts/          build_module.py, build_apks.py (--bundle-module), build_cli.py (Linux/macOS),
+                  release.py, e2e_shizuku.sh, e2e_noroot.sh
+.github/workflows ci.yml (push/PR), release.yml (tags v*: signed draft release)
 ```
 
 Deviation from the spec's layout: the `adb`, `transport` and `device` crates are modules
@@ -424,18 +431,24 @@ falling back to adb `exec:`. Wire rules: [PROTOCOL.md, Streaming](PROTOCOL.md#st
 
 ## 8. Status: tested vs. untested
 
-**Tested**
-- 49 host tests: framing round-trip and malformed input; handshake (version mismatch, wrong first frame); capability negotiation (dangerous capabilities need an explicit request, undetected never granted); peer classes (host/root/shell/app, Shizuku-as-shell case); error JSON shape matches the spec; config parsing (garbage, out of range, unknown keys); provider decision table; adb host-protocol parsing.
-- Cross-compiled with `cargo ndk` for arm64-v8a (442 KB stripped) and x86_64. Clippy clean on host and Android targets; MSRV 1.87.
-- **Reference phone**, from `/data/local/tmp`, nothing installed: `--check` reported correct facts. Full CLI → adb server → `exec:` → daemon `--stdio` session produced the exact acceptance-test output for `devices` and `device info [--json]`, and the operation log was written. Config cases on the real binary: garbage, `enabled=false`, `autostart=false` with `--boot`, missing file. `sh -n` on all module scripts using the phone's shell. Stdio daemons exit ~0.4 s after the session closes.
-- **Emulator (Android 16, stock adbd), 2026-11-27:** socket mode end to end (see §1.1 live checks). `service.sh` supervisor: a crash-looping daemon is restarted 5 times then stops; `service.sh` itself returns in 0 s; a missing binary is logged and nothing starts; corrupt config → daemon runs with warnings; `kill -9` → restarted; `daemon.enabled=false` → clean exit, no restart.
-- `rhizome devices` against the real adb server, with the structured `DAEMON_UNAVAILABLE` error when no daemon is present.
+Current as of v0.11.0 (2026-12-10). Per-feature detail is in each topic doc; the summary table is
+in the README ("What works").
 
-**Untested (requires approval to install / reboot)**
-- Socket mode on the **KernelSU** phone with the `ksu_file` label (mechanics proven on the emulator with a different label), and a real app connecting.
-- Module install through the KernelSU manager, start at boot, survives reboot, boot with killed daemon / corrupt config on a real provider, stock adb still works.
-- Upstream KernelSU and Magisk on a live device.
-- M6 performance: host tests only so far (parsers on fixture text, fixture /proc + /sys trees, stream framing, perfetto config generation and capping, session routing); the `#[cfg(unix)]` tests (live /proc snapshot, fake-perfetto end to end) and a real `perfetto` run under the root provider's domain still need the emulator / phone.
+**Tested**
+- Host: 519 tests on Windows (more on Linux/macOS through `cfg(unix)` tests), clippy clean;
+  CI runs them on Linux, Windows and macOS on every push.
+- Android (x86_64 emulator, Android 16): every workspace test binary (543 tests), the Shizuku
+  end-to-end script (42 checks) and the no-root script (35 checks).
+- Reference phone (Pixel 8 Pro, KernelSU Next, Android 16, enforcing): the module through the
+  KernelSU manager, start at boot, socket mode with app peers, M1–M6 features, modules, the
+  manager, boot report, rescue status, advanced mode (through v0.10.0).
+- Magisk 31.1 on the emulator ([PROVIDERS](PROVIDERS.md)).
+
+**Untested**
+- APatch anywhere; Magisk on a real phone.
+- On the phone: backup/restore, the terminal, Shizuku with real apps and next to the real Shizuku
+  app, no-root mode, multi-user restore, and the v0.11 manager screens.
+- The macOS CLI on a real Mac (CI builds and tests it only).
 
 ## 9. Risks
 

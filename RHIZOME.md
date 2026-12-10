@@ -3,10 +3,11 @@
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
 
-**Status (v0.10.0, 2026-12-03):** M1–M8 are done, plus the all-in-one manager, manager advanced
-mode, backup & restore, the Shizuku-compatible server, the module store, the advanced-tier
-terminal and boot & rescue. Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
-enforcing) up to v0.9.0; v0.10.0 is verified on the emulator and awaits the on-device pass.
+**Status (v0.11.0, 2026-12-10):** M1–M8 are done, plus the all-in-one manager, manager advanced
+mode, backup & restore, the Shizuku-compatible server (with coexistence), the module store, the
+advanced-tier terminal, boot & rescue, setup screen and bug reports, no-root mode, settings,
+and Linux/macOS CLIs built by CI. Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
+enforcing) up to v0.10.0; v0.11.0 is verified on the emulator and awaits the on-device pass.
 Magisk is verified on the emulator only; APatch is untested. See "Milestones" below for the
 status table and what is still open.
 
@@ -227,28 +228,36 @@ Research and answer these, then record the answers in `docs/ARCHITECTURE.md`:
 | M5 | Diagnostics with swappable sources (android/sysfs/props/dumpsys/module) | ✅ Done. Brightness and Wi-Fi SSID fixed in v0.10.0 (emulator-verified). |
 | M6 | Performance + Perfetto traces | ✅ Done, verified on the Pixel |
 | M7 | Magisk + APatch providers | ✅ Built. Magisk verified on the emulator (Magisk 31.1); **real Magisk phones and APatch need testing** |
-| M8 | Shizuku | ✅ Done in reverse: Rhizome implements the Shizuku server API (shell or root level per app). The original "Rhizome on Shizuku without root" is still open. |
+| M8 | Shizuku | ✅ Done both ways: Rhizome implements the Shizuku server API (shell or root level per app, steps aside for the real Shizuku), and since v0.11 no-root mode can start the daemon through Shizuku (emulator-verified from a computer; the Shizuku-started path is untested). |
 | M9 | GUI | The manager app is the on-device GUI (mirrors the CLI). A desktop GUI is not planned yet. |
 
-Added beyond the original plan (v0.6–v0.10): LSPosed-style modules (normal + root workers),
+Added beyond the original plan (v0.6–v0.11): LSPosed-style modules (normal + root workers),
 the all-in-one manager, manager advanced mode, app backup & restore (`.rzb`), module store
 (signed repositories), advanced-tier terminal (an owner-approved exception to "never execute
-commands sent by the host"; off by default, see docs/TERMINAL.md), boot report and rescue.
+commands sent by the host"; off by default, see docs/TERMINAL.md), boot report and rescue,
+setup screen and bug reports, settings, update check, multi-user backup, CI releases.
 
 ### Still open
-- On-device pass on the Pixel: backup/restore, terminal, Shizuku with real apps (v0.10.0 status, brightness/SSID,
-  boot report, rescue status and advanced mode are verified on the device, 2026-12-03).
+- On-device pass on the Pixel: backup/restore, terminal, Shizuku with real apps and next to the real
+  Shizuku app, no-root mode via Shizuku, multi-user restore, everything new in v0.11 (v0.10.0 status,
+  brightness/SSID, boot report, rescue status and advanced mode are verified on the device, 2026-12-03).
+- Manager APK size (~6 MB: the daemon is in both the bundled zip and lib/ for no-root mode).
+- A public module repository (scaffolding in examples/store-pages).
+- macOS CLI never run on a real Mac (CI builds and tests it).
 - Magisk on real phones; APatch anywhere (needs a KernelPatch device). Left to community testers.
 
-### v0.11 (in progress, one agent each, worktrees F:hizome-*)
-| Branch | Scope |
-|---|---|
-| v11-onboard | Module-missing setup screen (bundled module zip + GitHub link), bug-report bundle (`rhizome report`), issue templates |
-| v11-shizuku | Coexistence with the real Shizuku app, UserService, full API audit, real-app compatibility |
-| v11-noroot | Shell-level daemon without root (host-started over adb, or via Shizuku), read-only features |
-| v11-gaps | Settings screen (config switches), opt-in update check, multi-user backup, module template + author guide, store Pages scaffolding |
-| v11-linux | Linux (musl) and macOS-ready CLI builds; release script collects all CLIs |
-| v11-ci | GitHub Actions: CI on push/PR, tagged draft releases with secrets-based signing |
+### v0.11.0 (2026-12-10)
+Merged from six branches (onboard, shizuku, noroot, gaps, linux, ci); verified on the emulator
+(543 Android test binaries pass, Shizuku e2e 42/42, no-root e2e 35/35, settings/users/update
+check/setup screen by hand) and in CI on Linux, Windows and macOS.
+- Setup screen when the daemon is unreachable, module zip bundled in the manager, `rhizome report`
+  and "Share bug report", issue templates (docs/ONBOARDING.md).
+- Shizuku coexistence (mode auto/always, per-app prefer, handover on disable), UserService.
+- No-root mode: the daemon as shell, host-started over adb or via Shizuku (docs/NOROOT.md).
+  Open question for the owner: manager advanced mode does not apply there (the peer is shell).
+- Settings (`settings.get/set`, capability `settings.advanced`), opt-in update check, multi-user
+  (`users`, `--user N`), module template + author guide, store Pages scaffolding.
+- Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed draft releases.
 
 ### Not planned
 - **In-process hooking** (Xposed/LSPosed/Vector-style). Owner decision 2026-12-09: too much to maintain; Rhizome
