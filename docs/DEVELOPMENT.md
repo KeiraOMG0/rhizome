@@ -170,5 +170,7 @@ any `--leak-name NAME` must not appear in any asset (tar.gz checked decompressed
 paths (`/home/<n>`, `/Users/<n>`, `\Users\<n>`) of those names and of the CI runner users
 `runner` / `runneradmin` must not either.
 
+Script tests: `python scripts/test_release.py` (asset names, tar.gz layout, --collect-only rules).
+
 The signing keys in keys/ are never uploaded; releases are signed with the same key as local builds,
 so the manager certificate pinned in the module matches.

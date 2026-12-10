@@ -509,6 +509,14 @@ enum SourcesCmd {
 }
 
 fn main() -> ExitCode {
+    // Unix: end quietly when stdout is a closed pipe (`rhizome apps list | head`), like other
+    // CLIs, instead of println! panicking. Sockets are unaffected (std sends with MSG_NOSIGNAL
+    // on Linux and sets SO_NOSIGPIPE on macOS).
+    // SAFETY: called first, before any thread exists.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     let result = run(&cli);
     match result {
