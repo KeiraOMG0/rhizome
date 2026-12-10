@@ -514,15 +514,27 @@ mod console {
             Input
         }
         pub fn read(&mut self, wait: Duration) -> io::Result<Vec<u8>> {
-            let mut p = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
-            // SAFETY: one valid pollfd.
-            let r = unsafe { libc::poll(&mut p, 1, wait.as_millis() as libc::c_int) };
+            // select(2), not poll(2): macOS poll() does not support devices such as ttys
+            // (the BUGS section of its man page); select() works on ttys on Linux and macOS.
+            // A signal (SIGWINCH on a resize) interrupts it with EINTR: treated as a timeout,
+            // after which the caller re-checks the window size.
+            // SAFETY: fd 0 < FD_SETSIZE; zeroed fd_set and timeval are valid inputs.
+            let r = unsafe {
+                let mut set: libc::fd_set = std::mem::zeroed();
+                libc::FD_ZERO(&mut set);
+                libc::FD_SET(0, &mut set);
+                let mut tv = libc::timeval { tv_sec: wait.as_secs() as _, tv_usec: wait.subsec_micros() as _ };
+                libc::select(1, &mut set, std::ptr::null_mut(), std::ptr::null_mut(), &mut tv)
+            };
             if r <= 0 {
                 return Ok(Vec::new());
             }
             let mut buf = vec![0u8; 4096];
             // SAFETY: buf valid for its length.
             let n = unsafe { libc::read(0, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+            if n < 0 && matches!(io::Error::last_os_error().kind(), io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) {
+                return Ok(Vec::new());
+            }
             if n <= 0 {
                 return Err(io::Error::other("stdin closed"));
             }

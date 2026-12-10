@@ -29,6 +29,10 @@ From the [Releases](../../releases) page:
 | `rhizome-manager-vX.Y.Z.apk` | The manager app (install like any APK). |
 | `rhizome-daemon-arm64-vX.Y.Z` | The daemon binary on its own (the module already contains it; for manual setups). |
 | `rhizome-cli-windows-x64-vX.Y.Z.exe` | The computer-side CLI (talks to the phone over stock `adb`). |
+| `rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz` | The CLI for Linux x86_64 (static, any distro). Unpack, put `rhizome` on your PATH; needs a running adb server. |
+| `rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz` | The CLI for Linux arm64 (static, any distro). |
+| `rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz` | The CLI for macOS on Apple silicon (not yet tested on a Mac). |
+| `rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz` | The CLI for macOS on Intel (not yet tested on a Mac). |
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
 Requirements: an arm64 phone, Android 10+ (API 29+), rooted with KernelSU, Magisk or APatch.

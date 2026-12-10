@@ -161,10 +161,22 @@ fn file_for(s: Stream) -> Option<PathBuf> {
 /// Opens the operation log for appending; falls back to discarding if unwritable.
 pub fn operation_log() -> Box<dyn OperationLog> {
     let Some(path) = file_for(Stream::Operations) else { return Box::new(NullLog) };
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
+    let mut dirs = fs::DirBuilder::new();
+    dirs.recursive(true);
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    // Unix: the log names devices, packages and paths; keep it private to the user when
+    // creating it (existing files and directories keep their mode).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        dirs.mode(0o700);
+        opts.mode(0o600);
     }
-    match OpenOptions::new().create(true).append(true).open(&path) {
+    if let Some(dir) = path.parent() {
+        let _ = dirs.create(dir);
+    }
+    match opts.open(&path) {
         Ok(f) => Box::new(JsonLinesLog::new(f)),
         Err(_) => Box::new(NullLog),
     }
