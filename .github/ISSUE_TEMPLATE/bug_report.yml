@@ -1,0 +1,64 @@
+name: Bug report
+description: Something does not work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The **bug report bundle** answers most of our questions at once:
+        - in the manager: **More › Setup & bug report › Share bug report** (also on the setup screen), or
+        - from a computer: `rhizome report` (works even when the daemon is down; reads the logs over adb with root).
+
+        The bundle removes Wi-Fi names, IP/MAC addresses, e-mail addresses, account names and serial numbers. Read it before you attach it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: "1. Opened More › Files\n2. Tapped …\n3. The app showed …"
+    validations:
+      required: true
+  - type: textarea
+    id: bundle
+    attributes:
+      label: Bug report bundle
+      description: Drag the `rhizome-report-….txt` file here (or paste it). If you cannot make one, say why.
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Root provider
+      options:
+        - KernelSU
+        - KernelSU Next
+        - Magisk
+        - APatch
+        - Other / fork (say which below)
+        - None
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Rhizome manager / module / CLI versions, and the root provider's version (the bundle has them).
+      placeholder: "manager 0.11.0, module 0.11.0, KernelSU Next 3.4.2"
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: "Pixel 8 Pro, Android 16"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, `rhizome logs crash`, recent changes (other modules, updates).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I read the bundle before attaching it and removed anything I don't want public.
+          required: true
+        - label: The manager app and the module are from the same release (Home shows no version warning).

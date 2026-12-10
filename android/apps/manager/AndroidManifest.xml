@@ -47,5 +47,13 @@
             android:taskAffinity=""
             android:launchMode="singleInstance"
             android:theme="@android:style/Theme.DeviceDefault.Dialog.Alert" />
+
+        <!-- Read-only hand-over of bug reports and the bundled module zip (docs/ONBOARDING.md).
+             Not exported: other apps get one file through a Uri permission grant only. -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="dev.rhizome.manager.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

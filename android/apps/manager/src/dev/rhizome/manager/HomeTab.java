@@ -57,6 +57,11 @@ final class HomeTab extends MainActivity.Tab {
         if (!managerVersion().equals(h.getDaemonVersion())) {
             content.addView(Ui.colored(a, "The manager (" + managerVersion() + ") and the module's daemon ("
                     + h.getDaemonVersion() + ") are different versions. Update the older one.", 13, Ui.RED));
+            TextView fix = Ui.colored(a, "Get the matching module  ›", 14, Ui.GREEN);
+            fix.setPadding(0, dp(8), 0, dp(8));
+            Ui.tappable(fix);
+            fix.setOnClickListener(v -> a.openMore(MoreTab.HELP));
+            content.addView(fix);
         }
         row("Root provider", Ui.provider(h) + variant);
         row("Device", h.getModel());
@@ -88,14 +93,10 @@ final class HomeTab extends MainActivity.Tab {
         }
     }
 
+    /** Not connected: the setup screen (why, and what to do; docs/ONBOARDING.md) instead of a bare error. */
     private void renderError(Exception e) {
         content.removeAllViews();
-        content.addView(Ui.colored(a, "●  Not connected", 18, Ui.RED));
-        row("Manager", "Rhizome manager " + managerVersion());
-        content.addView(Ui.text(a, Daemon.explain(e), 14));
-        content.addView(Ui.muted(a, "The Rhizome daemon runs from the Rhizome module of your root manager "
-                + "(KernelSU, Magisk or APatch). Check that the module is installed and enabled, then reboot.", 13));
-        addRefresh("Retry");
+        Setup.render(a, content, Setup.diagnose(a, null, e), this::refresh);
     }
 
     private void row(String key, String value) {

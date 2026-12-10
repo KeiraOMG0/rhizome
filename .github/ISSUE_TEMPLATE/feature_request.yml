@@ -1,0 +1,37 @@
+name: Feature request
+description: Suggest something Rhizome should do.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Rhizome is a root framework on top of KernelSU / Magisk / APatch: a daemon with capability-gated operations, a manager app, modules and a CLI. It deliberately does **not** do in-process hooking (Xposed/LSPosed-style), so requests for that will be closed.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The task or problem, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How could Rhizome help?
+      description: Manager screen, CLI command, module API, ... Which capability would it need, and is it dangerous (changes the device)?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you use today
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Manager app
+        - CLI
+        - Daemon / operations
+        - Modules / module API
+        - Shizuku compatibility
+        - Store
+        - Documentation
+        - Other

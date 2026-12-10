@@ -14,7 +14,7 @@ Five bottom tabs, sized for narrow phones:
 | **Apps** | Installed apps: list, detail, actions, install an APK |
 | **Files** | File browser |
 | **Device** | Scrolling segments: Overview · Performance · Properties · Mounts · Services · Sources |
-| **More** | Menu: Processes · Modules · Logs · Capabilities · App access · Advanced mode · Store · Boot & rescue · Backup & restore · Terminal · Shizuku |
+| **More** | Menu: Processes · Modules · Logs · Capabilities · App access · Advanced mode · Store · Boot & rescue · Backup & restore · Terminal · Shizuku · Setup & bug report |
 
 Back leaves a detail view first, then a More screen (or a Device segment), then goes Home.
 Every daemon call runs off the UI thread. Long operations (uploads, downloads, traces, live
@@ -49,6 +49,7 @@ restart the activity, so jobs keep running.
 | More › Modules: detail (manifest, sources, root / normal, cert), call a root operation (UTF-8 payload, result as UTF-8 or hex), module log | `mod <pkg> <op> [--payload]`, `logs module <pkg>` | `mod.<pkg>.<op>`, `logs.read module:<pkg>` | mod.&lt;pkg&gt; ⚠; logs.read |
 | More › Logs: daemon, crash, supervisor, device-operations, helper, module:&lt;pkg&gt;; tail size, search, share, export | `logs <stream> [-n]` | `logs.read` (download stream) | logs.read |
 | More › Capabilities | `capabilities` | `capabilities.describe` | none |
+| Home when not connected, and More › Setup & bug report: why the daemon is unreachable (module missing / not rebooted, not running, blocked, untrusted, version mismatch), get the matching module zip (bundled: save / hand to KernelSU or APatch; GitHub releases), open the root manager, Share bug report ([ONBOARDING](ONBOARDING.md)) | `report [-o FILE]` | handshake; report: `capabilities.describe`, `modules.list`, `manager.advanced.get`, `logs.read` | none (report: logs.read, grants.manage) |
 | More › App access | `grants`, `revoke` (and the prompt answers `grant`) | `grants.list/revoke/decide` | grants.manage |
 | More › Shizuku: on / off, servers, per-app allow (shell / root ⚠) / deny / revoke; prompt with the level choice | `shizuku [status/apps/allow [--root --confirm]/deny/revoke/enable/disable]` | `shizuku.*` ([SHIZUKU](SHIZUKU.md)) | grants.manage |
 | More › Terminal: shell / root selector (root: confirmation + warning banner), VT100 subset view, extra keys (Esc, Tab, Ctrl, arrows, ^C, ^D), resize on rotation / keyboard | `shell [--root]` | `terminal.open`, `terminal.open.root` (duplex stream) | terminal ⚠ / terminal.root ⚠ (advanced tier, off by default; [TERMINAL](TERMINAL.md)) |

@@ -19,6 +19,9 @@ mod output;
 mod shizuku;
 mod fetch;
 mod store;
+// v0.11 onboarding: bug report bundle (docs/ONBOARDING.md)
+mod redact;
+mod report;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -151,6 +154,17 @@ enum Cmd {
     /// Restore .rzb archives: installs the APKs when needed and replaces the app's data.
     /// Needs the backup capability and --confirm.
     Restore(backup::RestoreArgs),
+    /// Write a redacted bug report (device, root provider, Rhizome versions, capabilities,
+    /// daemon / crash / supervisor / helper logs) to attach to an issue. Works when the daemon
+    /// is down (adb, and root over adb for the logs). `-o -` prints it (docs/ONBOARDING.md).
+    Report {
+        /// Output file (default: rhizome-report-<UTC time>.txt here); `-` = standard output.
+        #[arg(long, short = 'o')]
+        output: Option<std::path::PathBuf>,
+        /// Overwrite an existing file.
+        #[arg(long)]
+        force: bool,
+    },
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -605,6 +619,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Rescue { cmd, offline } => rescue::run(cli, &adb, cmd, *offline, timeout, log.as_ref()),
         Cmd::Backup(a) => backup::backup(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Restore(a) => backup::restore(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Report { output, force } => report::run(cli, &adb, output.as_deref(), *force, timeout, log.as_ref()),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
@@ -661,6 +676,15 @@ mod tests {
         assert!(matches!(&c.cmd, super::Cmd::Shell(a) if a.root && a.command.as_deref() == Some("id; exit 3")));
         assert!(matches!(super::Cli::try_parse_from(["rhizome", "shell", "-t", "-c", "top"]).unwrap().cmd, super::Cmd::Shell(a) if a.tty));
         assert!(super::Cli::try_parse_from(["rhizome", "shell", "-t", "-T"]).is_err());
+    }
+
+    #[test]
+    fn report_command_parses() {
+        use clap::Parser;
+        let c = super::Cli::try_parse_from(["rhizome", "report"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Report { output: None, force: false }));
+        let c = super::Cli::try_parse_from(["rhizome", "report", "-o", "-", "--force"]).unwrap();
+        assert!(matches!(&c.cmd, super::Cmd::Report { output: Some(p), force: true } if p.as_os_str() == "-"));
     }
 
     #[test]
