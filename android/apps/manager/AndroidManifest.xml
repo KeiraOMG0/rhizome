@@ -7,11 +7,15 @@
     <!-- Module store (docs/STORE.md): the manager fetches signed repository indexes and APKs
          over HTTPS. Only the manager uses the network; the daemon stays offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- No-root mode (docs/NOROOT.md): the manager is a client of the Shizuku app, which starts
+         the no-root daemon as shell. This is what the Shizuku API library adds to its apps. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application
         android:label="Rhizome"
         android:icon="@android:drawable/sym_def_app_icon"
         android:allowBackup="false"
+        android:extractNativeLibs="true"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
 
         <activity
@@ -55,5 +59,16 @@
             android:authorities="dev.rhizome.manager.share"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- No-root mode: receives the Shizuku server's binder (same shape as
+             rikka.shizuku.ShizukuProvider: authority <package>.shizuku, guarded by a permission
+             shell holds and apps do not). extractNativeLibs above: the no-root daemon ships as
+             lib/<abi>/librhizome_daemon.so and Shizuku runs it as shell from the lib directory. -->
+        <provider
+            android:name=".NoRootProvider"
+            android:authorities="dev.rhizome.manager.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

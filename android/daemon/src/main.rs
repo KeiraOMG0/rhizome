@@ -4,6 +4,8 @@
 //!   --socket PATH   listen on a UNIX socket (default; started by the module's service.sh)
 //!   --stdio         serve one session on stdin/stdout (e.g. `adb shell su -c '... --stdio'`)
 //!   --check         print detected facts and exit (diagnostics)
+//!   --shell-mode    no-root mode as uid 2000 (implied when run as shell; docs/NOROOT.md), with
+//!                   --detach / --noroot-status / --noroot-stop / --relay and --helper PATH
 //! Options: --config FILE, --state-dir DIR (logs go to DIR/logs), --foreground (log to stderr),
 //!          --boot (started by service.sh; honors daemon.autostart)
 //!
@@ -44,6 +46,7 @@ mod settings;
 mod terminal;
 #[cfg(unix)]
 mod server;
+mod shellmode;
 mod shizuku;
 mod workers;
 
@@ -108,10 +111,18 @@ mod unix_main {
         socket_label: Option<String>,
         probe: bool,
         manager_cert: Option<PathBuf>,
+        /// No-root mode (docs/NOROOT.md): `--shell-mode`, implied when run as uid 2000.
+        shell_mode: bool,
+        /// Shell mode: start in the background (single instance) and print a JSON report.
+        detach: bool,
+        /// Framework helper (helper.jar, or the manager APK); default: helper.jar next to the daemon.
+        helper: Option<PathBuf>,
+        /// Shell-mode control command: "status", "stop" or "relay".
+        control: Option<&'static str>,
     }
 
     fn parse_args() -> Result<Args, String> {
-        let mut a = Args { socket: DAEMON_SOCKET.into(), state_dir: None, config: None, stdio: false, check: false, foreground: false, boot: false, socket_label: None, probe: false, manager_cert: None };
+        let mut a = Args { socket: DAEMON_SOCKET.into(), state_dir: None, config: None, stdio: false, check: false, foreground: false, boot: false, socket_label: None, probe: false, manager_cert: None, shell_mode: false, detach: false, helper: None, control: None };
         let mut it = std::env::args().skip(1);
         while let Some(arg) = it.next() {
             match arg.as_str() {
@@ -128,6 +139,13 @@ mod unix_main {
                 "--socket-label" => a.socket_label = Some(it.next().ok_or("--socket-label needs a label")?),
                 // DEV/TEST: act as a client: connect to --socket, handshake, print the result, exit.
                 "--probe" => a.probe = true,
+                // No-root mode (docs/NOROOT.md).
+                "--shell-mode" => a.shell_mode = true,
+                "--detach" => a.detach = true,
+                "--helper" => a.helper = Some(it.next().ok_or("--helper needs a path")?.into()),
+                "--noroot-status" => a.control = Some("status"),
+                "--noroot-stop" => a.control = Some("stop"),
+                "--relay" => a.control = Some("relay"),
                 "--version" => {
                     println!("rhizome-daemon {}", rhizome_core::VERSION);
                     std::process::exit(0);
@@ -140,6 +158,8 @@ mod unix_main {
 
     struct Backend {
         name: &'static str,
+        /// No-root mode (docs/NOROOT.md): what the shell-mode daemon found. `None` as root.
+        shell: Option<crate::shellmode::Probe>,
         snap: Snapshot,
         grants: Grants,
         workers: Arc<Workers>,
@@ -188,6 +208,12 @@ mod unix_main {
             Ok(self.snap.info.clone())
         }
         fn app_access(&self, uid: u32, requested: &CapabilitySet, client_name: &str) -> Result<AppAccess, ApiError> {
+            if self.shell.is_some() {
+                info!("app uid={uid} refused: no-root mode");
+                return Err(ApiError::new(ErrorCode::PermissionDenied, "handshake", "no-root mode: apps cannot use this daemon (the manager connects through Shizuku)")
+                    .target(format!("uid {uid}"))
+                    .backend(self.name));
+            }
             let mut r = self.grants.app_access(uid, requested, client_name);
             if let Ok(a) = &mut r {
                 if a.class == "manager" {
@@ -422,7 +448,13 @@ mod unix_main {
             r.map(v1::response::Result::Settings)
         }
         fn capability_reason(&self, cap: &Capability) -> String {
-            crate::capinfo::reason(cap, self.snap.evidence.euid == 0)
+            match &self.shell {
+                Some(p) => crate::shellmode::reason(cap, p),
+                None => crate::capinfo::reason(cap, self.snap.evidence.euid == 0),
+            }
+        }
+        fn shell_mode(&self) -> bool {
+            self.shell.is_some()
         }
         fn capability_backend(&self, cap: &Capability) -> String {
             crate::capinfo::backend(cap, self.name)
@@ -536,6 +568,46 @@ mod unix_main {
         if args.probe {
             return probe(&args.socket);
         }
+        // No-root mode (docs/NOROOT.md): control commands, then the background start. Both run
+        // first, while the process is still single-threaded (--detach forks).
+        // SAFETY: geteuid cannot fail.
+        let euid = unsafe { libc::geteuid() };
+        let mut args = args;
+        let shell_mode = args.shell_mode || euid == rhizome_core::noroot::SHELL_UID;
+        if shell_mode {
+            if euid != rhizome_core::noroot::SHELL_UID {
+                let _ = writeln!(std::io::stderr(), "rhizome-daemon: --shell-mode runs as shell (uid 2000), not uid {euid}; with root, use the module");
+                return 2;
+            }
+            args.state_dir.get_or_insert_with(|| rhizome_core::noroot::STATE_DIR.into());
+        }
+        let state = args.state_dir.clone().unwrap_or_else(|| rhizome_core::noroot::STATE_DIR.into());
+        match args.control {
+            Some("status") => {
+                println!("{}", crate::shellmode::status(&state).to_json());
+                return 0;
+            }
+            Some("stop") => {
+                let r = crate::shellmode::stop(&state);
+                println!("{}", r.to_json());
+                return if r.running { 1 } else { 0 };
+            }
+            Some(_) => return crate::shellmode::relay(&state),
+            None => {}
+        }
+        let mut notifier = None;
+        if shell_mode && !args.check {
+            if let Err(e) = crate::shellmode::prepare_state_dir(&state) {
+                println!("{}", rhizome_core::noroot::Report { detail: format!("cannot create {}: {e}", state.display()), ..Default::default() }.to_json());
+                return 1;
+            }
+            if args.detach && !args.stdio {
+                match crate::shellmode::detach(&state) {
+                    Ok(n) => notifier = Some(n),
+                    Err(code) => return code,
+                }
+            }
+        }
         let (cfg, problems) = load_config(args.config.as_ref());
         // Boot & rescue: at the first start of a boot, archive the previous boot's logs before
         // this daemon opens daemon.log (docs/RESCUE.md). Errors are logged once logging is up.
@@ -570,9 +642,25 @@ mod unix_main {
         }
 
         let mut snap = detect::snapshot();
-        let helper_jar = helper::locate();
-        let shizuku_jar = crate::shizuku::spawn::locate();
-        if snap.evidence.euid == 0 {
+        let helper_jar = match &args.helper {
+            Some(p) if p.is_file() => Some(p.clone()),
+            Some(p) => {
+                warn!("--helper {} is not a file; looking next to the daemon", p.display());
+                helper::locate()
+            }
+            None => helper::locate(),
+        };
+        // No-root mode: no Shizuku servers (the Shizuku app is the one running), no module store.
+        let shizuku_jar = if shell_mode { None } else { crate::shizuku::spawn::locate() };
+        let shell_probe = shell_mode.then(|| crate::shellmode::Probe {
+            helper: helper_jar.is_some(),
+            proc_readable: std::fs::read("/proc/1/stat").is_ok(),
+            state_dir: args.state_dir.is_some(),
+        });
+        if let Some(p) = &shell_probe {
+            snap.detected = snap.detected.union(&crate::shellmode::capabilities(p));
+        }
+        if snap.evidence.euid == 0 && !shell_mode {
             // Shizuku API compatibility (dangerous; approvals per app, docs/SHIZUKU.md).
             if shizuku_jar.is_some() {
                 snap.detected.insert(Capability::Shizuku);
@@ -641,8 +729,8 @@ mod unix_main {
             println!("config: {cfg:?}");
             return 0;
         }
-        if snap.evidence.euid != 0 {
-            error!("must run as root (euid={})", snap.evidence.euid);
+        if snap.evidence.euid != 0 && !shell_mode {
+            error!("must run as root (euid={}); without root, start it in no-root mode (docs/NOROOT.md)", snap.evidence.euid);
             return 1;
         }
 
@@ -666,7 +754,7 @@ mod unix_main {
             info!("no manager certificate configured; app grants only via `rhizome grant`");
         }
         let (grants, problems) = Grants::new(GrantsConfig {
-            store_path: args.state_dir.as_ref().map(|d| d.join("grants.json")),
+            store_path: args.state_dir.as_ref().filter(|_| !shell_mode).map(|d| d.join("grants.json")),
             resolver: Resolver::default(),
             manager_cert: manager_cert.clone(),
             prompter: prompter(manager_cert.clone()),
@@ -686,7 +774,7 @@ mod unix_main {
             }
         }
         let (modules, problems) = crate::modules::Modules::new(crate::modules::ModulesConfig {
-            store_path: args.state_dir.as_ref().map(|d| d.join("modules.json")),
+            store_path: args.state_dir.as_ref().filter(|_| !shell_mode).map(|d| d.join("modules.json")),
             scanner: module_scanner(workers.clone()),
             resolver: Resolver::default(),
             workers: workers.clone(),
@@ -783,18 +871,48 @@ mod unix_main {
             android_release: snap.facts.android_release.clone(),
             model: snap.facts.model.clone(),
         });
+        let name = if shell_mode { "shell" } else { prov.name() };
         let settings = crate::settings::Settings::new(args.config.clone(), cfg.clone());
-        let backend = Arc::new(Backend { settings, name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
+        let backend = Arc::new(Backend { settings, name, shell: shell_probe, snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
 
         if args.stdio {
-            // The caller already had to be root to exec us as root; trust as Root.
+            // The caller already had to be root to exec us as root; trust as Root. In no-root mode
+            // the caller is uid 2000 (adb exec:, or Shizuku newProcess): Shell.
+            let peer = if shell_mode { PeerClass::Shell } else { PeerClass::Root };
             let mut stdio = StdioStream;
             let split = || -> std::io::Result<Box<dyn rhizome_core::terminal::DuplexWriter>> { Ok(Box::new(StdioStream)) };
-            let end = rhizome_core::session::serve_split(&mut stdio, &split, &PeerClass::Root, backend.as_ref(), oplog.as_ref(), &[]);
+            let end = rhizome_core::session::serve_split(&mut stdio, &split, &peer, backend.as_ref(), oplog.as_ref(), &[]);
             info!("stdio session ended: {end:?}");
             return 0;
         }
 
+        if shell_mode {
+            // No-root mode: abstract socket with a random name, published in run.json.
+            let listener = match crate::shellmode::listen(&state) {
+                Ok((l, run)) => {
+                    info!("no-root mode: listening on @{} (pid {})", run.socket, run.pid);
+                    if let Some(n) = notifier.as_mut() {
+                        n.send(&rhizome_core::noroot::Report { running: true, started: true, run: Some(run), ..Default::default() });
+                    }
+                    l
+                }
+                Err(e) => {
+                    error!("no-root mode: cannot listen: {e}");
+                    if let Some(n) = notifier.as_mut() {
+                        n.send(&rhizome_core::noroot::Report { detail: format!("cannot listen: {e}"), ..Default::default() });
+                    }
+                    return 1;
+                }
+            };
+            drop(notifier);
+            return match server::run(listener, backend, oplog, cfg.max_connections) {
+                Ok(()) => 0,
+                Err(e) => {
+                    error!("server stopped: {e}");
+                    1
+                }
+            };
+        }
         let label = args.socket_label.as_deref().or(prov.socket_label());
         if label.is_none() {
             warn!("no socket label known for provider {}; adbd/apps may be denied by SELinux", prov.name());

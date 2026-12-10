@@ -8,6 +8,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.List;
 
 import dev.rhizome.proto.Protocol.Error;
@@ -35,13 +36,90 @@ public final class DaemonClient implements Closeable {
     /** Largest {@code data} a StreamChunk may carry (docs/PROTOCOL.md "Streaming"). */
     public static final int MAX_CHUNK_DATA = FrameChannel.MAX_CHUNK_DATA;
 
-    private final LocalSocket socket;
+    private final Transport socket;
     private final FrameChannel channel;
     private final HelloResponse hello;
 
-    private DaemonClient(LocalSocket socket, HelloResponse hello) throws IOException {
+    /**
+     * A connection to the daemon: a byte stream in each direction. The default is the daemon's
+     * UNIX socket; the manager's no-root mode (docs/NOROOT.md) installs a {@link Connector} whose
+     * transport is a relay process started through Shizuku.
+     */
+    public interface Transport extends Closeable {
+        InputStream input() throws IOException;
+
+        OutputStream output() throws IOException;
+
+        /** Read timeout for the following reads; 0 = none. Transports without one ignore it. */
+        void setReadTimeout(int timeoutMs) throws IOException;
+    }
+
+    /** Opens a {@link Transport}; set with {@link #setConnector}. */
+    public interface Connector {
+        Transport open(int timeoutMs) throws IOException;
+    }
+
+    private static volatile Connector connector;
+
+    /**
+     * Replaces how {@link #connect} reaches the daemon (null = the daemon socket). Process-wide:
+     * only the manager uses it, for no-root mode.
+     */
+    public static void setConnector(Connector c) {
+        connector = c;
+    }
+
+    public static Connector connector() {
+        return connector;
+    }
+
+    /** The daemon's UNIX socket as a {@link Transport}. */
+    private static final class SocketTransport implements Transport {
+        private final LocalSocket s;
+
+        SocketTransport(LocalSocket s) {
+            this.s = s;
+        }
+
+        @Override
+        public InputStream input() throws IOException {
+            return s.getInputStream();
+        }
+
+        @Override
+        public OutputStream output() throws IOException {
+            return s.getOutputStream();
+        }
+
+        @Override
+        public void setReadTimeout(int timeoutMs) throws IOException {
+            s.setSoTimeout(timeoutMs);
+        }
+
+        @Override
+        public void close() throws IOException {
+            s.close();
+        }
+    }
+
+    private static Transport openSocket(int timeoutMs) throws IOException {
+        LocalSocket s = new LocalSocket();
+        try {
+            s.connect(new LocalSocketAddress(SOCKET, LocalSocketAddress.Namespace.FILESYSTEM));
+            s.setSoTimeout(timeoutMs);
+            return new SocketTransport(s);
+        } catch (IOException | RuntimeException e) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+            }
+            throw e;
+        }
+    }
+
+    private DaemonClient(Transport socket, HelloResponse hello) throws IOException {
         this.socket = socket;
-        this.channel = new FrameChannel(socket.getInputStream(), socket.getOutputStream());
+        this.channel = new FrameChannel(socket.input(), socket.output());
         this.hello = hello;
     }
 
@@ -53,12 +131,11 @@ public final class DaemonClient implements Closeable {
      */
     public static DaemonClient connect(String clientName, String clientVersion, List<String> capabilities, int timeoutMs)
             throws IOException, DaemonException {
-        LocalSocket s = new LocalSocket();
+        Connector c = connector;
+        Transport s = c != null ? c.open(timeoutMs) : openSocket(timeoutMs);
         try {
-            s.connect(new LocalSocketAddress(SOCKET, LocalSocketAddress.Namespace.FILESYSTEM));
-            s.setSoTimeout(timeoutMs);
-            DataOutputStream o = new DataOutputStream(s.getOutputStream());
-            DataInputStream i = new DataInputStream(s.getInputStream());
+            DataOutputStream o = new DataOutputStream(s.output());
+            DataInputStream i = new DataInputStream(s.input());
             Hello h = Hello.newBuilder()
                     .setProtocolVersion(PROTOCOL_VERSION)
                     .setClientName(clientName)
@@ -97,7 +174,7 @@ public final class DaemonClient implements Closeable {
      * first answer arrives only when the trace is complete). 0 = wait forever.
      */
     public void setReadTimeout(int timeoutMs) throws IOException {
-        socket.setSoTimeout(timeoutMs);
+        socket.setReadTimeout(timeoutMs);
     }
 
     /**
@@ -166,9 +243,9 @@ public final class DaemonClient implements Closeable {
     public TerminalStream openTerminal(boolean root, String command, boolean pty, int rows, int cols, String term)
             throws IOException, DaemonException {
         try {
-            TerminalStream t = TerminalStream.open(new DataInputStream(socket.getInputStream()),
-                    new DataOutputStream(socket.getOutputStream()), root, command, pty, rows, cols, term);
-            socket.setSoTimeout(0);
+            TerminalStream t = TerminalStream.open(new DataInputStream(socket.input()),
+                    new DataOutputStream(socket.output()), root, command, pty, rows, cols, term);
+            socket.setReadTimeout(0);
             return t;
         } catch (FrameChannel.Failure f) {
             throw DaemonException.of(f);

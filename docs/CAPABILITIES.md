@@ -51,3 +51,12 @@ app; [SECURITY](SECURITY.md#manager-advanced-mode)). Listable: `packages.manage`
 `device.read`, `manager.advanced.set` needs `grants.manage`.
 
 Who gets what (peer classes): see [ARCHITECTURE §1.3](ARCHITECTURE.md#13-who-may-connect-peer-classes).
+
+**Without root (no-root mode, [NOROOT](NOROOT.md)):** the daemon runs as shell (uid 2000) and
+detects `device.read`, `files.read` (what shell may read), `network`, `performance`, `boot.read`,
+`logs.read` (with a state dir), `packages.read` + `packages.manage` (framework helper as shell)
+and `process.read` + `process.control` (/proc readable; `process.signal` reaches only uid 2000's
+own processes). Every other capability is undetected with the reason `needs root (the daemon
+runs without root, as shell: docs/NOROOT.md)`; backend `shell`. Host, root and shell peers may
+use everything detected (the daemon has nothing more than uid 2000); apps get nothing; dangerous
+capabilities still have to be requested by name.

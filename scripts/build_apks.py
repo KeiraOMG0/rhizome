@@ -273,8 +273,30 @@ def bundle_module(abi: str) -> pathlib.Path:
     return assets
 
 
+# No-root mode (docs/NOROOT.md): the manager carries the daemon as a native library, so the
+# Shizuku app can run it as shell from the manager's lib directory (installed by PackageManager,
+# not writable by shell). Android ABI -> Rust target dir; a daemon is bundled for each ABI that
+# has a release build (scripts/build_module.py builds arm64-v8a, `--abi x86_64` the emulator one).
+DAEMON_ABIS = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android"}
+
+
+def bundled_daemons():
+    """(zip entry, path) of each built daemon to put in the manager APK."""
+    out = []
+    for abi, triple in DAEMON_ABIS.items():
+        p = ROOT / "target" / triple / "release" / "rhizome-daemon"
+        if p.is_file():
+            out.append((f"lib/{abi}/librhizome_daemon.so", p))
+    return out
+
+
 def build_app(name, android_jar, bt, proto_jar, gen, ks, pw, assets=None):
-    work, dex = compile_dex(name, [APPS / name / "src", APPS / "common" / "src"], android_jar, bt, proto_jar, gen)
+    src = [APPS / name / "src", APPS / "common" / "src"]
+    if name == "manager":
+        # No-root mode: the daemon runs the framework helper from the manager APK itself
+        # (CLASSPATH=base.apk), so the helper classes go into the manager's dex too.
+        src.append(ROOT / "android" / "helper" / "src")
+    work, dex = compile_dex(name, src, android_jar, bt, proto_jar, gen)
 
     unsigned = work / "unsigned.apk"
     run([tool(bt, "aapt2"), "link", "-o", unsigned, "--manifest", APPS / name / "AndroidManifest.xml",
@@ -283,6 +305,13 @@ def build_app(name, android_jar, bt, proto_jar, gen, ks, pw, assets=None):
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as z:
         for d in sorted(dex.glob("*.dex")):
             z.write(d, d.name)
+        if name == "manager":
+            daemons = bundled_daemons()
+            for entry, path in daemons:
+                z.write(path, entry)
+                print(f"  no-root daemon: {path} -> {entry}")
+            if not daemons:
+                print("  no-root daemon: none built (target/*/release/rhizome-daemon); the manager will use one pushed by `rhizome noroot start`")
     aligned = work / "aligned.apk"
     run([tool(bt, "zipalign"), "-p", "-f", "4", unsigned, aligned])
     DIST.mkdir(exist_ok=True)

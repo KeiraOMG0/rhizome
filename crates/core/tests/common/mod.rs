@@ -63,6 +63,8 @@ pub struct Fake {
     pub advanced: Arc<Mutex<AdvancedState>>,
     /// Config `manager.allow_self_advanced`.
     pub allow_self_advanced: bool,
+    /// No-root mode (docs/NOROOT.md): the daemon runs as uid 2000.
+    pub shell_mode: bool,
 }
 
 impl Fake {
@@ -88,6 +90,7 @@ impl Fake {
             audits: Arc::new(Mutex::new(Vec::new())),
             advanced: Arc::new(Mutex::new(AdvancedState::default())),
             allow_self_advanced: true,
+            shell_mode: false,
         }
     }
 }
@@ -137,6 +140,9 @@ impl DeviceBackend for Fake {
     }
     fn detected(&self) -> &CapabilitySet {
         &self.detected
+    }
+    fn shell_mode(&self) -> bool {
+        self.shell_mode
     }
     fn app_access(&self, uid: u32, requested: &CapabilitySet, _client: &str) -> Result<AppAccess, ApiError> {
         if self.grants.is_empty() {

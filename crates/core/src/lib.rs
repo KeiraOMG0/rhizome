@@ -10,6 +10,7 @@ pub mod capability;
 pub mod client;
 pub mod connect;
 pub mod error;
+pub mod noroot;
 pub mod oplog;
 pub mod peer;
 pub mod perf;
