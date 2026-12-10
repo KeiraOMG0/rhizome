@@ -73,6 +73,11 @@ final class AdvancedTab extends MainActivity.Tab {
         return d;
     }
 
+    /** Capabilities "all" leaves out (rhizome_core::advanced::by_name_only): never pre-ticked. */
+    static boolean byNameOnly(String cap) {
+        return cap.startsWith("terminal") || cap.equals("settings.advanced");
+    }
+
     private void render(HelloResponse h, Loaded l) {
         content.removeAllViews();
         content.addView(Ui.header(a, "Advanced mode"));
@@ -82,8 +87,8 @@ final class AdvancedTab extends MainActivity.Tab {
         }
         ManagerAdvanced m = l.mode;
         content.addView(Ui.text(a, "Normally the manager can look at everything but change nothing that is dangerous: installing "
-                + "and removing apps, writing files, signalling processes and calling root modules are reserved for the "
-                + "computer (rhizome CLI over adb) and root.\n\nAdvanced mode lets the manager do those things too, for the "
+                + "and removing apps, writing files, signalling processes, calling root modules, rescue actions, app "
+                + "backups and the terminal are reserved for the computer (rhizome CLI over adb) and root.\n\nAdvanced mode lets the manager do those things too, for the "
                 + "capabilities you tick. Each action still asks for its capability and still shows a confirmation. "
                 + "The change is logged by the daemon and can be undone from here or from the PC "
                 + "(rhizome manager advanced off).", 14));
@@ -108,10 +113,11 @@ final class AdvancedTab extends MainActivity.Tab {
 
         content.addView(Ui.bold(a, "Capabilities the manager may be given", 15));
         List<String> current = m.getEnabled() || m.getCapabilitiesCount() > 0 ? m.getCapabilitiesList() : m.getAvailableList();
-        // The terminal (advanced tier) is never ticked by default: it must be chosen by name.
+        // The terminal (advanced tier) and settings.advanced are never ticked by default: like
+        // "all" in the daemon (rhizome_core::advanced::default_list) they must be chosen by name.
         if (!(m.getEnabled() || m.getCapabilitiesCount() > 0)) {
             List<String> d = new ArrayList<>(current);
-            d.removeIf(c -> c.startsWith("terminal"));
+            d.removeIf(AdvancedTab::byNameOnly);
             current = d;
         }
         Map<String, CheckBox> boxes = new LinkedHashMap<>();

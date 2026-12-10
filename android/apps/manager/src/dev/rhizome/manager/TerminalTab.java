@@ -62,7 +62,9 @@ final class TerminalTab extends MainActivity.Tab {
             mode[i].setOnClickListener(v -> pick(r));
             bar.addView(mode[i], Ui.wrap());
         }
-        bar.addView(new View(a), Ui.weight(1f));
+        // A plain View measured with WRAP_CONTENT takes all the height it is offered, which made
+        // the bar fill the screen and left the terminal 0 px high: the spacer gets a fixed height.
+        bar.addView(new View(a), new LinearLayout.LayoutParams(0, 0, 1f));
         connect = Ui.button(a, "Connect");
         connect.setOnClickListener(v -> toggle());
         bar.addView(connect, Ui.wrap());

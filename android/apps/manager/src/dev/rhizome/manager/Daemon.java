@@ -888,6 +888,12 @@ final class Daemon {
                         + (root ? "The root terminal is full root access to the phone." : "The shell runs as uid 2000, like adb shell.")
                         + "\n\nFrom a computer: " + n.cli;
             }
+            if (!n.detected && n.capability.startsWith("mod.")) {
+                // mod.<pkg> exists only while that root module is enabled with its root worker.
+                return "The module " + n.capability.substring(4) + " is not enabled with its root worker, so its root "
+                        + "operations cannot be called.\n\nEnable it first: More › Modules › the module › Enable (as root)."
+                        + "\n\nFrom a computer: rhizome modules enable " + n.capability.substring(4) + " --allow-root --confirm";
+            }
             if (!n.detected) {
                 return what + " is not available on this device"
                         + (n.reason.isEmpty() ? " (or the installed Rhizome module does not know it yet: update the module)." : ": " + n.reason);
