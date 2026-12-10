@@ -645,7 +645,9 @@ mod tests {
     }
 
     /// An `apply` that records every call (old -> new) and reports one line.
-    fn recorder() -> (std::sync::Arc<Mutex<Vec<(Config, Config)>>>, impl Fn(&Config, &Config) -> Vec<String>) {
+    type Calls = std::sync::Arc<Mutex<Vec<(Config, Config)>>>;
+
+    fn recorder() -> (Calls, impl Fn(&Config, &Config) -> Vec<String>) {
         let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
         let c = calls.clone();
         (calls, move |old: &Config, new: &Config| {

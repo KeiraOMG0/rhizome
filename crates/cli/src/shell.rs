@@ -158,6 +158,8 @@ pub struct TerminalHelp {
     pub config: Vec<(String, String)>,
     /// The daemon has daemon.restart (v0.12+); otherwise a reboot applies the config.
     pub can_restart: bool,
+    /// The daemon applies settings when saved (v0.13+, it has settings.reload): no restart.
+    pub live: bool,
     /// ` --device X` when the user gave one.
     pub device: String,
 }
@@ -175,7 +177,9 @@ impl TerminalHelp {
         self.keys().into_iter().filter(|k| !self.config.iter().any(|(key, v)| key == k && v == "true")).collect()
     }
     fn apply(&self) -> String {
-        if self.can_restart {
+        if self.live {
+            format!("rhizome settings reload{}", self.device)
+        } else if self.can_restart {
             format!("rhizome daemon restart{}", self.device)
         } else {
             "reboot the phone (this module is older than v0.12, which adds `rhizome daemon restart`)".into()
@@ -184,7 +188,9 @@ impl TerminalHelp {
     pub fn text(&self) -> String {
         let what = if self.root { "The root terminal" } else { "The terminal" };
         let set = self.to_set();
-        let mut t = if set.is_empty() {
+        let mut t = if set.is_empty() && self.live {
+            format!("{what} is switched on in the daemon's config file, but the daemon has not applied it yet.\n\n")
+        } else if set.is_empty() {
             format!("{what} is switched on in the daemon's config, but the daemon has not restarted since.\n\n")
         } else {
             format!("{what} is turned off on this phone (it is off by default).\n\n")
@@ -197,7 +203,9 @@ impl TerminalHelp {
                 t += &format!("  rhizome settings set {k} true --confirm{}\n", self.device);
             }
         }
-        if self.can_restart {
+        if self.live && !set.is_empty() {
+            // Applied as soon as it is saved.
+        } else if self.live || self.can_restart {
             t += &format!("  {}\n", self.apply());
         } else {
             t += &format!("then {}.\n", self.apply());
@@ -211,8 +219,12 @@ impl TerminalHelp {
     pub fn one_line(&self) -> String {
         let set: Vec<_> = self.to_set().iter().map(|k| format!("`rhizome settings set {k} true --confirm`")).collect();
         let what = if self.root { "the root terminal" } else { "the terminal" };
-        if set.is_empty() {
+        if set.is_empty() && self.live {
+            format!("{what} is on in the config file but not applied yet: {}", self.apply())
+        } else if set.is_empty() {
             format!("{what} is on in the config but the daemon has not restarted since: {}", self.apply())
+        } else if self.live {
+            format!("{what} is off (default): run {} (applies at once)", set.join(" and "))
         } else {
             format!("{what} is off (default): run {}, then {}", set.join(" and "), self.apply())
         }
@@ -231,13 +243,13 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &ShellArgs, timeout: Duration, log: &d
         if detected {
             return Err(ApiError::new(ErrorCode::PermissionDenied, op, format!("the daemon did not grant {cap} to this session")).capability(cap));
         }
-        // Whether this daemon has daemon.restart (v0.12+): its registry lists it under grants.manage.
-        let can_restart = client
-            .describe(log)
-            .map(|l| l.capabilities.iter().any(|c| c.operations.iter().any(|o| o == "daemon.restart")))
-            .unwrap_or(false);
+        // Whether this daemon has daemon.restart (v0.12+) / settings.reload (v0.13+, settings
+        // apply when saved): its registry lists them under grants.manage.
+        let ops: Vec<String> = client.describe(log).map(|l| l.capabilities.into_iter().flat_map(|c| c.operations).collect()).unwrap_or_default();
+        let can_restart = ops.iter().any(|o| o == "daemon.restart");
+        let live = ops.iter().any(|o| o == "settings.reload");
         let config = config_values(&mut client, log);
-        let help = TerminalHelp { root: a.root, config, can_restart, device: crate::settings::device_flag(cli) };
+        let help = TerminalHelp { root: a.root, config, can_restart, live, device: crate::settings::device_flag(cli) };
         if cli.json {
             return Err(ApiError::new(ErrorCode::CapabilityUnavailable, op, help.one_line()).capability(cap));
         }
@@ -649,7 +661,19 @@ mod tests {
     use super::*;
 
     fn help(root: bool, config: &[(&str, &str)], can_restart: bool) -> TerminalHelp {
-        TerminalHelp { root, config: config.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), can_restart, device: " --device 127.0.0.1:15555".into() }
+        TerminalHelp { root, config: config.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), can_restart, live: false, device: " --device 127.0.0.1:15555".into() }
+    }
+
+    #[test]
+    fn terminal_help_on_a_live_daemon_needs_no_restart() {
+        let h = TerminalHelp { live: true, ..help(true, &[("terminal.enabled", "true"), ("terminal.root", "false")], true) };
+        let t = h.text();
+        assert!(t.contains("rhizome settings set terminal.root true --confirm --device 127.0.0.1:15555"), "{t}");
+        assert!(!t.contains("restart") && !t.contains("reboot"), "{t}");
+        assert!(h.one_line().contains("applies at once"));
+        // On in the file but not applied (an invalid edit elsewhere, or no watcher): reload.
+        let h = TerminalHelp { live: true, ..help(false, &[("terminal.enabled", "true")], true) };
+        assert!(h.text().contains("rhizome settings reload --device 127.0.0.1:15555") && !h.text().contains("restart"), "{}", h.text());
     }
 
     #[test]
