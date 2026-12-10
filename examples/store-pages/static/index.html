@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rhizome module repository</title>
+<!-- Landing page of a Rhizome store repository (docs/MODULE_AUTHORS.md "Publishing").
+     Rhizome clients never read this page: they read index.json, verify index.json.sig with the
+     key the user added, and check every APK against it. This page only shows people how to
+     add the repository. Everything is filled in from index.json and public-key.txt with
+     textContent (no HTML from the index is ever interpreted). -->
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  @media (prefers-color-scheme: dark) { body { background: #121212; color: #ddd; } code, pre { background: #222 !important; } }
+  code, pre { background: #f3f3f3; padding: .1rem .3rem; border-radius: 4px; overflow-x: auto; }
+  pre { padding: .6rem; }
+  .mod { border-top: 1px solid #8884; padding: .8rem 0; }
+  .muted { opacity: .7; font-size: .9em; }
+  .root { color: #c66a00; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1 id="name">Rhizome module repository</h1>
+<p class="muted" id="maintainer"></p>
+<p>A signed module repository for <a href="https://github.com/KeiraOMG0/rhizome">Rhizome</a>. Add it in the manager
+(More › Store › Add repository) or from a computer:</p>
+<pre id="add">rhizome store add &lt;this page's URL&gt; --key &lt;public key&gt;</pre>
+<p>Compare the key fingerprint the app shows with this one, from a source you already trust (for example the
+Rhizome README):</p>
+<pre id="key">loading public-key.txt…</pre>
+<p class="muted">Installing a module never enables it. A <span class="root">root</span> module runs code as root once you
+enable it with root: only enable modules whose authors you trust.</p>
+<h2>Modules</h2>
+<div id="modules">loading index.json…</div>
+<script>
+(function () {
+  var base = location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+  fetch("public-key.txt", {cache: "no-store"}).then(function (r) { return r.text(); }).then(function (t) {
+    document.getElementById("key").textContent = t.trim();
+    var pk = (t.match(/[0-9a-f]{64}/) || [""])[0];
+    document.getElementById("add").textContent = "rhizome store add " + base + " --key " + (pk || "<public key>");
+  }).catch(function () { document.getElementById("key").textContent = "public-key.txt not found"; });
+  fetch("index.json", {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (ix) {
+    if (ix.name) { document.getElementById("name").textContent = ix.name; document.title = ix.name; }
+    if (ix.maintainer) document.getElementById("maintainer").textContent = "Maintained by " + ix.maintainer;
+    var box = document.getElementById("modules");
+    box.textContent = "";
+    (ix.modules || []).forEach(function (m) {
+      var d = el("div", null, "mod");
+      var h = el("h3", m.name + " ");
+      if (m.kind === "root") h.appendChild(el("span", "root", "root"));
+      d.appendChild(h);
+      d.appendChild(el("div", m.package, "muted"));
+      d.appendChild(el("p", m.description));
+      var v = (m.versions || []).slice().sort(function (a, b) { return b.version_code - a.version_code; })[0];
+      if (v) d.appendChild(el("div", "Latest: " + v.version_name + " (" + v.version_code + ")" + (v.min_daemon_version ? ", needs Rhizome " + v.min_daemon_version + "+" : ""), "muted"));
+      d.appendChild(el("div", "By " + m.author + " · " + m.license, "muted"));
+      if (m.source_url && /^https:\/\//.test(m.source_url)) { var a = el("a", "Source"); a.href = m.source_url; a.rel = "noopener"; d.appendChild(a); }
+      box.appendChild(d);
+    });
+    if (!(ix.modules || []).length) box.textContent = "No modules yet.";
+  }).catch(function () { document.getElementById("modules").textContent = "index.json not found: run publish.py"; });
+})();
+</script>
+</body>
+</html>

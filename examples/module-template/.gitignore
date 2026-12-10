@@ -1,0 +1,5 @@
+# build outputs
+/build/
+/dist/
+# your signing key and its password: NEVER commit, back them up
+/keys/

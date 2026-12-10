@@ -1,0 +1,3 @@
+# Never commit the repository signing key.
+/keys/
+*.key
