@@ -68,6 +68,11 @@ final class Packages {
         this.user = user;
     }
 
+    /** UserHandle for an Android user id (UserHandle.of is not in the public stubs; uid = user * 100000). */
+    static UserHandle handle(int userId) {
+        return UserHandle.getUserHandleForUid(userId * 100000);
+    }
+
     Context context() {
         return ctx;
     }
@@ -85,7 +90,7 @@ final class Packages {
     }
 
     private static Context userContext(Context base, int userId) throws Exception {
-        UserHandle h = UserHandle.of(userId);
+        UserHandle h = handle(userId);
         try {
             // API 30+ (@SystemApi): createContextAsUser(UserHandle, int)
             return (Context) Context.class.getMethod("createContextAsUser", UserHandle.class, int.class).invoke(base, h, 0);
@@ -259,7 +264,7 @@ final class Packages {
         String name = req.getGrant() ? "grantRuntimePermission" : "revokeRuntimePermission";
         Method m = PackageManager.class.getMethod(name, String.class, String.class, UserHandle.class);
         try {
-            m.invoke(pm, pkg, perm, UserHandle.of(user));
+            m.invoke(pm, pkg, perm, handle(user));
         } catch (java.lang.reflect.InvocationTargetException e) {
             Throwable c = e.getCause();
             if (c instanceof IllegalArgumentException || c instanceof SecurityException) {
@@ -279,7 +284,7 @@ final class Packages {
         packageInfo(pkg, 0);
         StorageStatsManager ssm = ctx.getSystemService(StorageStatsManager.class);
         if (ssm == null) throw new HelperException(ErrorCode.CAPABILITY_UNAVAILABLE, pkg, "StorageStatsManager is not available");
-        StorageStats st = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg, UserHandle.of(user));
+        StorageStats st = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg, handle(user));
         AppStorage.Builder b = AppStorage.newBuilder()
                 .setPackage(pkg)
                 .setAppBytes(st.getAppBytes())

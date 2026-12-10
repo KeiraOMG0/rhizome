@@ -37,7 +37,7 @@ final class Users {
             int id = field(ui, "id", Integer.class, 0);
             String name = field(ui, "name", String.class, "");
             int flags = field(ui, "flags", Integer.class, 0);
-            UserHandle h = UserHandle.of(id);
+            UserHandle h = Packages.handle(id);
             out.add(UserEntry.newBuilder()
                     .setId(id)
                     .setName(name == null ? "" : name)

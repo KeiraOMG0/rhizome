@@ -25,6 +25,7 @@ public final class Capabilities {
             case "boot.read": return "Read the boot timeline, boot reasons, earlier boots' Rhizome logs and rescue state";
             case "rescue": return "Disable all Rhizome or root modules and switch the Rhizome daemon off";
             case "backup": return "Back up and restore apps with all their data";
+            case "settings.advanced": return "Turn on dangerous daemon settings (the terminal, protected file writes)";
             default: return cap;
         }
     }
@@ -43,6 +44,7 @@ public final class Capabilities {
             case "terminal.root":
             case "rescue":
             case "backup":
+            case "settings.advanced":
                 return true;
             default:
                 return false;
