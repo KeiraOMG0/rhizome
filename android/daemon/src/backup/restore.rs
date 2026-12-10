@@ -34,8 +34,8 @@ const SPACE_MARGIN: u64 = 64 << 20;
 static RUNNING: Mutex<()> = Mutex::new(());
 
 pub fn start(ctx: &Arc<Ctx>, r: &v1::BackupRestoreRequest) -> Result<Box<dyn UploadSink>, ApiError> {
-    if r.user != 0 {
-        return Err(ApiError::new(ErrorCode::InvalidRequest, OP, "only Android user 0 is supported for now"));
+    if r.user > rhizome_core::backup::policy::MAX_USER {
+        return Err(ApiError::new(ErrorCode::InvalidRequest, OP, format!("invalid Android user {}", r.user)));
     }
     if r.data_only && r.apk_only {
         return Err(ApiError::new(ErrorCode::InvalidRequest, OP, "data_only and apk_only exclude each other"));
@@ -132,11 +132,11 @@ impl State<'_> {
             Ok(_) => {}
             Err(e) => self.warnings.push(format!("could not read base.apk's signer ({e}); PackageManager verifies it")),
         }
-        let r = self.ctx.install(self.pkg(), self.staged_apks.clone(), self.req.allow_downgrade)?;
+        let r = self.ctx.install(self.pkg(), self.req.user, self.staged_apks.clone(), self.req.allow_downgrade)?;
         self.install_message = r.message;
         self.installed_now = true;
         self.apk_dir = None; // delete the staged APKs now
-        let d = self.ctx.app_info(&self.m.package)?.ok_or_else(|| self.err(ErrorCode::Internal, "the app is not installed after the install"))?;
+        let d = self.ctx.app_info(&self.m.package, self.req.user)?.ok_or_else(|| self.err(ErrorCode::Internal, "the app is not installed after the install"))?;
         self.uid = installed_of(&d).uid;
         info!("backup.restore {}: installed ({})", self.m.package, self.install_message);
         Ok(())
@@ -144,14 +144,14 @@ impl State<'_> {
 
     fn stop(&mut self) -> Result<(), ApiError> {
         let pkg = self.m.package.clone();
-        self.ctx.stop(&pkg).map_err(|e| self.err(e.code, format!("cannot force-stop the app: {}", e.reason)))?;
+        self.ctx.stop(&pkg, self.req.user).map_err(|e| self.err(e.code, format!("cannot force-stop the app: {}", e.reason)))?;
         self.stopped = true;
         Ok(())
     }
 
     fn extractor(&mut self, part: &str) -> Result<&mut Extractor, ApiError> {
         if !self.parts.contains_key(part) {
-            let dir = part_dir(part, &self.m.package, 0).ok_or_else(|| self.err(ErrorCode::InvalidRequest, format!("unknown part {part}")))?;
+            let dir = part_dir(part, &self.m.package, self.req.user).ok_or_else(|| self.err(ErrorCode::InvalidRequest, format!("unknown part {part}")))?;
             let ext_gid = match part {
                 "external" => Some(AID_EXT_DATA_RW),
                 "obb" => Some(AID_EXT_OBB_RW),
@@ -212,7 +212,7 @@ fn restorecon(dir: &Path) -> Result<(), String> {
 fn run(ctx: &Ctx, req: &v1::BackupRestoreRequest, reader: ChunkReader) -> Result<response::Result, ApiError> {
     let mut ar = ArchiveReader::open(reader).map_err(|e| io_err(e, ""))?;
     let m = ar.manifest().clone();
-    let installed = ctx.app_info(&m.package)?;
+    let installed = ctx.app_info(&m.package, req.user)?;
     let inst = installed.as_ref().map(installed_of);
     let opts = RestoreOptions {
         reinstall: req.reinstall,
@@ -222,6 +222,7 @@ fn run(ctx: &Ctx, req: &v1::BackupRestoreRequest, reader: ChunkReader) -> Result
         allow_downgrade: req.allow_downgrade,
         allow_system: req.allow_system,
         expected_package: req.expected_package.clone(),
+        user: req.user,
     };
     let plan = plan_restore(&m, inst.as_ref(), &opts).map_err(|why| {
         let code = if excluded_reason(&m.package).is_some() || why.contains("system app") { ErrorCode::PermissionDenied } else { ErrorCode::InvalidRequest };

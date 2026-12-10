@@ -63,8 +63,8 @@ mod unix {
         }
 
         /// apps.info; `None` when the package is not installed.
-        pub fn app_info(&self, package: &str) -> Result<Option<v1::AppDetail>, ApiError> {
-            match self.helper("apps.info", Body::AppInfo(v1::AppInfoRequest { package: package.into() }), None) {
+        pub fn app_info(&self, package: &str, user: u32) -> Result<Option<v1::AppDetail>, ApiError> {
+            match self.helper("apps.info", Body::AppInfo(v1::AppInfoRequest { package: package.into(), user }), None) {
                 Ok(response::Result::AppDetail(d)) => Ok(Some(d)),
                 Ok(_) => Err(ApiError::new(ErrorCode::Internal, "apps.info", "helper answered with the wrong result type")),
                 Err(e) if e.code == ErrorCode::NotFound => Ok(None),
@@ -73,13 +73,13 @@ mod unix {
         }
 
         /// Force-stops the app (ActivityManager.forceStopPackage, like apps.stop).
-        pub fn stop(&self, package: &str) -> Result<(), ApiError> {
-            self.helper("apps.stop", Body::AppStop(v1::AppStopRequest { package: package.into() }), None).map(|_| ())
+        pub fn stop(&self, package: &str, user: u32) -> Result<(), ApiError> {
+            self.helper("apps.stop", Body::AppStop(v1::AppStopRequest { package: package.into(), user }), None).map(|_| ())
         }
 
         /// One PackageInstaller session with every APK (base first).
-        pub fn install(&self, package: &str, apks: Vec<String>, allow_downgrade: bool) -> Result<v1::AppOpResult, ApiError> {
-            let body = Body::BackupInstall(v1::BackupInstallRequest { apk_paths: apks, allow_downgrade, package: package.into() });
+        pub fn install(&self, package: &str, user: u32, apks: Vec<String>, allow_downgrade: bool) -> Result<v1::AppOpResult, ApiError> {
+            let body = Body::BackupInstall(v1::BackupInstallRequest { apk_paths: apks, allow_downgrade, package: package.into(), user });
             match self.helper("backup.install", body, Some(INSTALL_TIMEOUT))? {
                 response::Result::AppOp(r) => Ok(r),
                 _ => Err(ApiError::new(ErrorCode::Internal, "backup.install", "helper answered with the wrong result type")),

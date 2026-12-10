@@ -503,7 +503,7 @@ fn install(cli: &Cli, adb: &AdbServer, f: &Fetcher, repo: &Repo, m: &Module, cod
     if !select::compatible(v, Some(&daemon)) {
         return Err(ApiError::new(ErrorCode::InvalidRequest, op, format!("{} {} needs daemon {} or newer (this one is {daemon})", m.package, v.version_name, v.min_daemon_version)));
     }
-    let installed = match client.call("apps.info", Some(Body::AppInfo(v1::AppInfoRequest { package: m.package.clone() })), log) {
+    let installed = match client.call("apps.info", Some(Body::AppInfo(v1::AppInfoRequest { package: m.package.clone(), ..Default::default() })), log) {
         Ok(response::Result::AppDetail(d)) => {
             let s = d.summary.unwrap_or_default();
             Some(Installed { version_code: s.version_code, version_name: s.version_name, certs: d.signing_cert_sha256 })

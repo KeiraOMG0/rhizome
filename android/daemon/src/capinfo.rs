@@ -21,6 +21,7 @@ pub fn backend(cap: &Capability, provider: &str) -> String {
         Capability::Shizuku => "shizuku".into(),
         Capability::Terminal | Capability::TerminalRoot => "terminal".into(),
         Capability::Backup => "root".into(),
+        Capability::SettingsAdvanced => "config".into(),
         Capability::Module(m) => format!("module:{}", m.strip_prefix(rhizome_core::capability::MODULE_PREFIX).unwrap_or(m)),
         _ => provider.into(),
     }
@@ -50,6 +51,8 @@ pub fn reason(cap: &Capability, root: bool) -> String {
         Capability::Rescue => "daemon started without --state-dir (no kill switch or undo record)",
         Capability::Backup if !root => "requires root",
         Capability::Backup => "framework helper (bin/helper.jar) not found next to the daemon",
+        Capability::SettingsAdvanced if !root => "requires root",
+        Capability::SettingsAdvanced => "daemon started without --config (no config file to change)",
         Capability::Provider(_) => "not implemented by this daemon",
         Capability::Module(_) => "no root module with this package is enabled with root (see `rhizome modules`)",
     };

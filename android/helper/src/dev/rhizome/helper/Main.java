@@ -84,9 +84,11 @@ public final class Main {
         try {
             switch (op) {
                 case "apps.list":
-                    return b.setAppList(p.list(r.getAppsList())).build();
+                    return b.setAppList(p.forUser(r.getAppsList().getUser()).list(r.getAppsList())).build();
                 case "apps.info":
-                    return b.setAppDetail(p.info(r.getAppInfo().getPackage())).build();
+                    return b.setAppDetail(p.forUser(r.getAppInfo().getUser()).info(r.getAppInfo().getPackage())).build();
+                case "users.list":
+                    return b.setUsers(Users.list(p.context())).build();
                 case "apps.install":
                     return b.setAppOp(p.install(r.getAppInstall())).build();
                 case "apps.uninstall":
@@ -99,9 +101,9 @@ public final class Main {
                 case "apps.storage":
                     return b.setAppStorage(p.storage(r.getAppStorage().getPackage())).build();
                 case "apps.stop":
-                    return b.setAppOp(p.forceStop(r.getAppStop().getPackage())).build();
+                    return b.setAppOp(p.forUser(r.getAppStop().getUser()).forceStop(r.getAppStop().getPackage())).build();
                 case "backup.install": // internal: only the daemon's backup.restore sends it
-                    return b.setAppOp(p.installApks(r.getBackupInstall())).build();
+                    return b.setAppOp(p.forUser(r.getBackupInstall().getUser()).installApks(r.getBackupInstall())).build();
                 case "modules.scan": // internal: only the daemon itself sends it (never routed for clients)
                     return b.setModuleCandidates(m.scan()).build();
                 // the "android" diagnostics source (the daemon routes diag.<topic> here and fills meta)

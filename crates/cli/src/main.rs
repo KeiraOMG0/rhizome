@@ -19,6 +19,10 @@ mod output;
 mod shizuku;
 mod fetch;
 mod store;
+// v0.11 gaps: daemon settings, Android users, update check.
+mod settings;
+mod update;
+mod users;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -151,6 +155,13 @@ enum Cmd {
     /// Restore .rzb archives: installs the APKs when needed and replaces the app's data.
     /// Needs the backup capability and --confirm.
     Restore(backup::RestoreArgs),
+    /// Daemon settings: list (default) / set <key> <value> [--confirm]; applied when the daemon
+    /// restarts (docs/SETTINGS.md).
+    Settings(settings::SettingsArgs),
+    /// The device's Android users (for --user on apps, backup and restore).
+    Users,
+    /// `update check`: ask GitHub for the latest Rhizome release (only when you run it).
+    Update(update::UpdateArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -207,9 +218,17 @@ enum AppsCmd {
     List {
         #[arg(long)]
         system: bool,
+        /// Android user (default 0, the main user; see `rhizome users`).
+        #[arg(long, default_value_t = 0)]
+        user: u32,
     },
     /// Details of one app: version, paths, signing certificate, permissions.
-    Info { package: String },
+    Info {
+        package: String,
+        /// Android user (default 0).
+        #[arg(long, default_value_t = 0)]
+        user: u32,
+    },
     /// Install (or update) an APK from this computer. Changes the device: needs --confirm.
     Install {
         apk: std::path::PathBuf,
@@ -241,7 +260,12 @@ enum AppsCmd {
         confirm: bool,
     },
     /// Requested permissions and whether each is granted.
-    Permissions { package: String },
+    Permissions {
+        package: String,
+        /// Android user (default 0).
+        #[arg(long, default_value_t = 0)]
+        user: u32,
+    },
     /// Grant a runtime permission (e.g. android.permission.CAMERA). Needs --confirm.
     PermGrant {
         package: String,
@@ -261,6 +285,9 @@ enum AppsCmd {
     /// Force-stop an app, like Settings > Force stop. Needs --confirm.
     Stop {
         package: String,
+        /// Android user (default 0).
+        #[arg(long, default_value_t = 0)]
+        user: u32,
         #[arg(long)]
         confirm: bool,
     },
@@ -605,6 +632,9 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Rescue { cmd, offline } => rescue::run(cli, &adb, cmd, *offline, timeout, log.as_ref()),
         Cmd::Backup(a) => backup::backup(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Restore(a) => backup::restore(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Settings(a) => settings::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Users => users::run(cli, &adb, timeout, log.as_ref()),
+        Cmd::Update(a) => update::run(cli, a),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;

@@ -68,6 +68,9 @@ pub enum BodyKind {
     BackupInspect,
     /// Internal daemon -> helper body; no client operation accepts it.
     BackupInstall,
+    SettingsGet,
+    SettingsSet,
+    UsersList,
 }
 
 impl BodyKind {
@@ -126,6 +129,9 @@ impl BodyKind {
             Body::BackupRestore(_) => BodyKind::BackupRestore,
             Body::BackupInspect(_) => BodyKind::BackupInspect,
             Body::BackupInstall(_) => BodyKind::BackupInstall,
+            Body::SettingsGet(_) => BodyKind::SettingsGet,
+            Body::SettingsSet(_) => BodyKind::SettingsSet,
+            Body::UsersList(_) => BodyKind::UsersList,
         }
     }
 }
@@ -171,6 +177,9 @@ pub enum Route {
     /// `DeviceBackend::rescue`: `rescue.status` / `rescue.disable_modules` / `rescue.restore` /
     /// `rescue.killswitch` (docs/RESCUE.md).
     Rescue,
+    /// `DeviceBackend::settings`: `settings.get` / `settings.set` (daemon settings,
+    /// docs/SETTINGS.md).
+    Settings,
 }
 
 /// Whether (and in which direction) an operation streams bytes (A4, docs/PROTOCOL.md
@@ -337,6 +346,12 @@ static OPERATIONS: &[OperationSpec] = &[
     download("backup.create", Some(C::Backup), &[B::BackupCreate]),
     upload("backup.restore", Some(C::Backup), &[B::BackupRestore]),
     upload("backup.inspect", Some(C::Backup), &[B::BackupInspect]),
+    // Daemon settings (docs/SETTINGS.md): reading is harmless; changing needs grants.manage, and
+    // the backend also asks for settings.advanced for a dangerous change (per key and direction).
+    op("settings.get", Some(C::DeviceRead), &[B::SettingsGet], true, Route::Settings),
+    op("settings.set", Some(C::GrantsManage), &[B::SettingsSet], false, Route::Settings),
+    // Android users (multi-user), from UserManager through the framework helper.
+    op("users.list", Some(C::PackagesRead), &[B::UsersList], true, Route::Packages),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -439,7 +454,8 @@ mod tests {
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
         // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect;
         // shizuku.status/apps/allow/deny/revoke/decide/enable/disable; terminal.open/terminal.open.root (advanced tier).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 48);
+        // settings.get/set, users.list.
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 51);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             // apps.install streams only when its body asks for an upload.
             let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
@@ -520,7 +536,7 @@ mod tests {
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
         let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
         expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
-        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status"]);
+        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status", "settings.get", "users.list"]);
         assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
@@ -588,6 +604,9 @@ mod tests {
             Body::BackupRestore(Default::default()),
             Body::BackupInspect(Default::default()),
             Body::BackupInstall(Default::default()),
+            Body::SettingsGet(Default::default()),
+            Body::SettingsSet(Default::default()),
+            Body::UsersList(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -599,7 +618,7 @@ mod tests {
     fn operations_for_lists_registry_rows() {
         assert_eq!(operations_for(&Capability::ProcessControl), vec!["apps.stop", "process.signal"]);
         let mut device_read = vec!["device.info"];
-        device_read.extend(DIAG_TOPIC_OPS.iter().copied().filter(|o| *o != "diag.network").chain(["diag.sources", "manager.advanced.get"]));
+        device_read.extend(DIAG_TOPIC_OPS.iter().copied().filter(|o| *o != "diag.network").chain(["diag.sources", "manager.advanced.get", "settings.get"]));
         assert_eq!(operations_for(&Capability::DeviceRead), device_read);
         assert_eq!(operations_for(&Capability::Network), vec!["diag.network"]);
         assert_eq!(operations_for(&Capability::FilesRead), vec!["fs.stat", "fs.list", "fs.pull"]);
@@ -773,6 +792,21 @@ mod tests {
             assert_ne!(other.stream, StreamKind::CallOrUpload, "{}", other.name);
             assert_eq!(other.stream_for(Some(&upload)), other.stream, "{}", other.name);
         }
+    }
+
+    #[test]
+    fn settings_and_users_rows() {
+        let g = lookup("settings.get").unwrap();
+        assert_eq!((g.capability.clone(), g.route, g.stream), (Some(Capability::DeviceRead), Route::Settings, StreamKind::None));
+        assert!(g.accepts(None));
+        let s = lookup("settings.set").unwrap();
+        assert_eq!((s.capability.clone(), s.route), (Some(Capability::GrantsManage), Route::Settings));
+        assert!(!s.accepts(None) && s.accepts(Some(&Body::SettingsSet(Default::default()))));
+        // settings.advanced guards no row by itself: the backend asks for it per key.
+        assert!(operations_for(&Capability::SettingsAdvanced).is_empty());
+        let u = lookup("users.list").unwrap();
+        assert_eq!((u.capability.clone(), u.route), (Some(Capability::PackagesRead), Route::Packages));
+        assert!(u.accepts(None));
     }
 
     #[test]

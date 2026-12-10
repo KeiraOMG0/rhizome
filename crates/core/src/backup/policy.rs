@@ -156,7 +156,13 @@ pub struct RestoreOptions {
     pub allow_downgrade: bool,
     pub allow_system: bool,
     pub expected_package: String,
+    /// Android user restored into (the backup's `user` may differ: a warning, not a refusal).
+    pub user: u32,
 }
+
+/// Highest Android user id (UserHandle.MAX_SECONDARY_USER_ID); uid = user * 100000 + appId
+/// must fit in 32 bits.
+pub const MAX_USER: u32 = 21474;
 
 /// What a restore will do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,10 +192,13 @@ pub fn plan_restore(m: &Manifest, installed: Option<&Installed>, o: &RestoreOpti
     if o.data_only && o.apk_only {
         return Err("data-only and apk-only exclude each other".into());
     }
-    if m.user != 0 {
-        return Err(format!("the backup is from Android user {}; only user 0 is supported", m.user));
+    if o.user > MAX_USER {
+        return Err(format!("invalid Android user {}", o.user));
     }
     let mut warnings = vec![];
+    if m.user != o.user {
+        warnings.push(format!("the backup is from Android user {}; restoring into user {}", m.user, o.user));
+    }
     if m.system_app || installed.is_some_and(|i| i.system) {
         if !o.allow_system {
             return Err("system app: restoring it can break the OS; pass allow_system to proceed".into());
@@ -358,9 +367,12 @@ mod tests {
         data_only.apks.clear();
         assert!(plan_restore(&data_only, None, &o).unwrap_err().contains("no APK"));
         assert!(plan_restore(&data_only, Some(&inst(42)), &o).is_ok());
-        // other users
+        // other users: any user, a different source user is a warning
         let mut u = m.clone();
         u.user = 10;
-        assert!(plan_restore(&u, None, &o).unwrap_err().contains("user 10"));
+        let p = plan_restore(&u, None, &o).unwrap();
+        assert!(p.warnings.iter().any(|w| w.contains("user 10") && w.contains("into user 0")), "{:?}", p.warnings);
+        assert!(plan_restore(&u, None, &RestoreOptions { user: 10, ..o.clone() }).unwrap().warnings.is_empty());
+        assert!(plan_restore(&u, None, &RestoreOptions { user: MAX_USER + 1, ..o.clone() }).unwrap_err().contains("invalid"));
     }
 }

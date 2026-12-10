@@ -46,13 +46,13 @@ pub fn create(ctx: &Arc<Ctx>, r: &v1::BackupCreateRequest) -> Result<Download<'s
     if !is_package_name(pkg) {
         return Err(ApiError::new(ErrorCode::InvalidRequest, OP, "invalid package name").target(pkg));
     }
-    if r.user != 0 {
-        return Err(ApiError::new(ErrorCode::InvalidRequest, OP, "only Android user 0 is supported for now").target(pkg));
+    if r.user > rhizome_core::backup::policy::MAX_USER {
+        return Err(ApiError::new(ErrorCode::InvalidRequest, OP, format!("invalid Android user {}", r.user)).target(pkg));
     }
     if let Some(why) = excluded_reason(pkg) {
         return Err(ApiError::new(ErrorCode::PermissionDenied, OP, why).target(pkg));
     }
-    let detail = ctx.app_info(pkg)?.ok_or_else(|| ApiError::new(ErrorCode::NotFound, OP, "package is not installed").target(pkg))?;
+    let detail = ctx.app_info(pkg, r.user)?.ok_or_else(|| ApiError::new(ErrorCode::NotFound, OP, format!("package is not installed for user {}", r.user)).target(pkg))?;
     let summary = detail.summary.clone().unwrap_or_default();
     let mut warnings = vec![];
     if summary.system {
@@ -87,7 +87,7 @@ pub fn create(ctx: &Arc<Ctx>, r: &v1::BackupCreateRequest) -> Result<Download<'s
         warnings.push("the app was not stopped; its data may be inconsistent".into());
         false
     } else {
-        ctx.stop(pkg).map_err(|e| ApiError::new(e.code, OP, format!("cannot force-stop the app first ({}); use no_stop to back it up while it runs", e.reason)).target(pkg))?;
+        ctx.stop(pkg, r.user).map_err(|e| ApiError::new(e.code, OP, format!("cannot force-stop the app first ({}); use no_stop to back it up while it runs", e.reason)).target(pkg))?;
         true
     };
 
