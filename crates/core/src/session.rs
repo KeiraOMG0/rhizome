@@ -13,7 +13,7 @@ use rhizome_protocol::{read_frame, write_frame, FrameError, PROTOCOL_VERSION};
 use crate::capability::{negotiate, Capability, CapabilitySet};
 use crate::error::{ApiError, ErrorCode};
 use crate::oplog::{OperationLog, OperationRecord};
-use crate::peer::{allowed_capabilities, PeerClass};
+use crate::peer::{allowed_capabilities, allowed_in_shell_mode, PeerClass};
 use crate::registry::{self, OperationSpec, Route, StreamKind};
 use crate::stream::{self, Download, UploadSink};
 use crate::terminal::{self, DuplexFactory, TerminalSession};
@@ -140,6 +140,12 @@ pub trait DeviceBackend {
     /// handshake and checked again (fresh) for every module call.
     fn dynamic_capabilities(&self) -> CapabilitySet {
         CapabilitySet::new()
+    }
+    /// Whether this daemon runs without root, as uid 2000 (no-root mode, docs/NOROOT.md). Peers
+    /// are then authorized by [`crate::peer::allowed_in_shell_mode`] instead of
+    /// [`allowed_capabilities`].
+    fn shell_mode(&self) -> bool {
+        false
     }
     /// Why `cap` is not detected (for `capabilities.describe`). Only asked for undetected ones.
     fn capability_reason(&self, _cap: &Capability) -> String {
@@ -268,7 +274,7 @@ where
         },
         other => (CapabilitySet::new(), other.as_str()),
     };
-    let allowed = allowed_capabilities(peer, detected, &grants);
+    let allowed = if backend.shell_mode() { allowed_in_shell_mode(peer, detected) } else { allowed_capabilities(peer, detected, &grants) };
     if allowed.is_empty() {
         let e = ApiError::new(ErrorCode::PermissionDenied, "handshake", "this client has not been granted access to the daemon")
             .target(match peer {

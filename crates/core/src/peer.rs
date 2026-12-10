@@ -84,6 +84,19 @@ pub fn allowed_capabilities(class: &PeerClass, all: &CapabilitySet, app_grants: 
     }
 }
 
+/// Capabilities a peer class may use on a daemon that itself runs **without root**, as uid 2000
+/// (no-root mode, docs/NOROOT.md). That daemon holds no privilege beyond uid 2000, so the host
+/// (adbd), root and shell peers may use everything it detected: none of them gains anything
+/// (a shell peer already is uid 2000). Apps get nothing: they are not uid 2000, and the stock
+/// SELinux policy does not let them connect to a shell-owned socket anyway.
+/// Dangerous capabilities still have to be named in Hello ([`crate::capability::negotiate`]).
+pub fn allowed_in_shell_mode(class: &PeerClass, all: &CapabilitySet) -> CapabilitySet {
+    match class {
+        PeerClass::Host | PeerClass::Root | PeerClass::Shell => all.clone(),
+        PeerClass::App { .. } => CapabilitySet::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,6 +149,15 @@ mod tests {
         let grants: CapabilitySet = ["packages.read", "network"].iter().map(|s| s.parse().unwrap()).collect();
         let got = allowed_capabilities(&PeerClass::App { uid: 10001 }, &all, &grants);
         assert_eq!(got.to_strings(), vec!["packages.read"]);
+    }
+
+    #[test]
+    fn shell_mode_daemon_gives_shell_everything_and_apps_nothing() {
+        let all: CapabilitySet = ["device.read", "packages.read", "packages.manage"].iter().map(|s| s.parse().unwrap()).collect();
+        for c in [PeerClass::Host, PeerClass::Root, PeerClass::Shell] {
+            assert_eq!(allowed_in_shell_mode(&c, &all), all, "{c:?}");
+        }
+        assert!(allowed_in_shell_mode(&PeerClass::App { uid: 10123 }, &all).is_empty());
     }
 
     #[test]
