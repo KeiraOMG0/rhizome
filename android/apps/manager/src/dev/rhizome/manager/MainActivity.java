@@ -56,6 +56,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        NoRootSetup.install(this); // no-root mode (docs/NOROOT.md): sessions through Shizuku when turned on
         LinearLayout root = Ui.vertical(this);
         root.setFitsSystemWindows(true);
         body = new FrameLayout(this);

@@ -22,6 +22,7 @@ import java.util.function.Consumer;
 final class Env {
     private Env() {}
 
+    @SuppressWarnings("deprecation") // prepareMainLooper: app_process has no main looper of its own
     static Context systemContext() throws Exception {
         if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
         Class<?> at = Class.forName("android.app.ActivityThread");
