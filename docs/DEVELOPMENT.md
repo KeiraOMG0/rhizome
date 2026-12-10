@@ -53,6 +53,12 @@ python -m venv .venv && .venv/Scripts/pip install ziglang     # Linux/macOS: .ve
 build_cli.py finds zig in `.venv` by itself (or set `CARGO_ZIGBUILD_ZIG_PATH`, or put `zig` on
 PATH). `--tool cross` uses `cross` (Docker) instead. Every target needs `protoc`.
 
+Unit tests for Linux from Windows: `cargo zigbuild --tests --workspace --target
+x86_64-unknown-linux-musl --message-format=json` lists the test executables; run them in WSL from
+each crate's directory (v0.11: 489 pass there, more than on Windows because of `cfg(unix)` tests).
+macOS: the CLI is not code-signed or notarized; a downloaded binary may need
+`xattr -d com.apple.quarantine rhizome` before Gatekeeper lets it run.
+
 ## Build the Android apps (manager + demo)
 ```
 python scripts/build_apks.py    # -> dist/rhizome-{manager,demo,example-module}-v0.10.0.apk, build/apps/helper.jar, module/manager.cert
@@ -119,9 +125,9 @@ small modules, docs updated with architecture changes.
 
 | Asset | Built by |
 |---|---|
-| `rhizome-module-vX.Y.Z.zip` | `scripts/build_module.py` (needs keys/ for manager.cert) |
-| `rhizome-manager-vX.Y.Z.apk` | `scripts/build_apks.py` (needs the signing key) |
-| `rhizome-daemon-arm64-vX.Y.Z` | `cargo ndk -t arm64-v8a -P 29 build -p rhizome-daemon --release` |
+| `rhizome-module-vX.Y.Z.zip` | `scripts/build_apks.py --bundle-module` (needs keys/ for manager.cert; the same zip is bundled in the APK) |
+| `rhizome-manager-vX.Y.Z.apk` | `scripts/build_apks.py --bundle-module` (needs the signing key) |
+| `rhizome-daemon-arm64-vX.Y.Z` | `scripts/build_apks.py --bundle-module` (cargo ndk, arm64-v8a, API 29) |
 | `rhizome-cli-windows-x64-vX.Y.Z.exe` | raw .exe |
 | `rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz` | tar.gz, see below |
 | `rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz` | |
@@ -149,8 +155,10 @@ One job per CLI target; each runs, from the checkout, with `protoc` installed:
 pip installs go into a virtual environment (`python3 -m venv .venv`; build_cli.py finds zig in
 `.venv`), or set `CARGO_ZIGBUILD_ZIG_PATH`. `--remap` keeps runner paths out of the binaries.
 
-The module zip, manager APK and daemon need the signing key, so they are built locally and handed
-to the release job (e.g. attached to a draft release, or as artifacts of a trusted workflow). The
+The module zip, manager APK and daemon need the signing key, so they are built locally (an android
+job would run `python scripts/build_apks.py --bundle-module`, which writes the APK, the daemon in
+`target/aarch64-linux-android/release/rhizome-daemon` and the module zip, the same zip bundled in
+the APK; don't run build_module.py after it) and handed to the release job (e.g. attached to a draft release, or as artifacts of a trusted workflow). The
 release job then puts every file, under its final name, directly into one directory outside the
 checkout and runs:
 

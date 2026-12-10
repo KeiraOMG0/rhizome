@@ -169,8 +169,10 @@ def build(py: str) -> None:
     sys.path.insert(0, str(ROOT / "scripts"))
     from build_cli import remap_flags
     os.environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(remap_flags())  # 0x1f-separated
-    run([py, "scripts/build_apks.py"])
-    run([py, "scripts/build_module.py"])
+    # --bundle-module builds the daemon and dist/rhizome-module-vX.Y.Z.zip and bundles that zip
+    # into the manager APK (setup screen, docs/ONBOARDING.md). build_module.py is not run
+    # afterwards, so the released zip is byte-for-byte the one inside the released APK.
+    run([py, "scripts/build_apks.py", "--bundle-module"])
     run([py, "scripts/build_cli.py", "--remap"])
     if shutil.which("cargo-zigbuild"):
         for t in LINUX_CROSS:
