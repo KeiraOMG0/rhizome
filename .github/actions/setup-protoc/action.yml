@@ -1,0 +1,40 @@
+# Installs protoc 36.0 (the version scripts/build_apks.py pairs with protobuf-javalite 4.36.0)
+# from the official protocolbuffers/protobuf GitHub release, checks its SHA-256 and puts it on
+# PATH (and in $PROTOC, which crates/protocol/build.rs reads). No third-party action involved.
+name: Set up protoc
+description: Download protoc 36.0, verify its SHA-256 and add it to PATH.
+runs:
+  using: composite
+  steps:
+    - name: Install protoc 36.0
+      shell: bash
+      env:
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+        version=36.0
+        # SHA-256 of the release zips (computed from the v36.0 GitHub release assets).
+        case "$RUNNER_OS_NAME/$RUNNER_ARCH_NAME" in
+          Linux/X64)   asset=linux-x86_64;  sum=bc8211ce760bd43ee21ddc145d6d9dbaeeabae205267a79d9054a240e367d4b4 ;;
+          Linux/ARM64) asset=linux-aarch_64; sum=4a00ec5e256d20a3deadd9e77d56da0ac04c72367c3c959f6d08e110a368400a ;;
+          macOS/ARM64) asset=osx-aarch_64;  sum=b6bc4afdcb880124bf342851d05155b6e3d9b6e661236d87b9c614250d26ae00 ;;
+          macOS/X64)   asset=osx-x86_64;    sum=2847d952ecd1c466769ae3ca319c9cd34c3613542eba335dc9b02c49537f6c70 ;;
+          Windows/X64) asset=win64;         sum=510fb2369a4720adb457783768c5e1481a0e1137d9e7694478dfe9b8fe445dc1 ;;
+          *) echo "::error::no protoc asset for $RUNNER_OS_NAME/$RUNNER_ARCH_NAME"; exit 1 ;;
+        esac
+        tmp="$RUNNER_TEMP"
+        [ "$RUNNER_OS_NAME" = Windows ] && tmp=$(cygpath -m "$RUNNER_TEMP")  # C:/... works for bash and native tools
+        dir="$tmp/protoc-$version"
+        zip="$tmp/protoc-$version-$asset.zip"
+        curl -sSLf --retry 3 -o "$zip" \
+          "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-$asset.zip"
+        if command -v sha256sum >/dev/null; then got=$(sha256sum "$zip" | cut -d' ' -f1); else got=$(shasum -a 256 "$zip" | cut -d' ' -f1); fi
+        if [ "$got" != "$sum" ]; then
+          echo "::error::protoc checksum mismatch: $got != $sum"; exit 1
+        fi
+        rm -rf "$dir" && mkdir -p "$dir" && unzip -q "$zip" -d "$dir"
+        exe=protoc; [ "$RUNNER_OS_NAME" = Windows ] && exe=protoc.exe
+        echo "$dir/bin" >> "$GITHUB_PATH"
+        echo "PROTOC=$dir/bin/$exe" >> "$GITHUB_ENV"
+        "$dir/bin/$exe" --version

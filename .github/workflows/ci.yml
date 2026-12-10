@@ -1,0 +1,147 @@
+# Continuous integration: host Rust (clippy + tests on Linux, Windows, macOS), the Android daemon
+# (clippy + cargo-ndk build), the Java apps (unit tests + APKs, signed with a throwaway key made in
+# the job) and the module zip. No secrets are used, so pull requests from forks run it as-is.
+# Also called by release.yml (workflow_call) so a release only builds from a commit that passes.
+# Docs: docs/CI.md.
+name: CI
+
+on:
+  push:
+    branches: ["**"]  # branches only; tags run release.yml
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned so a new stable release cannot turn new clippy lints into red builds overnight.
+  # Bump deliberately (docs/CI.md). MSRV stays Cargo.toml's rust-version.
+  RUST_TOOLCHAIN: "1.100.1"
+  # The NDK the owner's builds use (the shipped v0.10.0 daemon was linked by NDK r29's clang 21).
+  NDK_VERSION: "29.0.14206865"
+  CARGO_NDK_VERSION: "4.1.2"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            exclude: ""
+          - os: windows-latest
+            exclude: ""
+          # The daemon is Linux/Android-only (SO_PEERCRED, O_PATH, xattrs, prctl, ...): it does
+          # not compile for macOS, so macOS covers the protocol, core, store and CLI crates.
+          - os: macos-latest
+            exclude: "--exclude rhizome-daemon"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-protoc
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Clippy (deny warnings)
+        env:
+          EXCLUDE: ${{ matrix.exclude }}
+        run: |
+          # shellcheck disable=SC2086 # EXCLUDE is empty or two words on purpose
+          cargo clippy --workspace $EXCLUDE --all-targets --locked -- -D warnings
+      - name: Tests
+        env:
+          EXCLUDE: ${{ matrix.exclude }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo test --workspace $EXCLUDE --locked
+
+  android:
+    name: Android (daemon, Java tests, APKs, module)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-protoc
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: android
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Android SDK packages (NDK, platform 36, build-tools)
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          ls "$ANDROID_HOME/build-tools"
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+      - name: Daemon clippy (arm64-v8a, API 29, deny warnings)
+        run: cargo ndk -t arm64-v8a -P 29 clippy -p rhizome-daemon --release --all-targets --locked -- -D warnings
+      - name: Module packaging tests
+        run: python3 scripts/test_build_module.py
+      # keys/ does not exist in a checkout, so build_apks.py's keystore() makes a fresh random key
+      # in this job: a throwaway key, never the release key (release.yml uses secrets for that).
+      # It also runs the pure-Java unit tests (FrameChannelTest, TerminalStreamTest, VtScreenTest,
+      # StoreTest, ShizukuCoreTest) before building the APKs.
+      - name: Java unit tests + APKs (throwaway signing key)
+        run: python3 scripts/build_apks.py
+      - name: Daemon build + module zip (layout checked)
+        run: python3 scripts/build_module.py
+      - name: Upload test build (throwaway key; not for release)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-test-build-throwaway-key
+          path: |
+            dist/*.apk
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  workflows:
+    name: Lint workflows (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint 1.7.12 (checksum-verified release binary)
+        run: |
+          v=1.7.12
+          f="actionlint_${v}_linux_amd64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSLf --retry 3 -O "https://github.com/rhysd/actionlint/releases/download/v$v/$f"
+          curl -sSLf --retry 3 -O "https://github.com/rhysd/actionlint/releases/download/v$v/actionlint_${v}_checksums.txt"
+          grep " $f\$" "actionlint_${v}_checksums.txt" | sha256sum -c -
+          tar -xzf "$f" actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint" -color
