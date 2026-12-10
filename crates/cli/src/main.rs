@@ -19,6 +19,8 @@ mod output;
 mod shizuku;
 mod fetch;
 mod store;
+// v0.11 onboarding: bug report bundle (docs/ONBOARDING.md)
+mod redact;
 
 use std::process::ExitCode;
 use std::time::Duration;

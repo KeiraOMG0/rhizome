@@ -1,0 +1,51 @@
+# Redaction test vectors for the bug report (docs/ONBOARDING.md "Redaction").
+# Shared by the CLI (crates/cli/src/redact.rs) and the manager
+# (android/apps/manager/src/dev/rhizome/manager/support/Redact.java): both must turn every
+# "<" line into the ">" line that follows it. Lines starting with # and blank lines are ignored.
+
+< connected to 192.168.1.23:5555 via wlan0
+> connected to <ipv4>:5555 via wlan0
+< loopback 127.0.0.1 any 0.0.0.0 mask 255.255.255.0 kept
+> loopback 127.0.0.1 any 0.0.0.0 mask 255.255.255.0 kept
+< version 0.10.0 and build 1.2.3 stay, 300.1.1.1 is no address
+> version 0.10.0 and build 1.2.3 stay, 300.1.1.1 is no address
+< inet 10.0.2.15/24 brd 10.0.2.255
+> inet <ipv4>/24 brd <ipv4>
+< inet6 fe80::1c2b:3aff:fe4d:5e6f/64 scope link
+> inet6 <ipv6>/64 scope link
+< global 2001:0db8:85a3:0000:0000:8a2e:0370:7334 and ::1 loopback
+> global <ipv6> and ::1 loopback
+< time 12:34:56.789 and rhizome_core::adb::AdbServer and std::io stay
+> time 12:34:56.789 and rhizome_core::adb::AdbServer and std::io stay
+< BSSID: a4:2b:b0:c1:d2:e3, wlan0 mac 02:00:00:00:00:00
+> BSSID: <redacted>, wlan0 mac 02:00:00:00:00:00
+< peer aa:bb:cc:dd:ee:ff seen
+> peer <mac> seen
+< mWifiInfo SSID: "My Home Wifi", BSSID: 11:22:33:44:55:66, RSSI: -50
+> mWifiInfo SSID: "<redacted>", BSSID: <redacted>, RSSI: -50
+< {"ssid":"Cafe Guest","level":3}
+> {"ssid":"<redacted>","level":3}
+< wifi ssid=HomeNet5G band=5
+> wifi ssid=<redacted> band=5
+< SSID: <unknown ssid> stays
+> SSID: <unknown ssid> stays
+< [ro.serialno]: [8A7X1234ABCD]
+> [ro.serialno]: [<redacted>]
+< [ro.boot.serialno]: [8A7X1234ABCD]
+> [ro.boot.serialno]: [<redacted>]
+< serial=R58M12345 serialno: XYZ987
+> serial=<redacted> serialno: <redacted>
+< serials: none, serial_count=2
+> serials: none, serial_count=2
+< imei: 356938035643809 iccid=8944500102198304826
+> imei: <redacted> iccid=<redacted>
+< Account {name=jane.doe+test@gmail.com, type=com.google}
+> Account {name=<email>, type=com.google}
+< account_name: janedoe, accountName=jdoe
+> account_name: <redacted>, accountName=<redacted>
+< mail me at someone@example.org.
+> mail me at <email>.
+< not an email: @Override, user@localhost, a@b
+> not an email: @Override, user@localhost, a@b
+< Phone_Number: '+1 555 0100'
+> Phone_Number: '<redacted>'
