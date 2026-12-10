@@ -2,10 +2,12 @@
 
 Some daemon switches used to be config-file only (`/data/adb/rhizome/config`, `key = value`).
 A whitelisted set of them can now be read and changed through the daemon: in the manager
-(**More › Settings**) and on the computer with `rhizome settings`.
+(**More › Settings**) and on the computer with `rhizome settings`. Since v0.13 a change applies
+when it is saved, also a hand edit of the file ([Applying changes](#applying-changes)).
 
-Code: `android/daemon/src/settings.rs` (keys, rules, file rewrite), `crates/cli/src/settings.rs`,
-manager `SettingsTab.java`.
+Code: `android/daemon/src/settings.rs` (keys, rules, file rewrite, live apply, reload),
+`android/daemon/src/watch.rs` (file watcher), `Backend::apply_settings` in
+`android/daemon/src/main.rs`, `crates/cli/src/settings.rs`, manager `SettingsTab.java`.
 
 ## How a change applies
 
@@ -18,37 +20,77 @@ parsed again: it must give exactly the requested value and leave every other key
 nothing is written. A config path that is not a regular file, or a file over 64 KiB, is refused
 (edit it by hand).
 
-**Changes apply when the daemon next starts**, exactly like a hand edit. Nothing is applied
-live. `settings.get` returns, per key, the value in the file and the value the running daemon
-uses, and `restart_required` when they differ.
+**Since v0.13 a change applies as soon as it is saved** (no restart, no reboot). `settings.get`
+returns, per key, the value in the file, the value the running daemon uses and when the key
+applies (`applies`): `live` or `next_start`.
 
 ## Applying changes
 
-Since v0.12 the daemon can restart itself to read its config again, no reboot needed:
+| Key | When it applies | What happens |
+|---|---|---|
+| `daemon.log_level` | live | the next log line uses the new level |
+| `grants.prompt_timeout` | live | the next app access prompt waits that long (one already waiting keeps its deadline) |
+| `daemon.max_connections` | live | checked for every new connection; open connections are never dropped when it goes down. The limit for apps waiting on a prompt (half of it) follows. |
+| `terminal.enabled` / `terminal.root` | live | on: `terminal` / `terminal.root` are offered and described at once (the next session's `Hello` gets them; `rhizome shell --root` works without a restart), and the root terminal's HOME (`<state>/home`, 0700) is created. **Off: open sessions of that level are closed at once** (HUP, then KILL after 1 s), their `TerminalExit.reason` says why (`closed: terminal.root was switched off`); a session that already holds the capability is refused for new terminals (`CAPABILITY_UNAVAILABLE`) |
+| `terminal.max_sessions` | live | new sessions; lowering it closes nothing but refuses new sessions until enough have ended |
+| `terminal.idle_timeout` | live | sessions opened after the change (an open session keeps the timeout it was opened with, shown in its `TerminalOpenInfo`) |
+| `manager.allow_self_advanced` | live | the next `manager.advanced.set` follows it. **Turning it off also turns manager advanced mode off if the manager had turned it on itself** (`changed_by = manager`; the change is saved with `changed_by = settings`, the list is kept). A mode the host or root turned on stays on. The same rule now applies when the daemon starts. |
+| `files.allow_protected` | live | checked by every file write |
+| `daemon.enabled` | next start | read when the daemon starts: `false` makes it exit at its next start; the running daemon keeps running (stop it with a reboot, or the module) |
+| `daemon.autostart` | next start | read at boot (`--boot`) |
+
+The daemon pushes a new value into each component, which reads it when it is used (shared
+runtime config: atomics and a lock per component, not copies taken at start). `diag` source
+chains (`source.<topic>`, not a settings key) are applied by a reload too.
+
+**Hand edits** of `/data/adb/rhizome/config` apply by themselves: the daemon watches the config's
+directory with inotify (a change of the file, or a new file renamed over it as editors and
+`settings.set` do) and, once the directory has been quiet for 0.3 s, reads the file and applies
+every live key that differs from what it uses. `rhizome settings reload` (`settings.reload`) does
+the same on request, e.g. when the watcher could not start (`SettingsList.watching = false`; it
+then says so in daemon.log).
+
+**Invalid values never change anything.** A line with an invalid value keeps the running value
+(not the default) and is reported in `problems` and daemon.log; `manager.allow_self_advanced`
+is the exception and becomes `false`, the restrictive choice (as at start). A later valid line
+for the same key wins. A file that cannot be read (not a regular file, too large) changes
+nothing. A corrupt config therefore never enables anything that was not already on.
+
+`settings.set` applies only the key it changes; other hand edits waiting in the file are applied
+by the watcher or a reload (`reload_pending` while one differs). Each applied change is logged in
+daemon.log (`settings.set ... applied (...)`, `settings.reload by ...`, and
+`audit settings.reload peer=file-watcher ...` for the watcher), and `settings.set` /
+`settings.reload` are in the audit trail (`operations.log`).
+
+### daemon.restart
+
+`daemon.restart` stays (e.g. to start the helper, workers and Shizuku servers afresh, or to apply
+settings on a v0.12 daemon):
 
 ```
-rhizome settings set terminal.enabled true --confirm --restart   # change and apply in one go
-rhizome daemon restart                                           # apply whatever changed
+rhizome daemon restart
 ```
 
-In the manager: More › Settings shows **Restart daemon now** while a value differs from what the
-running daemon uses.
+It (capability `grants.manage`, audited) answers first, then the daemon stops the Shizuku servers
+gracefully (their user services and processes end with them) and exits with code 75.
+`module/service.sh` starts a new daemon one second later without counting it as a failure;
+workers, the helper and terminals end because their pipes and ptys close with the old process.
+Every open session ends, terminals included; the CLI waits until the new daemon answers (about
+1.5 s on the emulator). Only a daemon started by the module's supervisor (`--boot`) can do this.
+Others refuse with `UNSUPPORTED_OPERATION` and say how to restart them: no-root mode
+(`rhizome noroot stop`, then `start`), a hand-started or `--stdio` daemon (start it again
+yourself).
 
-How it works: `daemon.restart` (capability `grants.manage`, audited) answers first, then the
-daemon stops the Shizuku servers gracefully (their user services and processes end with them)
-and exits with code 75. `module/service.sh` starts a new daemon one second later without
-counting it as a failure; workers, the helper and terminals end because their pipes and ptys
-close with the old process. Every open session ends, terminals included; the CLI waits until
-the new daemon answers (about 1.5 s on the emulator).
+### Older daemons and clients
 
-Only a daemon started by the module's supervisor (`--boot`) can do this. Others refuse with
-`UNSUPPORTED_OPERATION` and say how to restart them: no-root mode (`rhizome noroot stop`, then
-`start`), a hand-started or `--stdio` daemon (start it again yourself). A v0.11 module does not
-know the operation; the CLI then says to reboot.
-
-Verified on the Android 16 emulator under `service.sh`: settings applied (terminal on, root
-shell works), Shizuku servers replaced without leftovers, supervisor log entries, refusal from an
-unsupervised daemon.
+- A **v0.12 daemon** applies nothing live: its `SettingsList` has no `live_apply` and no
+  `applies`. The v0.13 CLI and manager then say "applies when the daemon restarts", offer
+  `rhizome daemon restart` / **Restart daemon now** and honour `settings set --restart` (on a
+  v0.13 daemon `--restart` is skipped: nothing to restart for). `rhizome settings reload` against
+  it says to restart instead. A v0.11 module has no restart either: reboot.
+- A **v0.12 CLI or manager** against a v0.13 daemon still works: the value is applied and shows in
+  the "running" column; `restart_required` is false, so the old restart button does not appear
+  (the old CLI's "applies when the daemon restarts" line is out of date but harmless).
 
 ## Keys
 
@@ -94,14 +136,18 @@ Classes and who may set what:
 | Operation | Capability | Body → result |
 |---|---|---|
 | `settings.get` | `device.read` | none → `SettingsList{settings, config_path, writable, restart_required, problems, changed_key}` |
-| `settings.set` | `grants.manage` (+ `settings.advanced` for a dangerous value) | `SettingsSetRequest{key, value}` → `SettingsList` (after the change; `changed_key` set) |
-| `daemon.restart` | `grants.manage` | `DaemonRestartRequest{}` → `DaemonRestart{delay_ms, pid}`; then the daemon exits with 75 and the supervisor starts a new one ([Applying changes](#applying-changes)); audited |
+| `settings.set` | `grants.manage` (+ `settings.advanced` for a dangerous value) | `SettingsSetRequest{key, value}` → `SettingsList` (after the change; `changed_key` set, `applied` = what was applied); audited |
+| `settings.reload` | `grants.manage` | `SettingsReloadRequest{}` (or none) → `SettingsList` with `applied`; re-reads the file and applies every live key that differs; invalid values are kept and reported in `problems`; audited (v0.13+) |
+| `daemon.restart` | `grants.manage` | `DaemonRestartRequest{}` → `DaemonRestart{delay_ms, pid}`; then the daemon exits with 75 and the supervisor starts a new one ([daemon.restart](#daemonrestart)); audited |
 
 Each `SettingEntry` has `key`, `value` (in the file, or the default), `running`,
 `default_value`, `kind` (`bool`/`int`/`enum`), `allowed` (`true,false`, `5-120`, or the names),
-`class`, `description`, `settable` (for this session), `set_in_file`, and `note` (why this
-session cannot change it, or only one way). Values are canonicalised (`on`/`yes`/`1` → `true`).
-`settings.set` is audited (key and value in `operations.log`). `settings.advanced` is detected
+`class`, `description`, `settable` (for this session), `set_in_file`, `note` (why this
+session cannot change it, or only one way) and `applies` (`live` / `next_start`; empty from a
+v0.12 daemon). The list also has `live_apply` (v0.13+), `applied`, `watching` (the file watcher
+runs) and `reload_pending` (a live key in the file differs from the running value);
+`restart_required` is always false on a v0.13 daemon. Values are canonicalised (`on`/`yes`/`1` →
+`true`). `settings.set` is audited (key and value in `operations.log`). `settings.advanced` is detected
 when the daemon runs as root **and** was started with `--config`; without a config file both
 operations work read-only (`writable = false`).
 
@@ -109,17 +155,27 @@ operations work read-only (`writable = false`).
 
 ```
 rhizome settings                                   # list: value, running, class, note
-rhizome settings set grants.prompt_timeout 30
+rhizome settings set grants.prompt_timeout 30      # "Changed ...: applied."
 rhizome settings set terminal.enabled true --confirm   # dangerous: asks for settings.advanced
-rhizome settings set daemon.autostart false --confirm  # host-only, turning the daemon off
+rhizome settings set daemon.autostart false --confirm  # host-only; read at the next boot
+rhizome settings reload                            # apply a hand edit of the file now
 ```
 
 `--confirm` is needed to turn a dangerous key on and to turn `daemon.enabled` /
-`daemon.autostart` off. All accept `--json`.
+`daemon.autostart` off. `--restart` only matters for a v0.12 daemon. All accept `--json`
+(`live_apply`, `applied`, `watching`, `reload_pending`, and `applies` per key: `live`,
+`next_start`, or `restart` from a v0.12 daemon). In the list, `*` marks a live key whose file
+value is not applied yet (reload), `+` a start-time key that differs from the running daemon.
+
+In the manager (More › Settings) a change says **Applied**; when it had side effects (e.g. open
+terminal sessions closed) they are listed. **Apply the file now** appears while the file has
+edits that are not applied; **Restart daemon now** only for a v0.12 daemon.
 
 ## Not done
 
-- **Live apply without a restart.** Values are read once at start; `daemon.restart` is the way
-  to apply them (it ends open sessions).
+- **SIGHUP.** Hand edits are picked up by the inotify watcher or `settings reload`; SIGHUP
+  is not handled (it would stop the daemon, as before).
+- **Open terminals keep their idle timeout.** A changed `terminal.idle_timeout` applies to
+  sessions opened afterwards.
 - **More keys.** Only keys whose effect is understood and whose range is checked are listed.
   Adding one is a row in `KEYS` plus `value_of`.

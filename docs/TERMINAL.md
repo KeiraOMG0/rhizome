@@ -16,16 +16,18 @@ is an enumerated, typed request (docs/SECURITY.md). The registry still has no ge
 
 ## Turning it on
 
-From a computer (v0.12 module; `--restart` applies it at once):
+From a computer (v0.13 module: applies at once, no restart):
 
 ```
 rhizome settings set terminal.enabled true --confirm
-rhizome settings set terminal.root true --confirm --restart   # only for the root shell
+rhizome settings set terminal.root true --confirm   # only for the root shell
 ```
 
-Or in the manager: More › Settings, switch them on, tap **Restart daemon now**. A v0.11 module
-has no restart: reboot instead. `rhizome shell` explains which of these steps are still missing
-when the terminal is off. The keys, as written in `/data/adb/rhizome/config`:
+Or in the manager: More › Settings, switch them on. A v0.12 module applies settings only when
+its daemon restarts (`--restart`, or **Restart daemon now**); a v0.11 module has no restart:
+reboot instead. `rhizome shell` explains which of these steps are still missing when the
+terminal is off. A hand edit of the file applies by itself too (or `rhizome settings reload`;
+[SETTINGS](SETTINGS.md#applying-changes)). The keys, as written in `/data/adb/rhizome/config`:
 
 ```
 terminal.enabled = true        # offers `terminal` (uid 2000)
@@ -38,7 +40,15 @@ Without these lines nothing changes: the capabilities are not detected, `rhizome
 capabilities` lists them as unavailable with the reason (`advanced tier, off by default: set
 terminal.enabled = true ...`), and the operations answer `CAPABILITY_UNAVAILABLE`. They are
 also only detected when the daemon runs as root (it needs root to change uid). An invalid
-value falls back to the default (off), like every config key.
+value at start falls back to the default (off), like every config key; an invalid hand edit
+while the daemon runs keeps the running value.
+
+**Switching off closes sessions.** Turning `terminal.enabled` off (or `terminal.root`) while the
+daemon runs closes every open session of that level at once (HUP, then KILL after 1 s); the
+client gets the usual `TerminalExit` with the reason `closed: terminal.enabled was switched off`
+(or `terminal.root`), and daemon.log has `audit terminal.close ... reason=...`. Lowering
+`terminal.max_sessions` closes nothing but refuses new sessions until enough have ended; a new
+`terminal.idle_timeout` applies to sessions opened afterwards.
 
 ## Who may use it
 

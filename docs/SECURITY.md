@@ -196,8 +196,12 @@ authenticity: restore only archives you trust ([BACKUP](BACKUP.md#limits-read-be
 
 ## Daemon settings
 `settings.set` changes only whitelisted config keys, one line, atomically (tmp + fsync + rename,
-`O_NOFOLLOW`, regular files under 64 KiB), re-parsed before writing; changes apply at the next
-daemon start. Needs `grants.manage`; turning a widening key on (`terminal.enabled`,
+`O_NOFOLLOW`, regular files under 64 KiB), re-parsed before writing; since v0.13 a change applies
+to the running daemon when saved, and so does a hand edit (inotify watcher, `settings.reload`).
+Restrictive changes act at once (switching the terminal off closes its open sessions; turning
+`manager.allow_self_advanced` off ends a self-enabled advanced mode); an invalid hand edit keeps
+the running value, so a corrupt config never enables anything. Writing the file needs root
+(/data/adb), so the watcher adds no new way in. Needs `grants.manage`; turning a widening key on (`terminal.enabled`,
 `terminal.root`) also needs the dangerous `settings.advanced`, which the manager gets only
 through advanced mode, by name, after the device-credential check. The manager can never change
 `files.allow_protected` (it would unprotect Rhizome's own grant store under /data/adb),
