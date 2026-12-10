@@ -33,7 +33,31 @@ final class Env {
         current.set(null, thread);
         Method getSystemContext = at.getDeclaredMethod("getSystemContext");
         getSystemContext.setAccessible(true);
-        return (Context) getSystemContext.invoke(thread);
+        Context system = (Context) getSystemContext.invoke(thread);
+        return android.os.Process.myUid() == SHELL_UID ? shellContext(system) : system;
+    }
+
+    /** uid of the shell user: the no-root daemon runs the helper as shell (docs/NOROOT.md). */
+    static final int SHELL_UID = 2000;
+    static final String SHELL_PACKAGE = "com.android.shell";
+
+    /**
+     * As shell (no-root mode), framework calls must name a package that belongs to the calling
+     * uid: the system context names "android" (uid 1000), and services that check the caller's
+     * package against its uid (AppOpsManager.checkPackage, e.g. PackageInstaller sessions and
+     * uninstall, storage stats) refuse that. com.android.shell is uid 2000's package, the one
+     * `pm` and `cmd` act as. A package context for it carries that package name in every
+     * manager created from it. Falls back to the system context if it cannot be created.
+     */
+    private static Context shellContext(Context system) {
+        try {
+            Context shell = system.createPackageContext(SHELL_PACKAGE, 0);
+            System.err.println("helper: running as shell; acting as " + SHELL_PACKAGE);
+            return shell;
+        } catch (Throwable t) {
+            System.err.println("helper: running as shell, but no " + SHELL_PACKAGE + " context (" + t + "); using the system context");
+            return system;
+        }
     }
 
     /**
