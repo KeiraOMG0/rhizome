@@ -329,6 +329,9 @@ where
             Err(e) => return SessionEnd::Transport(e),
         };
         let start = Instant::now();
+        // Streaming operations are audited when they finish; single replies before the reply is
+        // sent, so the audit entry exists by the time the client sees the answer.
+        let mut audited = false;
         let (outcome, end) = match check(&req, &granted, backend, extra) {
             Ok(spec) if spec.stream_for(req.body.as_ref()) == StreamKind::Download => stream::serve_download(stream, &req, backend),
             Ok(spec) if spec.stream_for(req.body.as_ref()) == StreamKind::Upload => stream::serve_upload(stream, &req, backend),
@@ -342,11 +345,15 @@ where
                     response::Result::Error(e) => ApiError::from(e.clone()).code.as_str().to_string(),
                     _ => "ok".to_string(),
                 };
+                if is_audited(&req.operation) {
+                    backend.audit(peer, &req, &outcome);
+                    audited = true;
+                }
                 let end = write_frame(stream, &stream::response_frame(&req.request_id, result)).err().map(SessionEnd::Transport);
                 (outcome, end)
             }
         };
-        if is_audited(&req.operation) {
+        if !audited && is_audited(&req.operation) {
             backend.audit(peer, &req, &outcome);
         }
         log.record(&OperationRecord::now(&req.request_id, &req.device, &req.operation, start.elapsed(), &outcome, class_name).with_target(request_target(&req)));
