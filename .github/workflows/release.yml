@@ -230,12 +230,12 @@ jobs:
           retention-days: 5
 
   publish:
-    name: Collect, attest, draft release
+    name: Collect, attest, publish release
     needs: [prepare, android, cli]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write      # create the draft release
+      contents: write      # create the release
       id-token: write      # Sigstore signing for the provenance attestation
       attestations: write  # store the attestation
     env:
@@ -269,5 +269,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "dist/release/v$VERSION"
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "Rhizome $GITHUB_REF_NAME" --notes-file NOTES.md rhizome-* SHA256SUMS.txt

@@ -257,7 +257,7 @@ check/setup screen by hand) and in CI on Linux, Windows and macOS.
   Open question for the owner: manager advanced mode does not apply there (the peer is shell).
 - Settings (`settings.get/set`, capability `settings.advanced`), opt-in update check, multi-user
   (`users`, `--user N`), module template + author guide, store Pages scaffolding.
-- Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed draft releases.
+- Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed releases (published automatically).
 
 ### v0.12 (in progress)
 - The module zip carries a slim manager and installs it after boot when missing or older

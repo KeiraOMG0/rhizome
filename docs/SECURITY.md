@@ -230,7 +230,7 @@ only the certificate pinned in `manager.cert` regardless ([ONBOARDING](ONBOARDIN
 ## Release signing
 Release APKs are signed in GitHub Actions from repository secrets (keystore and password); the
 workflow checks the signer against the pinned `RHIZOME_MANAGER_CERT_SHA256` before publishing a
-draft, and every asset gets a build attestation ([CI](CI.md)). The keystore is never committed.
+release, and every asset gets a build attestation ([CI](CI.md)). The keystore is never committed.
 
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop

@@ -11,6 +11,8 @@ New:
   module version. Never downgrades, uninstalls or replaces a differently signed manager; off with
   `touch /data/adb/rhizome/no_manager_install` ([ONBOARDING](docs/ONBOARDING.md#manager-installed-by-the-module)).
 
+- Tagged releases are published automatically by GitHub Actions (no manual draft step).
+
 Fixed:
 - CI: the protoc setup works on Windows runner images without `unzip`.
 

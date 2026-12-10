@@ -5,7 +5,7 @@ Two workflows in `.github/workflows/` plus one local composite action:
 | File | Runs on | What it does |
 |---|---|---|
 | `ci.yml` | every branch push, every pull request, `workflow_dispatch`, and as a reusable workflow from `release.yml` | host clippy + tests (Linux, Windows, macOS), Android daemon clippy + build, Java unit tests + APKs (throwaway key), module zip, actionlint |
-| `release.yml` | a pushed tag `v*` | runs `ci.yml`, builds every asset, signs the apps with the release key from encrypted secrets, collects with `scripts/release.py --collect-only`, attests build provenance, creates a **draft** pre-release |
+| `release.yml` | a pushed tag `v*` | runs `ci.yml`, builds every asset, signs the apps with the release key from encrypted secrets, collects with `scripts/release.py --collect-only`, attests build provenance, publishes a pre-release |
 | `.github/actions/setup-protoc/` | used by both | downloads protoc 36.0 from the protobuf GitHub release, checks a pinned SHA-256, puts it on `PATH` and in `$PROTOC` |
 
 ## ci.yml
@@ -83,11 +83,12 @@ Trigger: pushing a tag `v*` (for example `git tag v0.11.0 && git push origin v0.
    | `rhizome-cli-windows-x64-vX.Y.Z.exe` | windows-latest | `x86_64-pc-windows-msvc` |
 
    Each native build runs `rhizome --version` as a smoke test (not the cross-built macOS x86_64 one).
-5. **Collect, attest, draft release** (the only job with write permissions):
+5. **Collect, attest, publish release** (the only job with write permissions):
    `python3 scripts/release.py --collect-only $RUNNER_TEMP/staging`, `sha256sum -c SHA256SUMS.txt`,
    `actions/attest-build-provenance` over every `rhizome-*` asset, then
-   `gh release create vX.Y.Z --verify-tag --draft --prerelease --notes-file NOTES.md rhizome-* SHA256SUMS.txt`.
-   The owner reviews the draft on GitHub and publishes it there.
+   `gh release create vX.Y.Z --verify-tag --prerelease --notes-file NOTES.md rhizome-* SHA256SUMS.txt`.
+   Published straight away as a pre-release (owner decision 2026-12-10: no manual draft step).
+   Pushing the tag is the release decision; to take one back, delete the release and the tag on GitHub.
 
 ### Contract with `scripts/release.py --collect-only DIR` (owned by v11-linux)
 
