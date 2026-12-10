@@ -10,7 +10,9 @@ use serde_json::Value;
 use crate::Cli;
 
 /// GitHub's "latest release" endpoint (drafts and pre-releases are never "latest").
-pub const LATEST_URL: &str = "https://api.github.com/repos/KeiraOMG0/rhizome/releases/latest";
+/// The release list (newest first), not `/releases/latest`: that one skips pre-releases, and
+/// Rhizome publishes pre-releases. Drafts are not visible without a token.
+pub const LATEST_URL: &str = "https://api.github.com/repos/KeiraOMG0/rhizome/releases?per_page=5";
 const MAX_BODY: u64 = 1 << 20;
 const OP: &str = "update.check";
 
@@ -43,6 +45,14 @@ pub struct Release {
 
 pub fn parse_release(bytes: &[u8]) -> Result<Release, String> {
     let v: Value = serde_json::from_slice(bytes).map_err(|e| format!("not a GitHub release: {e}"))?;
+    // A release list (newest first): take the first published release.
+    let v = match v {
+        Value::Array(list) => list
+            .into_iter()
+            .find(|r| !r.get("draft").and_then(Value::as_bool).unwrap_or(false))
+            .ok_or("no published release")?,
+        v => v,
+    };
     // Control characters (except newline and tab) are dropped, so a release text cannot send
     // escape sequences to the terminal.
     let s = |k: &str| clean(v.get(k).and_then(Value::as_str).unwrap_or_default());
@@ -141,6 +151,15 @@ pub fn run(cli: &Cli, a: &UpdateArgs) -> Result<(), ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_list_takes_first_published_entry() {
+        let list = br#"[{"tag_name":"v0.12.0","draft":true,"html_url":"https://github.com/x/y/releases/tag/v0.12.0"},
+                        {"tag_name":"v0.11.0","draft":false,"prerelease":true,"html_url":"https://github.com/x/y/releases/tag/v0.11.0"},
+                        {"tag_name":"v0.10.0","draft":false,"html_url":"https://github.com/x/y/releases/tag/v0.10.0"}]"#;
+        assert_eq!(parse_release(list).unwrap().tag, "v0.11.0");
+        assert!(parse_release(b"[]").is_err());
+    }
 
     #[test]
     fn versions() {

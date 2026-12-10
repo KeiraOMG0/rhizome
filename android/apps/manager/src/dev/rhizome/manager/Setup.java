@@ -214,6 +214,15 @@ final class Setup {
             into.addView(steps);
         }
 
+        if (d.state == State.NO_ROOT) {
+            LinearLayout nr = Ui.card(a, "No root?");
+            nr.addView(Ui.muted(a, "Without root, Rhizome can still run as shell (adb level) for the read-only "
+                    + "features and app management, started through Shizuku or from a computer.", 13));
+            Button go = Ui.button(a, "No-root mode");
+            go.setOnClickListener(v -> a.openMore(MoreTab.NOROOT));
+            nr.addView(go, Ui.wrap());
+            into.addView(nr);
+        }
         moduleCard(a, into, d);
         rootAppsCard(a, into, d);
 

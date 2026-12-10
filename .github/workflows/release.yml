@@ -127,8 +127,8 @@ jobs:
           # Most specific last (the last matching --remap-path-prefix wins).
           flags="--remap-path-prefix=$HOME=/home${sep}--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo${sep}--remap-path-prefix=$GITHUB_WORKSPACE=/rhizome"
           echo "CARGO_ENCODED_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
-      - name: Java unit tests + APKs (release key)
-        run: python3 scripts/build_apks.py
+      - name: Java unit tests, daemon, module zip, APKs (release key; the zip and the no-root daemon are bundled in the manager)
+        run: python3 scripts/build_apks.py --bundle-module arm64-v8a
       - name: The module pins the release key's certificate
         env:
           CERT: ${{ vars.RHIZOME_MANAGER_CERT_SHA256 }}
@@ -136,8 +136,6 @@ jobs:
           want=$(printf '%s' "$CERT" | tr -d '[:space:]:' | tr 'A-F' 'a-f')
           got=$(tr -d '[:space:]' < module/manager.cert)
           [ "$got" = "$want" ] || { echo "::error::module/manager.cert $got != $want"; exit 1; }
-      - name: Daemon build + module zip (layout checked)
-        run: python3 scripts/build_module.py
       - name: Stage assets
         run: |
           out="$RUNNER_TEMP/assets"

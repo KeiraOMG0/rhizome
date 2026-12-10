@@ -7,8 +7,8 @@ import android.widget.TextView;
 
 /** More: a menu of the less frequent screens, one open at a time. */
 final class MoreTab extends HostTab {
-    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, ADVANCED = 5, STORE = 6, BOOT = 7, BACKUP = 8, TERMINAL = 9, SHIZUKU = 10, HELP = 11, SETTINGS = 12;
-    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Advanced mode", "Store", "Boot & rescue", "Backup & restore", "Terminal", "Shizuku", "Setup & bug report", "Settings"};
+    static final int PROCESSES = 0, MODULES = 1, LOGS = 2, CAPABILITIES = 3, ACCESS = 4, ADVANCED = 5, STORE = 6, BOOT = 7, BACKUP = 8, TERMINAL = 9, SHIZUKU = 10, HELP = 11, SETTINGS = 12, NOROOT = 13;
+    private static final String[] NAMES = {"Processes", "Modules", "Logs", "Capabilities", "App access", "Advanced mode", "Store", "Boot & rescue", "Backup & restore", "Terminal", "Shizuku", "Setup & bug report", "Settings", "No-root mode"};
     private static final String[] HINTS = {
             "Running processes: sort, search, tree, live monitor, details, signals",
             "Rhizome modules: enable, permissions, sources, root operations, logs",
@@ -23,6 +23,7 @@ final class MoreTab extends HostTab {
             "Shizuku apps: shell or root access through Rhizome, per app",
             "Module status, get the module zip, share a bug report",
             "Daemon settings (terminal, log level, ...) and update check",
+            "Use Rhizome without root, as shell (through Shizuku or a computer)",
     };
     private TextView accessHint;
     private TextView advancedHint;
@@ -33,7 +34,7 @@ final class MoreTab extends HostTab {
 
     @Override
     MainActivity.Tab[] children() {
-        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new AdvancedTab(a), new StoreTab(a), new BootRescueTab(a), new BackupTab(a), new TerminalTab(a), new ShizukuTab(a), new HelpTab(a), new SettingsTab(a)};
+        return new MainActivity.Tab[]{new ProcessesTab(a), new ModulesTab(a), new LogsTab(a), new CapabilitiesTab(a), new GrantsTab(a), new AdvancedTab(a), new StoreTab(a), new BootRescueTab(a), new BackupTab(a), new TerminalTab(a), new ShizukuTab(a), new HelpTab(a), new SettingsTab(a), new NoRootSetup(a)};
     }
 
     LogsTab logs() {

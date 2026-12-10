@@ -24,7 +24,8 @@ import dev.rhizome.manager.store.Fetch;
  * or installed: it shows the version, the changelog and a link to the release page on GitHub.
  */
 final class Updates {
-    static final String LATEST_URL = "https://api.github.com/repos/KeiraOMG0/rhizome/releases/latest";
+    // The release list (newest first): /releases/latest skips pre-releases, which Rhizome publishes.
+    static final String LATEST_URL = "https://api.github.com/repos/KeiraOMG0/rhizome/releases?per_page=5";
     private static final long MAX_BODY = 1 << 20;
     private static final long DAY_MS = 24L * 3600 * 1000;
     private static final String PREFS = "updates";
@@ -99,7 +100,18 @@ final class Updates {
     }
 
     static Release parse(byte[] json, String current) throws Exception {
-        JSONObject o = new JSONObject(new String(json, StandardCharsets.UTF_8));
+        String text = new String(json, StandardCharsets.UTF_8).trim();
+        JSONObject o = null;
+        if (text.startsWith("[")) {
+            JSONArray list = new JSONArray(text);
+            for (int i = 0; i < list.length() && o == null; i++) {
+                JSONObject r = list.optJSONObject(i);
+                if (r != null && !r.optBoolean("draft", false)) o = r;
+            }
+            if (o == null) throw new Exception("no published release");
+        } else {
+            o = new JSONObject(text);
+        }
         Release r = new Release();
         r.tag = o.optString("tag_name", "");
         if (r.tag.isEmpty()) throw new Exception("not a GitHub release (no tag_name)");

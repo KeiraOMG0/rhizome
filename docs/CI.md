@@ -70,7 +70,7 @@ Trigger: pushing a tag `v*` (for example `git tag v0.11.0 && git push origin v0.
    - checks the certificate SHA-256 of that key against `RHIZOME_MANAGER_CERT_SHA256` **before** building,
      and `module/manager.cert` against it **after** `build_apks.py`;
    - builds with `--remap-path-prefix` for `$HOME`, `$CARGO_HOME` and the checkout (as `release.py` does
-     locally), runs `build_apks.py` and `build_module.py`, deletes `keys/` (`if: always()`), uploads
+     locally), runs `build_apks.py --bundle-module arm64-v8a` (daemon, module zip, APKs; zip and no-root daemon bundled in the manager), deletes `keys/` (`if: always()`), uploads
      the module zip, manager APK and daemon binary.
 4. **CLI** (matrix, `--remap-path-prefix` as above, `cargo build --release --locked -p rhizome-cli --target T`):
 

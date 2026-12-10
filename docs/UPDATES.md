@@ -4,7 +4,7 @@ An **opt-in** check for new Rhizome releases, in the manager app and in the CLI.
 you that a release exists and shows its changelog and a link: it never downloads or installs
 anything. The **daemon stays offline**; only the clients fetch.
 
-Source: `GET https://api.github.com/repos/KeiraOMG0/rhizome/releases/latest`
+Source: `GET https://api.github.com/repos/KeiraOMG0/rhizome/releases?per_page=5`, first non-draft entry (`/releases/latest` would skip pre-releases, and Rhizome publishes pre-releases)
 (GitHub REST API, "Get the latest release": the newest published release that is neither a draft
 nor a pre-release; https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
 Fields used: `tag_name`, `name`, `html_url`, `body` (the changelog), `published_at`,
