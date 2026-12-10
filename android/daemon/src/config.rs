@@ -77,8 +77,23 @@ fn parse_bool(s: &str) -> Option<bool> {
 
 /// Parses config text. Returns the config plus human-readable problems to log.
 pub fn parse(text: &str) -> (Config, Vec<String>) {
+    let p = parse_detailed(text);
+    (p.config, p.problems)
+}
+
+/// [`parse`] plus the keys whose (last) value was invalid, so a reload can keep the running
+/// value for them instead of the default (docs/SETTINGS.md "Applying changes").
+pub struct Parsed {
+    pub config: Config,
+    pub problems: Vec<String>,
+    /// Keys whose last active line had an invalid value (`source.<topic>` included).
+    pub invalid: std::collections::BTreeSet<String>,
+}
+
+pub fn parse_detailed(text: &str) -> Parsed {
     let mut cfg = Config::default();
     let mut problems = Vec::new();
+    let mut invalid = std::collections::BTreeSet::new();
     let mut seen = BTreeMap::new();
     for (n, raw) in text.lines().enumerate() {
         let line = raw.trim();
@@ -93,7 +108,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
         if seen.insert(k.to_string(), n + 1).is_some() {
             problems.push(format!("line {}: duplicate key `{k}`, later value wins", n + 1));
         }
+        // A later valid line for the key makes it valid again.
+        invalid.remove(k);
         let bad = |problems: &mut Vec<String>| problems.push(format!("line {}: invalid value `{v}` for `{k}`, using default", n + 1));
+        let before = problems.len();
         match k {
             "daemon.enabled" => match parse_bool(v) {
                 Some(b) => cfg.enabled = b,
@@ -162,10 +180,16 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                     cfg.source_chains.insert(topic.to_string(), chain);
                 }
             }
-            other => problems.push(format!("line {}: unknown key `{other}` ignored", n + 1)),
+            other => {
+                problems.push(format!("line {}: unknown key `{other}` ignored", n + 1));
+                continue;
+            }
+        }
+        if problems.len() > before {
+            invalid.insert(k.to_string());
         }
     }
-    (cfg, problems)
+    Parsed { config: cfg, problems, invalid }
 }
 
 #[cfg(test)]
@@ -231,6 +255,22 @@ terminal.idle_timeout = -1
         assert_eq!(p.len(), 3, "{p:?}");
         assert!(!c.terminal.shell_enabled() && !c.terminal.root_enabled(), "root alone does not enable it");
         assert_eq!(c.terminal.max_sessions, 4);
+    }
+
+    #[test]
+    fn parse_detailed_names_the_invalid_keys() {
+        let p = parse_detailed("daemon.log_level = loud
+terminal.max_sessions = 0
+terminal.max_sessions = 2
+foo = 1
+source.weather = x
+manager.allow_self_advanced = ?
+");
+        let invalid: Vec<_> = p.invalid.iter().map(String::as_str).collect();
+        // A later valid line repairs a key; unknown keys are problems, not invalid values.
+        assert_eq!(invalid, ["daemon.log_level", "manager.allow_self_advanced", "source.weather"]);
+        assert_eq!(p.problems.len(), 6, "{:?}", p.problems);
+        assert_eq!(p.config.terminal.max_sessions, 2);
     }
 
     #[test]

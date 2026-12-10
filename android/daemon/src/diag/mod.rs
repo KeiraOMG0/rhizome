@@ -25,7 +25,7 @@ pub mod store;
 pub mod sysfs;
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use std::time::Instant;
 
 use rhizome_core::{ApiError, ErrorCode};
@@ -306,10 +306,25 @@ pub struct DiagConfig {
     pub store_path: Option<std::path::PathBuf>,
 }
 
+fn topic_chains(chains: BTreeMap<String, Vec<String>>) -> (BTreeMap<Topic, Vec<String>>, Vec<String>) {
+    let mut config = BTreeMap::new();
+    let mut warnings = Vec::new();
+    for (t, chain) in chains {
+        match Topic::parse(&t) {
+            Some(topic) => {
+                config.insert(topic, chain);
+            }
+            None => warnings.push(format!("config: source.{t}: unknown diagnostics topic ignored")),
+        }
+    }
+    (config, warnings)
+}
+
 pub struct Diag {
     sources: Vec<Box<dyn Source>>,
     modules: Option<Box<dyn ModuleSources>>,
-    config: BTreeMap<Topic, Vec<String>>,
+    /// `source.<topic>` from the config; replaced by a settings reload ([`Diag::set_config_chains`]).
+    config: RwLock<BTreeMap<Topic, Vec<String>>>,
     store: Mutex<store::Store>,
     /// Warnings already logged (unknown names are reported once, not on every call).
     warned: Mutex<HashSet<String>>,
@@ -319,17 +334,18 @@ impl Diag {
     /// Builds the layer. Returns warnings to log (corrupt store, unknown config topics).
     pub fn new(c: DiagConfig) -> (Self, Vec<String>) {
         let (store, mut warnings) = store::Store::load(c.store_path);
-        let mut config = BTreeMap::new();
-        for (t, chain) in c.config_chains {
-            match Topic::parse(&t) {
-                Some(topic) => {
-                    config.insert(topic, chain);
-                }
-                None => warnings.push(format!("config: source.{t}: unknown diagnostics topic ignored")),
-            }
-        }
-        let d = Self { sources: c.sources, modules: c.modules, config, store: Mutex::new(store), warned: Mutex::new(HashSet::new()) };
+        let (config, w) = topic_chains(c.config_chains);
+        warnings.extend(w);
+        let d = Self { sources: c.sources, modules: c.modules, config: RwLock::new(config), store: Mutex::new(store), warned: Mutex::new(HashSet::new()) };
         (d, warnings)
+    }
+
+    /// Replaces the config chains (`source.<topic>` lines) after a settings reload. Runtime
+    /// chains from `diag.sources.set` still win. Returns warnings (unknown topics).
+    pub fn set_config_chains(&self, chains: BTreeMap<String, Vec<String>>) -> Vec<String> {
+        let (config, warnings) = topic_chains(chains);
+        *self.config.write().unwrap_or_else(|p| p.into_inner()) = config;
+        warnings
     }
 
     fn builtin(&self, name: &str, topic: Topic) -> Option<&dyn Source> {
@@ -350,7 +366,8 @@ impl Diag {
 
     fn resolve(&self, topic: Topic, declared: &[(String, Vec<Topic>)]) -> Resolved {
         let runtime = self.store.lock().unwrap_or_else(|p| p.into_inner()).chain(topic.name()).map(|c| c.to_vec());
-        let r = resolve(topic, runtime.as_deref(), self.config.get(&topic).map(|c| c.as_slice()), &|n| self.known(n, topic, declared));
+        let config = self.config.read().unwrap_or_else(|p| p.into_inner()).get(&topic).cloned();
+        let r = resolve(topic, runtime.as_deref(), config.as_deref(), &|n| self.known(n, topic, declared));
         let mut warned = self.warned.lock().unwrap_or_else(|p| p.into_inner());
         for w in &r.warnings {
             if warned.insert(w.clone()) {
@@ -568,6 +585,18 @@ mod tests {
 
     fn strings(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn config_chains_can_be_replaced_live() {
+        let d = diag(vec![fake("sysfs", 1, None), fake("android", 2, None)], &[("battery", "android")], None);
+        assert_eq!(d.resolve(Topic::Battery, &[]).chain, strings(&["android"]));
+        let w = d.set_config_chains([("battery".to_string(), strings(&["sysfs"])), ("weather".to_string(), strings(&["sysfs"]))].into_iter().collect());
+        assert_eq!(w.len(), 1, "{w:?}");
+        let r = d.resolve(Topic::Battery, &[]);
+        assert_eq!((r.chain, r.configured_by), (strings(&["sysfs"]), "config"));
+        d.set_config_chains(BTreeMap::new());
+        assert_eq!(d.resolve(Topic::Battery, &[]).configured_by, "default");
     }
 
     #[test]

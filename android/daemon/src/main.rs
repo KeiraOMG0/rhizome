@@ -48,6 +48,8 @@ mod terminal;
 mod server;
 mod shellmode;
 mod shizuku;
+#[cfg(unix)]
+mod watch;
 mod workers;
 
 #[cfg(not(unix))]
@@ -190,8 +192,14 @@ mod unix_main {
         rescue: crate::rescue::Rescue,
         /// App backup & restore: backup.create / backup.restore / backup.inspect.
         backup: crate::backup::Backup,
-        /// Daemon settings: settings.get / settings.set (docs/SETTINGS.md).
+        /// Daemon settings: settings.get / settings.set / settings.reload (docs/SETTINGS.md).
+        /// Holds the running config; [`Backend::apply_settings`] pushes changes into the
+        /// components, which read their live values at use time.
         settings: crate::settings::Settings,
+        /// `daemon.max_connections`, read by the server for every new connection.
+        max_connections: Arc<std::sync::atomic::AtomicUsize>,
+        /// Root (not no-root mode): the terminal capabilities can be offered.
+        root: bool,
         /// daemon.restart: started by the module's supervisor (service.sh, --boot), which
         /// relaunches it on exit code [`RESTART_EXIT`]. Otherwise nothing would start it again.
         supervised: bool,
@@ -417,7 +425,18 @@ mod unix_main {
             r.map(v1::response::Result::ManagerAdvanced)
         }
         fn dynamic_capabilities(&self) -> CapabilitySet {
-            self.modules.dynamic_capabilities()
+            let mut caps = self.modules.dynamic_capabilities();
+            // Terminal (advanced tier): only while the live settings switch it on.
+            if self.root {
+                let t = self.terminals.config();
+                if t.shell_enabled() {
+                    caps.insert(Capability::Terminal);
+                }
+                if t.root_enabled() {
+                    caps.insert(Capability::TerminalRoot);
+                }
+            }
+            caps
         }
         fn boot(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
             use crate::diag::props::PropReader;
@@ -445,12 +464,27 @@ mod unix_main {
             if let Some(v1::request::Body::DaemonRestart(_)) = &req.body {
                 return self.restart(req, peer_class);
             }
+            let apply = |old: &Config, new: &Config| self.apply_settings(old, new);
             let r = match &req.body {
                 Some(v1::request::Body::SettingsSet(b)) => {
-                    let r = self.settings.set(b, peer_class, adv);
+                    let r = self.settings.set(b, peer_class, adv, &apply);
                     match &r {
-                        Ok(_) => info!("settings.set {} = {} by {peer_class} (applies when the daemon restarts)", b.key, b.value),
+                        Ok(l) if l.applied.is_empty() => info!("settings.set {} = {} by {peer_class}: saved{}", b.key, b.value, if crate::settings::find(b.key.trim()).is_some_and(|k| k.applies == crate::settings::Applies::NextStart) { "; applies when the daemon next starts" } else { "; nothing to apply" }),
+                        Ok(l) => info!("settings.set {} = {} by {peer_class}: applied ({})", b.key, b.value, l.applied.join("; ")),
                         Err(e) => warn!("settings.set {} by {peer_class} refused: {} {}", b.key, e.code.as_str(), e.reason),
+                    }
+                    r
+                }
+                Some(v1::request::Body::SettingsReload(_)) => {
+                    let r = self.settings.reload(peer_class, adv, &apply);
+                    match &r {
+                        Ok(l) => {
+                            info!("settings.reload by {peer_class}: {}", if l.applied.is_empty() { "nothing changed".to_string() } else { format!("applied ({})", l.applied.join("; ")) });
+                            for p in &l.problems {
+                                warn!("config: {p} (the running value is kept)");
+                            }
+                        }
+                        Err(e) => warn!("settings.reload by {peer_class} failed: {} {}", e.code.as_str(), e.reason),
                     }
                     r
                 }
@@ -473,6 +507,71 @@ mod unix_main {
     }
 
     impl Backend {
+        /// Pushes a new running config into the components (settings.set, settings.reload, the
+        /// file watcher). Each component reads its value at use time, so this is all it takes.
+        /// Returns what was done beyond the value changes (closed sessions, advanced mode off).
+        fn apply_settings(&self, old: &Config, new: &Config) -> Vec<String> {
+            let mut done = Vec::new();
+            if old.log_level != new.log_level {
+                crate::log::set_level(new.log_level);
+            }
+            if old.prompt_timeout_secs != new.prompt_timeout_secs || old.max_connections != new.max_connections {
+                self.grants.set_limits(std::time::Duration::from_secs(new.prompt_timeout_secs), (new.max_connections / 2).max(1));
+            }
+            if old.max_connections != new.max_connections {
+                self.max_connections.store(new.max_connections, std::sync::atomic::Ordering::SeqCst);
+            }
+            if old.terminal != new.terminal {
+                if self.shell.is_none() {
+                    done.extend(self.terminals.set_config(new.terminal.clone()));
+                }
+                if new.terminal.shell_enabled() && !old.terminal.shell_enabled() {
+                    warn!("terminal.enabled = true: the advanced-tier terminal is available (root: {})", new.terminal.root_enabled());
+                } else if new.terminal.root_enabled() && !old.terminal.root_enabled() {
+                    warn!("terminal.root = true: the root terminal is available");
+                }
+            }
+            if old.manager_allow_self_advanced != new.manager_allow_self_advanced {
+                match self.mode.set_allow_self(new.manager_allow_self_advanced) {
+                    Ok(Some(d)) => done.push(d),
+                    Ok(None) => {}
+                    Err(e) => {
+                        warn!("manager: {e}");
+                        done.push(e);
+                    }
+                }
+            }
+            if old.files_allow_protected != new.files_allow_protected {
+                self.fsw.set_allow_protected(new.files_allow_protected);
+                if new.files_allow_protected {
+                    warn!("files.allow_protected = true: fs writes may change /data/adb, /data/system and /data/misc");
+                }
+            }
+            if old.source_chains != new.source_chains {
+                for w in self.diag.set_config_chains(new.source_chains.clone()) {
+                    warn!("diag: {w}");
+                    done.push(w);
+                }
+            }
+            done
+        }
+
+        /// The config file changed on disk (watch.rs): apply it like `settings.reload`.
+        fn reload_from_file(&self) {
+            let apply = |old: &Config, new: &Config| self.apply_settings(old, new);
+            match self.settings.reload_apply(&apply) {
+                Ok((applied, problems)) => {
+                    for p in &problems {
+                        warn!("config: {p} (the running value is kept)");
+                    }
+                    if !applied.is_empty() {
+                        info!("audit settings.reload peer=file-watcher result=ok applied: {}", applied.join("; "));
+                    }
+                }
+                Err(e) => warn!("config file changed but cannot be read: {} {}; nothing applied", e.code.as_str(), e.reason),
+            }
+        }
+
         /// daemon.restart: answer first, then stop the Shizuku servers gracefully (their user
         /// services and processes end with them) and exit; service.sh starts a fresh daemon,
         /// which reads the config again. Workers and terminals end when their pipes and ptys
@@ -726,13 +825,8 @@ mod unix_main {
             snap.detected.insert(Capability::Network);
             // perf.* (M6): procfs/sysfs metrics and the platform perfetto; read-only.
             snap.detected.insert(Capability::Performance);
-            // Terminal (advanced tier): only when the owner switched it on in the config.
-            if cfg.terminal.shell_enabled() {
-                snap.detected.insert(Capability::Terminal);
-            }
-            if cfg.terminal.root_enabled() {
-                snap.detected.insert(Capability::TerminalRoot);
-            }
+            // Terminal (advanced tier): offered while the live settings switch it on, so it is
+            // a dynamic capability (Backend::dynamic_capabilities), not a detected one.
             // Dangerous daemon settings (docs/SETTINGS.md): needs a config file to rewrite.
             if args.config.is_some() {
                 snap.detected.insert(Capability::SettingsAdvanced);
@@ -765,7 +859,14 @@ mod unix_main {
             println!("detection: {:?}", snap.detection);
             println!("facts: {:?}", snap.facts);
             println!("info: {:?}", snap.info);
-            println!("capabilities: {:?}", snap.detected.to_strings());
+            let mut caps = snap.detected.clone();
+            if snap.evidence.euid == 0 && !shell_mode && cfg.terminal.shell_enabled() {
+                caps.insert(Capability::Terminal);
+            }
+            if snap.evidence.euid == 0 && !shell_mode && cfg.terminal.root_enabled() {
+                caps.insert(Capability::TerminalRoot);
+            }
+            println!("capabilities: {:?}", caps.to_strings());
             println!("config: {cfg:?}");
             return 0;
         }
@@ -914,7 +1015,22 @@ mod unix_main {
         let name = if shell_mode { "shell" } else { prov.name() };
         let settings = crate::settings::Settings::new(args.config.clone(), cfg.clone());
         let supervised = args.boot && !args.stdio && !shell_mode;
-        let backend = Arc::new(Backend { settings, supervised, name, shell: shell_probe, snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
+        let max_connections = Arc::new(std::sync::atomic::AtomicUsize::new(cfg.max_connections));
+        let root = snap.evidence.euid == 0 && !shell_mode;
+        let fsw = crate::fswrite::FsWrite::default();
+        fsw.set_allow_protected(cfg.files_allow_protected);
+        let backend = Arc::new(Backend { settings, max_connections: max_connections.clone(), root, supervised, name, shell: shell_probe, snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
+        // Hand edits of the config apply by themselves (docs/SETTINGS.md "Applying changes").
+        if let (Some(path), false) = (&args.config, args.stdio) {
+            let b = backend.clone();
+            match crate::watch::spawn(path, move || b.reload_from_file()) {
+                Ok(()) => {
+                    backend.settings.set_watching(true);
+                    info!("watching {} for changes", path.display());
+                }
+                Err(e) => warn!("cannot watch {} ({e}); apply hand edits with `rhizome settings reload`", path.display()),
+            }
+        }
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root. In no-root mode
@@ -946,7 +1062,7 @@ mod unix_main {
                 }
             };
             drop(notifier);
-            return match server::run(listener, backend, oplog, cfg.max_connections) {
+            return match server::run(listener, backend, oplog, max_connections) {
                 Ok(()) => 0,
                 Err(e) => {
                     error!("server stopped: {e}");
@@ -973,7 +1089,7 @@ mod unix_main {
             }
         };
         info!("listening on {}", args.socket.display());
-        match server::run(listener, backend, oplog, cfg.max_connections) {
+        match server::run(listener, backend, oplog, max_connections) {
             Ok(()) => 0,
             Err(e) => {
                 error!("server stopped: {e}");

@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -196,8 +197,10 @@ pub struct Grants {
     /// SHA-256 of the manager app's signing certificate; `None` = no manager accepted.
     manager_cert: Option<String>,
     prompter: Prompter,
-    prompt_timeout: Duration,
-    max_waiting: usize,
+    /// `grants.prompt_timeout` in ms and the waiting limit (from `daemon.max_connections`):
+    /// read at use time, changed live by [`Grants::set_limits`].
+    prompt_timeout_ms: AtomicU64,
+    max_waiting: AtomicUsize,
     /// Non-dangerous detected capabilities: what an empty request / empty grant means.
     default_caps: CapabilitySet,
     backend: String,
@@ -232,12 +235,22 @@ impl Grants {
             resolver: c.resolver,
             manager_cert: c.manager_cert.map(|s| s.trim().to_ascii_lowercase()).filter(|s| s.len() == 64),
             prompter: c.prompter,
-            prompt_timeout: c.prompt_timeout,
-            max_waiting: c.max_waiting.max(1),
+            prompt_timeout_ms: AtomicU64::new(c.prompt_timeout.as_millis() as u64),
+            max_waiting: AtomicUsize::new(c.max_waiting.max(1)),
             default_caps,
             backend: c.backend,
         };
         (g, warnings)
+    }
+
+    /// Applies `grants.prompt_timeout` / the waiting limit to the next prompts (settings).
+    pub fn set_limits(&self, prompt_timeout: Duration, max_waiting: usize) {
+        self.prompt_timeout_ms.store(prompt_timeout.as_millis() as u64, Ordering::SeqCst);
+        self.max_waiting.store(max_waiting.max(1), Ordering::SeqCst);
+    }
+
+    pub fn limits(&self) -> (Duration, usize) {
+        (Duration::from_millis(self.prompt_timeout_ms.load(Ordering::SeqCst)), self.max_waiting.load(Ordering::SeqCst))
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -287,7 +300,7 @@ impl Grants {
         if st.pending.iter().any(|p| p.who.uid == uid && p.waiting) {
             return Err(denied("a request from this app is already waiting for the user", &target, &self.backend));
         }
-        if waiting_total >= self.max_waiting {
+        if waiting_total >= self.max_waiting.load(Ordering::SeqCst) {
             return Err(denied("too many apps are waiting for approval; try again later", &target, &self.backend));
         }
 
@@ -330,7 +343,7 @@ impl Grants {
 
         let mut st = self.lock();
         set_waiting(&mut st, &id, true);
-        let deadline = Instant::now() + self.prompt_timeout;
+        let deadline = Instant::now() + self.limits().0;
         let decision = loop {
             match st.pending.iter().find(|p| p.id == id) {
                 None => break None, // expired or evicted
@@ -727,6 +740,18 @@ mod tests {
         g.handle("grants.set", Some(&set("com.example.app", &[]))).unwrap();
         assert!(g.app_access(10234, &CapabilitySet::new(), "").is_ok());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn prompt_limits_change_live() {
+        let (_e, r, _) = env("limits");
+        // Started with a long timeout: after set_limits the next prompt waits only 50 ms.
+        let g = grants(r, None, Box::new(|_| true), 60_000);
+        g.set_limits(Duration::from_millis(50), 0);
+        assert_eq!(g.limits(), (Duration::from_millis(50), 1), "the waiting limit is at least 1");
+        let t = Instant::now();
+        assert_eq!(g.app_access(10234, &CapabilitySet::new(), "").unwrap_err().code, ErrorCode::Timeout);
+        assert!(t.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

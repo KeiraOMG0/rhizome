@@ -142,8 +142,9 @@ pub trait DeviceBackend {
     /// does nothing.
     fn audit(&self, _peer: &PeerClass, _req: &v1::Request, _outcome: &str) {}
     /// Capabilities that exist only while some runtime state holds, e.g. `mod.<package>` for
-    /// each root module enabled with root. Added to [`DeviceBackend::detected`] for the
-    /// handshake and checked again (fresh) for every module call.
+    /// each root module enabled with root, or `terminal` while the live daemon settings switch
+    /// it on. Added to [`DeviceBackend::detected`] for the handshake and `capabilities.describe`
+    /// and checked again (fresh) for every request that needs one.
     fn dynamic_capabilities(&self) -> CapabilitySet {
         CapabilitySet::new()
     }
@@ -187,9 +188,9 @@ pub fn request_target(req: &v1::Request) -> String {
 }
 
 /// Whether requests for `operation` go to [`DeviceBackend::audit`]: every `files.write`
-/// operation, `manager.advanced.set` and `settings.set`.
+/// operation, `manager.advanced.set`, `settings.set` / `settings.reload` and `daemon.restart`.
 pub fn is_audited(operation: &str) -> bool {
-    operation == "manager.advanced.set" || operation == "settings.set" || operation == "daemon.restart" || registry::lookup(operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue)))
+    operation == "manager.advanced.set" || operation == "settings.set" || operation == "settings.reload" || operation == "daemon.restart" || registry::lookup(operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue)))
 }
 
 /// Operation name -> capability it requires (a registry lookup). `None` for operations that
@@ -377,7 +378,8 @@ fn check<'a, B: DeviceBackend + ?Sized>(req: &v1::Request, granted: &CapabilityS
     if let Some(cap) = &registry::required_capability_for(spec, op) {
         let available = match cap {
             Capability::Module(_) => backend.dynamic_capabilities().contains(cap),
-            _ => backend.detected().contains(cap),
+            // Live switches (e.g. the terminal, docs/SETTINGS.md) are dynamic, read fresh.
+            _ => backend.detected().contains(cap) || backend.dynamic_capabilities().contains(cap),
         };
         if !available {
             return Err(ApiError::new(ErrorCode::CapabilityUnavailable, op, "capability not available on this device")
@@ -424,7 +426,7 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
 
 /// `capabilities.describe`: every core capability, detected or not, with the reason and backend.
 pub fn describe<B: DeviceBackend + ?Sized>(backend: &B, granted: &CapabilitySet) -> v1::CapabilityList {
-    let detected = backend.detected();
+    let detected = backend.detected().union(&backend.dynamic_capabilities());
     let mut capabilities = Capability::core()
         .map(|cap| {
             let is_detected = detected.contains(cap);

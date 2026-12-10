@@ -19,6 +19,9 @@
 //!   `shell devpts:chr_file rw`. If the transition fails anyway (e.g. APatch's cut-down policy),
 //!   the shell keeps uid 2000 in the root provider's domain and the session says so
 //!   (`TerminalOpenInfo.shell_sandbox = false`): that is NOT the adb shell sandbox.
+//! * Settings apply live (docs/SETTINGS.md): [`Terminals::set_config`] switches the levels,
+//!   the session limit and the idle timeout of new sessions; switching a level off closes its
+//!   open sessions at once (HUP, then KILL), with the reason in their `TerminalExit`.
 //! * Audit: session start and end (peer, level, uid, domain, duration, exit) go to daemon.log.
 //!   Keystrokes, the command text and output are never logged.
 
@@ -222,7 +225,7 @@ mod sys {
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, RwLock, Weak};
     use std::time::{Duration, Instant};
 
     use rhizome_core::terminal::{self, TerminalControl, TerminalEvent, TerminalOutput, TerminalSession};
@@ -244,10 +247,15 @@ mod sys {
     const READ_BUF: usize = 64 * 1024;
 
     pub struct Terminals {
-        pub cfg: TerminalConfig,
+        /// The live `terminal.*` settings, read at every open ([`Terminals::set_config`]).
+        cfg: RwLock<TerminalConfig>,
         slots: Slots,
         next_id: AtomicU64,
         root_home: PathBuf,
+        /// Whether root sessions get `<state>/home` (created when the root level is switched on).
+        has_state_dir: bool,
+        /// Open sessions, so switching a level off can close them.
+        sessions: Mutex<Vec<(Level, Weak<Inner>)>>,
         /// `/system/bin/sh`; tests on a Linux host use /bin/sh.
         pub shell: PathBuf,
         /// Whether to attempt the `u:r:shell:s0` transition for uid 2000 sessions.
@@ -338,16 +346,71 @@ mod sys {
 
     impl Terminals {
         pub fn new(cfg: TerminalConfig, state_dir: Option<&Path>, selinux: bool) -> Self {
-            let root_home = root_home(state_dir);
-            if cfg.root_enabled() && state_dir.is_some() {
-                if let Err(e) = std::fs::create_dir_all(&root_home).and_then(|_| {
+            let t = Self {
+                cfg: RwLock::new(TerminalConfig::default()),
+                slots: Slots::default(),
+                next_id: AtomicU64::new(1),
+                root_home: root_home(state_dir),
+                has_state_dir: state_dir.is_some(),
+                sessions: Mutex::new(Vec::new()),
+                shell: PathBuf::from(SHELL),
+                selinux,
+            };
+            t.set_config(cfg);
+            t
+        }
+
+        /// The settings in force now.
+        pub fn config(&self) -> TerminalConfig {
+            self.cfg.read().unwrap_or_else(|p| p.into_inner()).clone()
+        }
+
+        /// Applies new `terminal.*` settings at once. New sessions follow them (levels, limit,
+        /// idle timeout); open sessions of a level that is now off are closed; a lower limit
+        /// closes nothing but refuses new sessions until enough have ended. Returns what was
+        /// done, for the log.
+        pub fn set_config(&self, new: TerminalConfig) -> Vec<String> {
+            let old = std::mem::replace(&mut *self.cfg.write().unwrap_or_else(|p| p.into_inner()), new.clone());
+            let mut done = Vec::new();
+            if new.root_enabled() && self.has_state_dir {
+                // What the start used to do for a root terminal: its HOME, 0700.
+                if let Err(e) = std::fs::create_dir_all(&self.root_home).and_then(|_| {
                     use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&root_home, std::fs::Permissions::from_mode(0o700))
+                    std::fs::set_permissions(&self.root_home, std::fs::Permissions::from_mode(0o700))
                 }) {
-                    warn!("terminal: cannot create {}: {e}", root_home.display());
+                    warn!("terminal: cannot create {}: {e}", self.root_home.display());
                 }
             }
-            Self { cfg, slots: Slots::default(), next_id: AtomicU64::new(1), root_home, shell: PathBuf::from(SHELL), selinux }
+            let (close_shell, close_root) = (!new.shell_enabled(), !new.root_enabled());
+            let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+            sessions.retain(|(_, w)| w.strong_count() > 0);
+            for level in [Level::Shell, Level::Root] {
+                let close = match level {
+                    Level::Shell => close_shell && old.shell_enabled(),
+                    Level::Root => close_root && old.root_enabled(),
+                };
+                if !close {
+                    continue;
+                }
+                let reason = match level {
+                    Level::Shell => "closed: terminal.enabled was switched off",
+                    Level::Root if !new.shell_enabled() => "closed: terminal.enabled was switched off",
+                    Level::Root => "closed: terminal.root was switched off",
+                };
+                let n = sessions.iter().filter(|(l, _)| *l == level).filter_map(|(_, w)| w.upgrade()).filter(|i| i.close(reason)).count();
+                if n > 0 {
+                    done.push(format!("closed {n} open {} terminal session(s)", level.as_str()));
+                }
+            }
+            done
+        }
+
+        /// Open sessions per level (shell, root).
+        #[cfg_attr(not(test), allow(dead_code))]
+        pub fn open_sessions(&self) -> (usize, usize) {
+            let s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+            let live = |l: Level| s.iter().filter(|(x, w)| *x == l && w.upgrade().is_some_and(|i| i.closed_by.lock().unwrap_or_else(|p| p.into_inner()).is_none())).count();
+            (live(Level::Shell), live(Level::Root))
         }
 
         /// Starts a session for a request that passed the capability checks. `peer` describes the
@@ -367,15 +430,16 @@ mod sys {
         }
 
         fn open_inner(&self, op: &str, level: Level, r: &v1::TerminalOpenRequest, peer: &str) -> Result<TerminalSession, ApiError> {
+            let cfg = self.config();
             let enabled = match level {
-                Level::Shell => self.cfg.shell_enabled(),
-                Level::Root => self.cfg.root_enabled(),
+                Level::Shell => cfg.shell_enabled(),
+                Level::Root => cfg.root_enabled(),
             };
             if !enabled {
-                return Err(err(op, ErrorCode::CapabilityUnavailable, "the terminal is off (advanced tier): set terminal.enabled (and terminal.root for root) in the daemon config"));
+                return Err(err(op, ErrorCode::CapabilityUnavailable, "the terminal is off (advanced tier): set terminal.enabled (and terminal.root for root) in the daemon settings"));
             }
             let term = terminal::check_open(op, r)?;
-            let slot = self.slots.try_take(self.cfg.max_sessions).ok_or_else(|| err(op, ErrorCode::DaemonUnavailable, format!("{} terminal sessions are running (terminal.max_sessions)", self.cfg.max_sessions)))?;
+            let slot = self.slots.try_take(cfg.max_sessions).ok_or_else(|| err(op, ErrorCode::DaemonUnavailable, format!("{} terminal sessions are running (terminal.max_sessions)", cfg.max_sessions)))?;
             let (rows, cols) = terminal::window_size(r.rows, r.cols);
             let is_dir = |d: &str| Path::new(d).is_dir();
             let env = environment(level, &term, &self.root_home, &|k| std::env::var(k).ok(), &is_dir);
@@ -405,7 +469,7 @@ mod sys {
             let context = context_of(pid);
             let shell_sandbox = level == Level::Shell && context == SHELL_CONTEXT;
             let id = format!("t{}", self.next_id.fetch_add(1, Ordering::SeqCst));
-            let idle = Duration::from_secs(self.cfg.idle_timeout_secs);
+            let idle = Duration::from_secs(cfg.idle_timeout_secs);
             info!(
                 "audit terminal.open session={id} peer={peer} level={} uid={} pid={pid} context={} sandbox={shell_sandbox} pty={} {} result=ok",
                 level.as_str(),
@@ -424,7 +488,7 @@ mod sys {
                 pty: prep.pty,
                 rows: if prep.pty { rows.into() } else { 0 },
                 cols: if prep.pty { cols.into() } else { 0 },
-                idle_timeout_secs: self.cfg.idle_timeout_secs as u32,
+                idle_timeout_secs: cfg.idle_timeout_secs as u32,
             };
             let Started { child, output, stdin } = started;
             set_nonblocking(output.as_raw_fd()).map_err(|e| err(op, ErrorCode::Internal, format!("pty: {e}")))?;
@@ -439,8 +503,22 @@ mod sys {
                 reaped: AtomicBool::new(false),
                 terminate_at: Mutex::new(None),
                 audit: format!("session={id} peer={peer} level={}", level.as_str()),
+                closed_by: Mutex::new(None),
                 _slot: slot,
             });
+            {
+                let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+                sessions.retain(|(_, w)| w.strong_count() > 0);
+                sessions.push((level, Arc::downgrade(&shared)));
+            }
+            // A level switched off while this session was starting: do not let it slip through.
+            let now = self.config();
+            if !(match level {
+                Level::Shell => now.shell_enabled(),
+                Level::Root => now.root_enabled(),
+            }) {
+                shared.close("closed: the terminal was switched off");
+            }
             Ok(TerminalSession {
                 info,
                 output: Box::new(Output { inner: shared.clone(), child: Some(child), status: None, exited_at: None, eof: false, killed: false }),
@@ -541,10 +619,35 @@ mod sys {
         reaped: AtomicBool,
         terminate_at: Mutex<Option<Instant>>,
         audit: String,
+        /// Set when the daemon closed the session (a settings change); the exit reason.
+        closed_by: Mutex<Option<String>>,
         _slot: Slot,
     }
 
     impl Inner {
+        /// Ends the session like the host's `close`: HUP (+CONT) to the session now, KILL after
+        /// [`KILL_AFTER`] (the output half escalates). Idempotent.
+        fn terminate(&self) {
+            let mut t = self.terminate_at.lock().unwrap_or_else(|p| p.into_inner());
+            if t.is_none() {
+                *t = Some(Instant::now());
+                self.kill_session(libc::SIGHUP);
+                self.kill_session(libc::SIGCONT);
+            }
+        }
+
+        /// Closed by the daemon with `reason` (reported as the exit reason). False when the
+        /// shell has already ended.
+        fn close(&self, reason: &str) -> bool {
+            if self.reaped.load(Ordering::SeqCst) {
+                return false;
+            }
+            self.closed_by.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(|| reason.to_string());
+            info!("audit terminal.close {} reason={reason}", self.audit);
+            self.terminate();
+            true
+        }
+
         /// Signals the process group, unless the shell was already reaped (pid reuse).
         fn kill_group(&self, sig: libc::c_int) {
             if !self.reaped.load(Ordering::SeqCst) {
@@ -609,6 +712,15 @@ mod sys {
     }
 
     impl Output {
+        /// The exit to report: [`exit_of`], with the daemon's reason when it closed the session.
+        fn exit(&self, st: Option<ExitStatus>) -> v1::TerminalExit {
+            let mut e = exit_of(st);
+            if let Some(r) = self.inner.closed_by.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+                e.reason = r.clone();
+            }
+            e
+        }
+
         fn reap(&mut self) -> io::Result<()> {
             if self.status.is_some() {
                 return Ok(());
@@ -645,7 +757,7 @@ mod sys {
                 }
                 self.inner.reaped.store(true, Ordering::SeqCst);
                 self.exited_at = Some(Instant::now());
-                return Some(TerminalEvent::Exited(exit_of(None)));
+                return Some(TerminalEvent::Exited(self.exit(None)));
             }
             None
         }
@@ -654,7 +766,7 @@ mod sys {
     impl TerminalOutput for Output {
         fn poll(&mut self, wait: Duration) -> io::Result<Option<TerminalEvent>> {
             if self.child.is_none() && self.status.is_none() {
-                return Ok(Some(TerminalEvent::Exited(exit_of(None))));
+                return Ok(Some(TerminalEvent::Exited(self.exit(None))));
             }
             self.reap()?;
             if let Some(ev) = self.escalate() {
@@ -663,7 +775,7 @@ mod sys {
             let exited = self.status.is_some();
             let drained = self.exited_at.is_some_and(|t| t.elapsed() >= DRAIN_AFTER_EXIT);
             if exited && (self.eof || drained) {
-                return Ok(Some(TerminalEvent::Exited(exit_of(self.status))));
+                return Ok(Some(TerminalEvent::Exited(self.exit(self.status))));
             }
             if self.eof {
                 // Output closed, shell still running: wait for its exit.
@@ -777,12 +889,7 @@ mod sys {
             Ok(())
         }
         fn terminate(&mut self) {
-            let mut t = self.inner.terminate_at.lock().unwrap_or_else(|p| p.into_inner());
-            if t.is_none() {
-                *t = Some(Instant::now());
-                self.inner.kill_session(libc::SIGHUP);
-                self.inner.kill_session(libc::SIGCONT);
-            }
+            self.inner.terminate();
         }
         fn ended(&mut self, exit: &v1::TerminalExit) {
             info!("audit terminal.end {} duration_ms={} exit_code={} signal={} reason={}", self.inner.audit, exit.duration_ms, exit.exit_code, exit.signal, exit.reason);
@@ -885,6 +992,44 @@ mod sys {
             s.control.signal(v1::TerminalSignal::Term).unwrap();
             let (_, e) = run_to_exit(&mut s);
             assert_eq!(e.signal, libc::SIGTERM as u32, "{e:?}");
+        }
+
+        #[test]
+        fn switching_a_level_off_closes_its_sessions_and_on_works_at_once() {
+            let t = terminals(false, 0);
+            // Root off: refused; switched on live: opens without a restart.
+            assert!(t.open(&req("terminal.open.root", "true", false), "test").is_err());
+            t.set_config(TerminalConfig { enabled: true, root: true, max_sessions: 4, idle_timeout_secs: 0 });
+            let mut root = t.open(&req("terminal.open.root", "sleep 300", false), "test").unwrap();
+            let mut root2 = t.open(&req("terminal.open.root", "sleep 300", true), "test").unwrap();
+            assert_eq!(t.open_sessions(), (0, 2));
+            // terminal.root off: both root sessions are closed, with the reason in their exit.
+            let done = t.set_config(TerminalConfig { enabled: true, root: false, max_sessions: 4, idle_timeout_secs: 0 });
+            assert_eq!(done, vec!["closed 2 open root terminal session(s)"]);
+            for s in [&mut root, &mut root2] {
+                let (_, e) = run_to_exit(s);
+                assert_eq!(e.reason, "closed: terminal.root was switched off", "{e:?}");
+            }
+            assert_eq!(t.open_sessions(), (0, 0));
+            assert_eq!(t.open(&req("terminal.open.root", "true", false), "test").err().unwrap().code, ErrorCode::CapabilityUnavailable);
+            // Nothing else to close: no message.
+            assert!(t.set_config(TerminalConfig { enabled: false, ..Default::default() }).is_empty());
+        }
+
+        #[test]
+        fn lowering_max_sessions_keeps_open_ones_and_blocks_new_ones() {
+            let t = terminals(true, 0);
+            let a = t.open(&req("terminal.open.root", "sleep 5", false), "test").unwrap();
+            let b = t.open(&req("terminal.open.root", "sleep 5", false), "test").unwrap();
+            let done = t.set_config(TerminalConfig { enabled: true, root: true, max_sessions: 1, idle_timeout_secs: 7 });
+            assert!(done.is_empty(), "a lower limit closes nothing");
+            assert_eq!(t.open_sessions(), (0, 2));
+            assert_eq!(t.open(&req("terminal.open.root", "true", false), "test").err().unwrap().code, ErrorCode::DaemonUnavailable);
+            drop(a);
+            assert_eq!(t.open(&req("terminal.open.root", "true", false), "test").err().unwrap().code, ErrorCode::DaemonUnavailable, "still 1 of 1");
+            drop(b);
+            let c = t.open(&req("terminal.open.root", "true", false), "test").unwrap();
+            assert_eq!(c.info.idle_timeout_secs, 7, "new sessions get the new idle timeout");
         }
 
         #[test]

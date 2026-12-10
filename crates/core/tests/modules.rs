@@ -27,6 +27,8 @@ struct Backend {
     /// What an app peer was granted.
     app_grants: CapabilitySet,
     calls: Arc<Mutex<Vec<String>>>,
+    /// Core capabilities switched on live (like the terminal by the daemon settings).
+    live: Arc<Mutex<CapabilitySet>>,
 }
 
 impl Backend {
@@ -37,6 +39,7 @@ impl Backend {
             enabled: Arc::new(Mutex::new(vec![PKG.into()])),
             app_grants: CapabilitySet::new(),
             calls: Arc::default(),
+            live: Arc::default(),
         }
     }
 }
@@ -69,7 +72,8 @@ impl DeviceBackend for Backend {
         Ok(response::Result::ModuleResult(v1::ModuleResult { payload: out }))
     }
     fn dynamic_capabilities(&self) -> CapabilitySet {
-        self.enabled.lock().unwrap().iter().map(|p| Capability::module(p)).collect()
+        let mods: CapabilitySet = self.enabled.lock().unwrap().iter().map(|p| Capability::module(p)).collect();
+        mods.union(&self.live.lock().unwrap())
     }
 }
 
@@ -157,4 +161,30 @@ fn describe_lists_enabled_module_capabilities() {
     let l = c.describe(&NullLog).unwrap();
     let m = l.capabilities.iter().find(|x| x.name == "mod.dev.rhizome.example").expect("listed while enabled");
     assert!(m.detected && m.dangerous && m.granted);
+}
+
+#[test]
+fn a_core_capability_switched_on_live_is_offered_described_and_checked_fresh() {
+    let b = Backend::new();
+    let live = b.live.clone();
+    // Off: not offered, described as not detected, refused as unavailable.
+    let mut c = start(b, PeerClass::Root, &["network"]).unwrap();
+    assert!(!c.hello().granted_capabilities.contains(&"network".to_string()));
+    let described = |c: &mut Client<common::Duplex>| match c.call("capabilities.describe", None, &NullLog).unwrap() {
+        response::Result::CapabilityList(l) => l.capabilities.iter().find(|x| x.name == "network").unwrap().detected,
+        other => panic!("{other:?}"),
+    };
+    assert!(!described(&mut c));
+    assert_eq!(c.call("diag.network", Some(Body::Diag(Default::default())), &NullLog).unwrap_err().code, ErrorCode::CapabilityUnavailable);
+    // Switched on: the same session sees it described; a new session is granted it and the
+    // request reaches the backend (which has no diagnostics here).
+    live.lock().unwrap().insert(Capability::Network);
+    assert!(described(&mut c));
+    let b2 = Backend { live: live.clone(), ..Backend::new() };
+    let mut c2 = start(b2, PeerClass::Root, &["network"]).unwrap();
+    assert!(c2.hello().granted_capabilities.contains(&"network".to_string()));
+    assert_eq!(c2.call("diag.network", Some(Body::Diag(Default::default())), &NullLog).unwrap_err().code, ErrorCode::UnsupportedOperation);
+    // Switched off again: refused at once in the open session.
+    *live.lock().unwrap() = CapabilitySet::new();
+    assert_eq!(c2.call("diag.network", Some(Body::Diag(Default::default())), &NullLog).unwrap_err().code, ErrorCode::CapabilityUnavailable);
 }
