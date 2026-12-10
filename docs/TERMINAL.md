@@ -16,7 +16,16 @@ is an enumerated, typed request (docs/SECURITY.md). The registry still has no ge
 
 ## Turning it on
 
-In `/data/adb/rhizome/config`, then restart the daemon:
+From a computer (v0.12 module; `--restart` applies it at once):
+
+```
+rhizome settings set terminal.enabled true --confirm
+rhizome settings set terminal.root true --confirm --restart   # only for the root shell
+```
+
+Or in the manager: More › Settings, switch them on, tap **Restart daemon now**. A v0.11 module
+has no restart: reboot instead. `rhizome shell` explains which of these steps are still missing
+when the terminal is off. The keys, as written in `/data/adb/rhizome/config`:
 
 ```
 terminal.enabled = true        # offers `terminal` (uid 2000)

@@ -262,6 +262,9 @@ check/setup screen by hand) and in CI on Linux, Windows and macOS.
 ### v0.12 (in progress)
 - The module zip carries a slim manager and installs it after boot when missing or older
   (docs/ONBOARDING.md#manager-installed-by-the-module); emulator-verified.
+- `daemon.restart`: apply settings without a reboot (`rhizome daemon restart`, `settings set --restart`,
+  manager Settings button); supervisor restarts on exit code 75. Friendlier terminal-off guidance
+  in the CLI and manager. Emulator-verified under service.sh.
 
 ### Not planned
 - **In-process hooking** (Xposed/LSPosed/Vector-style). Owner decision 2026-12-09: too much to maintain; Rhizome

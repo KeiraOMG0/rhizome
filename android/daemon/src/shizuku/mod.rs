@@ -196,6 +196,12 @@ impl Shizuku {
         }
     }
 
+    /// Daemon exit (daemon.restart): stops the servers like `shizuku.disable`, without changing
+    /// the stored on/off choice, so the next daemon starts them again.
+    pub fn shutdown(&self) {
+        self.stop_servers();
+    }
+
     /// Stops both servers: no restart, then a graceful `shutdown` (each server stops its user
     /// services and the processes it started, so nothing privileged outlives it), then kill.
     fn stop_servers(&self) {

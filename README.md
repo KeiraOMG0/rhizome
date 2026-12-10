@@ -155,8 +155,8 @@ Commands:
 - `boot [--previous N] [--kmsg]`, `rescue status|disable-modules [--provider]|restore|killswitch
   on|off --confirm`: boot timeline and reasons, earlier boots' logs, recovering from bad modules,
   also without the daemon ([RESCUE](docs/RESCUE.md)).
-- `settings`, `settings set <key> <value> [--confirm]`: the daemon's config file, applied on
-  restart ([SETTINGS](docs/SETTINGS.md)).
+- `settings`, `settings set <key> <value> [--confirm] [--restart]`: the daemon's config file;
+  `daemon restart` applies changes without a reboot (v0.12 module; [SETTINGS](docs/SETTINGS.md)).
 - `noroot start [--from module.zip]|stop|status`: run the daemon as shell on an unrooted phone
   ([NOROOT](docs/NOROOT.md)). Other commands use it automatically when there is no root daemon.
 - `report [-o file]`: a redacted bug report to attach to an issue; works with the daemon down

@@ -18,11 +18,37 @@ parsed again: it must give exactly the requested value and leave every other key
 nothing is written. A config path that is not a regular file, or a file over 64 KiB, is refused
 (edit it by hand).
 
-**Changes apply when the daemon next starts** (in practice: the next reboot), exactly like a
-hand edit. Nothing is applied live. `settings.get` returns, per key, the value in the file and
-the value the running daemon uses, and `restart_required` when they differ; the manager and the
-CLI show "applies after reboot". There is deliberately no "restart the daemon" operation (see
-[Not done](#not-done)).
+**Changes apply when the daemon next starts**, exactly like a hand edit. Nothing is applied
+live. `settings.get` returns, per key, the value in the file and the value the running daemon
+uses, and `restart_required` when they differ.
+
+## Applying changes
+
+Since v0.12 the daemon can restart itself to read its config again, no reboot needed:
+
+```
+rhizome settings set terminal.enabled true --confirm --restart   # change and apply in one go
+rhizome daemon restart                                           # apply whatever changed
+```
+
+In the manager: More › Settings shows **Restart daemon now** while a value differs from what the
+running daemon uses.
+
+How it works: `daemon.restart` (capability `grants.manage`, audited) answers first, then the
+daemon stops the Shizuku servers gracefully (their user services and processes end with them)
+and exits with code 75. `module/service.sh` starts a new daemon one second later without
+counting it as a failure; workers, the helper and terminals end because their pipes and ptys
+close with the old process. Every open session ends, terminals included; the CLI waits until
+the new daemon answers (about 1.5 s on the emulator).
+
+Only a daemon started by the module's supervisor (`--boot`) can do this. Others refuse with
+`UNSUPPORTED_OPERATION` and say how to restart them: no-root mode (`rhizome noroot stop`, then
+`start`), a hand-started or `--stdio` daemon (start it again yourself). A v0.11 module does not
+know the operation; the CLI then says to reboot.
+
+Verified on the Android 16 emulator under `service.sh`: settings applied (terminal on, root
+shell works), Shizuku servers replaced without leftovers, supervisor log entries, refusal from an
+unsupervised daemon.
 
 ## Keys
 
@@ -69,6 +95,7 @@ Classes and who may set what:
 |---|---|---|
 | `settings.get` | `device.read` | none → `SettingsList{settings, config_path, writable, restart_required, problems, changed_key}` |
 | `settings.set` | `grants.manage` (+ `settings.advanced` for a dangerous value) | `SettingsSetRequest{key, value}` → `SettingsList` (after the change; `changed_key` set) |
+| `daemon.restart` | `grants.manage` | `DaemonRestartRequest{}` → `DaemonRestart{delay_ms, pid}`; then the daemon exits with 75 and the supervisor starts a new one ([Applying changes](#applying-changes)); audited |
 
 Each `SettingEntry` has `key`, `value` (in the file, or the default), `running`,
 `default_value`, `kind` (`bool`/`int`/`enum`), `allowed` (`true,false`, `5-120`, or the names),
@@ -92,9 +119,7 @@ rhizome settings set daemon.autostart false --confirm  # host-only, turning the 
 
 ## Not done
 
-- **Live apply / daemon restart.** Applying a change means restarting the daemon, which
-  would cut every open session (including the manager's own) and needs the supervisor to clean
-  up child processes (terminals, workers, the helper) reliably; that is not verified on devices,
-  so changes apply at the next start instead.
+- **Live apply without a restart.** Values are read once at start; `daemon.restart` is the way
+  to apply them (it ends open sessions).
 - **More keys.** Only keys whose effect is understood and whose range is checked are listed.
   Adding one is a row in `KEYS` plus `value_of`.

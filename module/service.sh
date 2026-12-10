@@ -118,6 +118,14 @@ install_manager() {
     case "$rc" in
       0) say "daemon exited cleanly after ${ran}s (disabled/autostart off/stopped); not restarting"; break ;;
       2) say "daemon rejected its arguments (rc=2); not restarting (module/binary mismatch?)"; break ;;
+      75)
+        # daemon.restart (`rhizome daemon restart`, manager Settings): start again at once to
+        # apply the config. Not a failure; a restart storm is still bounded by the sleep.
+        say "daemon restart requested after ${ran}s; starting it again"
+        crashes=0
+        sleep 1
+        continue
+        ;;
       101) why="panic; full report in $LOGS/crash.log" ;;
       *)
         if [ "$rc" -gt 128 ]; then

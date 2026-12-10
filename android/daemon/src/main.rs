@@ -192,7 +192,15 @@ mod unix_main {
         backup: crate::backup::Backup,
         /// Daemon settings: settings.get / settings.set (docs/SETTINGS.md).
         settings: crate::settings::Settings,
+        /// daemon.restart: started by the module's supervisor (service.sh, --boot), which
+        /// relaunches it on exit code [`RESTART_EXIT`]. Otherwise nothing would start it again.
+        supervised: bool,
     }
+
+    /// Exit code asking module/service.sh for an immediate restart (not counted as a failure).
+    pub const RESTART_EXIT: i32 = 75;
+    /// Time for the answer to reach the client before the process exits.
+    const RESTART_DELAY_MS: u32 = 300;
 
     impl DeviceBackend for Backend {
         fn backend_name(&self) -> &str {
@@ -434,6 +442,9 @@ mod unix_main {
         }
         fn settings(&self, req: &v1::Request, peer_class: &str, granted: &CapabilitySet) -> Result<v1::response::Result, ApiError> {
             let adv = granted.contains(&Capability::SettingsAdvanced);
+            if let Some(v1::request::Body::DaemonRestart(_)) = &req.body {
+                return self.restart(req, peer_class);
+            }
             let r = match &req.body {
                 Some(v1::request::Body::SettingsSet(b)) => {
                     let r = self.settings.set(b, peer_class, adv);
@@ -458,6 +469,35 @@ mod unix_main {
         }
         fn capability_backend(&self, cap: &Capability) -> String {
             crate::capinfo::backend(cap, self.name)
+        }
+    }
+
+    impl Backend {
+        /// daemon.restart: answer first, then stop the Shizuku servers gracefully (their user
+        /// services and processes end with them) and exit; service.sh starts a fresh daemon,
+        /// which reads the config again. Workers and terminals end when their pipes and ptys
+        /// close with this process.
+        fn restart(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
+            if !self.supervised {
+                let how = if self.shell.is_some() {
+                    "no-root mode: run `rhizome noroot stop` and `rhizome noroot start` (or stop and start it in the manager)"
+                } else {
+                    "this daemon was not started by the Rhizome module's supervisor, so nothing would start it again; restart it the way you started it, or reboot"
+                };
+                return Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, how));
+            }
+            info!("daemon.restart requested by {peer_class}: restarting in {RESTART_DELAY_MS} ms to apply the config");
+            let shizuku = self.shizuku.clone();
+            std::thread::Builder::new()
+                .name("restart".into())
+                .spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(RESTART_DELAY_MS as u64));
+                    shizuku.shutdown();
+                    info!("daemon.restart: exiting with {RESTART_EXIT}; the supervisor starts a new daemon");
+                    std::process::exit(RESTART_EXIT);
+                })
+                .map_err(|e| ApiError::new(ErrorCode::Internal, &req.operation, format!("cannot schedule the restart: {e}")))?;
+            Ok(v1::response::Result::DaemonRestart(v1::DaemonRestart { delay_ms: RESTART_DELAY_MS, pid: std::process::id() }))
         }
     }
 
@@ -873,7 +913,8 @@ mod unix_main {
         });
         let name = if shell_mode { "shell" } else { prov.name() };
         let settings = crate::settings::Settings::new(args.config.clone(), cfg.clone());
-        let backend = Arc::new(Backend { settings, name, shell: shell_probe, snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
+        let supervised = args.boot && !args.stdio && !shell_mode;
+        let backend = Arc::new(Backend { settings, supervised, name, shell: shell_probe, snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root. In no-root mode

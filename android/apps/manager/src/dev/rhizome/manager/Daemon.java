@@ -878,6 +878,16 @@ final class Daemon {
             NotGranted n = (NotGranted) e;
             String desc = Capabilities.describe(n.capability);
             String what = "“" + n.capability + "”" + (desc.equals(n.capability) ? "" : " (" + desc + ")");
+            if (!n.detected && n.capability.startsWith("terminal")) {
+                boolean root = n.capability.equals("terminal.root");
+                return (root ? "The root terminal" : "The terminal") + " is turned off on this phone (it is off by default).\n\n"
+                        + "To turn it on:\n"
+                        + "1. More › Settings: switch on terminal.enabled" + (root ? " and terminal.root" : "") + ".\n"
+                        + "2. Tap “Restart daemon now” there (older modules: reboot the phone).\n"
+                        + "3. More › Advanced mode: tick “" + n.capability + "”.\n\n"
+                        + (root ? "The root terminal is full root access to the phone." : "The shell runs as uid 2000, like adb shell.")
+                        + "\n\nFrom a computer: " + n.cli;
+            }
             if (!n.detected) {
                 return what + " is not available on this device"
                         + (n.reason.isEmpty() ? " (or the installed Rhizome module does not know it yet: update the module)." : ": " + n.reason);

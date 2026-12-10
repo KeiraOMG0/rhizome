@@ -72,6 +72,7 @@ pub enum BodyKind {
     SettingsGet,
     SettingsSet,
     UsersList,
+    DaemonRestart,
 }
 
 impl BodyKind {
@@ -134,6 +135,7 @@ impl BodyKind {
             Body::SettingsGet(_) => BodyKind::SettingsGet,
             Body::SettingsSet(_) => BodyKind::SettingsSet,
             Body::UsersList(_) => BodyKind::UsersList,
+            Body::DaemonRestart(_) => BodyKind::DaemonRestart,
         }
     }
 }
@@ -355,6 +357,8 @@ static OPERATIONS: &[OperationSpec] = &[
     op("settings.set", Some(C::GrantsManage), &[B::SettingsSet], false, Route::Settings),
     // Android users (multi-user), from UserManager through the framework helper.
     op("users.list", Some(C::PackagesRead), &[B::UsersList], true, Route::Packages),
+    // Restart to apply settings: disruptive (ends every session), not a privilege, so grants.manage.
+    op("daemon.restart", Some(C::GrantsManage), &[B::DaemonRestart], true, Route::Settings),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -458,7 +462,7 @@ mod tests {
         // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect;
         // shizuku.status/apps/allow/deny/revoke/decide/enable/disable; terminal.open/terminal.open.root (advanced tier).
         // shizuku.coexist; settings.get/set, users.list.
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 52);
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 53);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             // apps.install streams only when its body asks for an upload.
             let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
@@ -539,7 +543,7 @@ mod tests {
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
         let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
         expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
-        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status", "settings.get", "users.list"]);
+        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status", "settings.get", "users.list", "daemon.restart"]);
         assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
@@ -611,6 +615,7 @@ mod tests {
             Body::SettingsGet(Default::default()),
             Body::SettingsSet(Default::default()),
             Body::UsersList(Default::default()),
+            Body::DaemonRestart(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();

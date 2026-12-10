@@ -11,6 +11,11 @@ New:
   module version. Never downgrades, uninstalls or replaces a differently signed manager; off with
   `touch /data/adb/rhizome/no_manager_install` ([ONBOARDING](docs/ONBOARDING.md#manager-installed-by-the-module)).
 
+- **Apply settings without a reboot:** `rhizome daemon restart`, `rhizome settings set ... --restart`,
+  and "Restart daemon now" in the manager's Settings. The daemon restarts under the module's
+  supervisor in about 1.5 s ([SETTINGS](docs/SETTINGS.md#applying-changes)).
+- `rhizome shell` explains a switched-off terminal step by step, listing only the steps still
+  missing (and the manager's Terminal screen does the same).
 - Tagged releases are published automatically by GitHub Actions (no manual draft step).
 
 Fixed:

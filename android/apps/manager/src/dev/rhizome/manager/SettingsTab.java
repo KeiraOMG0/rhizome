@@ -9,6 +9,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import dev.rhizome.client.DaemonClient;
+import dev.rhizome.proto.Protocol.DaemonRestartRequest;
 import dev.rhizome.proto.Protocol.HelloResponse;
 import dev.rhizome.proto.Protocol.Request;
 import dev.rhizome.proto.Protocol.Response;
@@ -96,9 +97,14 @@ final class SettingsTab extends MainActivity.Tab {
 
     private void renderDaemon(LinearLayout card, SettingsList l) {
         card.addView(Ui.muted(a, "Stored in " + (l.getConfigPath().isEmpty() ? "(no config file)" : l.getConfigPath())
-                + ". A change applies when the daemon restarts (reboot the phone).", 13));
+                + ". A change applies when the daemon restarts.", 13));
         if (l.getRestartRequired()) {
-            card.addView(Ui.colored(a, "Some settings differ from what the running daemon uses: restart the daemon (reboot) to apply them.", 13, Ui.AMBER));
+            card.addView(Ui.colored(a, "Some settings differ from what the running daemon uses: restart the daemon to apply them.", 13, Ui.AMBER));
+            Button restart = Ui.button(a, "Restart daemon now");
+            restart.setOnClickListener(v -> Ui.confirm(a, "Restart the daemon?",
+                    "It reads its config again and comes back in a few seconds. Open terminals and other sessions end, "
+                            + "and Shizuku apps reconnect.", "Restart", false, this::restartDaemon));
+            card.addView(restart, Ui.wrap());
         }
         for (String p : l.getProblemsList()) card.addView(Ui.colored(a, "Config problem: " + p, 12, Ui.AMBER));
         for (SettingEntry e : l.getSettingsList()) {
@@ -184,6 +190,30 @@ final class SettingsTab extends MainActivity.Tab {
             Ui.toast(a, "Saved: applies when the daemon restarts");
             render(h, l);
         }, ex -> Ui.error(a, "Not changed", ex));
+    }
+
+    /** daemon.restart (module v0.12+), then reload this screen from the new daemon. */
+    private void restartDaemon() {
+        a.job(Daemon.CAPS, Daemon.TIMEOUT_MS, c -> {
+            try {
+                Response r = c.call("daemon.restart", Request.newBuilder().setDaemonRestart(DaemonRestartRequest.getDefaultInstance()));
+                return r.getDaemonRestart().getDelayMs();
+            } catch (DaemonClient.DaemonException e) {
+                if (Daemon.unsupported(e)) return -1;
+                throw e;
+            }
+        }, (h, delay) -> {
+            if (delay < 0) {
+                Ui.info(a, "Reboot to apply", "The installed Rhizome module is older than v0.12 and cannot restart its daemon. "
+                        + "Reboot the phone to apply the settings, or update the module.");
+                return;
+            }
+            Ui.toast(a, "Restarting the daemon…");
+            content.removeAllViews();
+            content.addView(Ui.muted(a, "Restarting the daemon…", 14));
+            // The old daemon exits after `delay`; the module's supervisor starts the new one 1 s later.
+            content.postDelayed(this::refresh, delay + 2500);
+        }, ex -> Ui.error(a, "Not restarted", ex));
     }
 
     /** Device credential, or a typed word when the phone has no secure lock screen. */

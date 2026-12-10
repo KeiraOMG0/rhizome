@@ -176,6 +176,7 @@ message Request {
     SettingsGetRequest settings_get = 190;       // op "settings.get"  (device.read)
     SettingsSetRequest settings_set = 191;       // op "settings.set"  (grants.manage; dangerous keys also settings.advanced)
     UsersListRequest users_list = 192;           // op "users.list"    (packages.read)
+    DaemonRestartRequest daemon_restart = 193;   // op "daemon.restart" (grants.manage; docs/SETTINGS.md)
   }
 }
 
@@ -237,6 +238,7 @@ message Response {
     // 103-109 reserved for backup
     SettingsList settings = 190;          // answer to settings.get / settings.set
     UserList users = 191;                 // answer to users.list
+    DaemonRestart daemon_restart = 192;   // answer to daemon.restart
   }
 }
 
@@ -1567,6 +1569,17 @@ message SettingsList {
 
 // ---- Android users (multi-user; docs/BACKUP.md "Multi-user"). From UserManager through the
 // framework helper.
+
+// Restart the daemon so it reads its config again (docs/SETTINGS.md "Applying changes"). Only a
+// daemon started by the module's supervisor (service.sh, --boot) can do it: it answers, stops the
+// Shizuku servers gracefully, then exits with code 75, which the supervisor restarts at once
+// without counting a failure. Every open session (terminals included) ends.
+message DaemonRestartRequest {}
+
+message DaemonRestart {
+  uint32 delay_ms = 1;           // the daemon exits this long after answering
+  uint32 pid = 2;                // the process that is about to exit (the new one has another pid)
+}
 
 message UsersListRequest {}
 

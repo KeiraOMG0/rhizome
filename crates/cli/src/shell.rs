@@ -142,20 +142,107 @@ impl Utf8Lossy {
 
 type SharedWriter = Arc<Mutex<TerminalWriter<TcpStream>>>;
 
+/// terminal.enabled / terminal.root as written in the daemon's config file (`settings.get`);
+/// empty when the daemon cannot tell (older daemon, no config file).
+fn config_values(client: &mut rhizome_core::client::Client<TcpStream>, log: &dyn OperationLog) -> Vec<(String, String)> {
+    match client.call("settings.get", Some(v1::request::Body::SettingsGet(v1::SettingsGetRequest {})), log) {
+        Ok(v1::response::Result::Settings(l)) => l.settings.into_iter().map(|e| (e.key, e.value)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// What to tell someone whose terminal is switched off: only the steps still missing.
+pub struct TerminalHelp {
+    pub root: bool,
+    /// (key, value in the config file) from settings.get.
+    pub config: Vec<(String, String)>,
+    /// The daemon has daemon.restart (v0.12+); otherwise a reboot applies the config.
+    pub can_restart: bool,
+    /// ` --device X` when the user gave one.
+    pub device: String,
+}
+
+impl TerminalHelp {
+    fn keys(&self) -> Vec<&'static str> {
+        if self.root {
+            vec!["terminal.enabled", "terminal.root"]
+        } else {
+            vec!["terminal.enabled"]
+        }
+    }
+    /// The settings still off in the config file.
+    pub fn to_set(&self) -> Vec<&'static str> {
+        self.keys().into_iter().filter(|k| !self.config.iter().any(|(key, v)| key == k && v == "true")).collect()
+    }
+    fn apply(&self) -> String {
+        if self.can_restart {
+            format!("rhizome daemon restart{}", self.device)
+        } else {
+            "reboot the phone (this module is older than v0.12, which adds `rhizome daemon restart`)".into()
+        }
+    }
+    pub fn text(&self) -> String {
+        let what = if self.root { "The root terminal" } else { "The terminal" };
+        let set = self.to_set();
+        let mut t = if set.is_empty() {
+            format!("{what} is switched on in the daemon's config, but the daemon has not restarted since.\n\n")
+        } else {
+            format!("{what} is turned off on this phone (it is off by default).\n\n")
+        };
+        if set.is_empty() {
+            t += "Apply it:\n";
+        } else {
+            t += "Turn it on:\n";
+            for k in &set {
+                t += &format!("  rhizome settings set {k} true --confirm{}\n", self.device);
+            }
+        }
+        if self.can_restart {
+            t += &format!("  {}\n", self.apply());
+        } else {
+            t += &format!("then {}.\n", self.apply());
+        }
+        t += "\nThen run this command again. In the manager app the same switches are in More › Settings.";
+        if self.root {
+            t += "\nThe root terminal is full root access to the phone (docs/TERMINAL.md).";
+        }
+        t
+    }
+    pub fn one_line(&self) -> String {
+        let set: Vec<_> = self.to_set().iter().map(|k| format!("`rhizome settings set {k} true --confirm`")).collect();
+        let what = if self.root { "the root terminal" } else { "the terminal" };
+        if set.is_empty() {
+            format!("{what} is on in the config but the daemon has not restarted since: {}", self.apply())
+        } else {
+            format!("{what} is off (default): run {}, then {}", set.join(" and "), self.apply())
+        }
+    }
+}
+
 pub fn run(cli: &Cli, adb: &AdbServer, a: &ShellArgs, timeout: Duration, log: &dyn OperationLog) -> Result<i32, ApiError> {
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
     let cap = if a.root { "terminal.root" } else { "terminal" };
     let op = terminal::operation(a.root);
-    let mut client = connect(cli, adb, &dev.serial, &[cap], timeout)?;
+    // device.read too: when the terminal is off, settings.get tells which switches are missing.
+    let mut client = connect(cli, adb, &dev.serial, &[cap, "device.read"], timeout)?;
     if !client.hello().granted_capabilities.iter().any(|c| c == cap) {
         let detected = client.hello().capabilities.iter().any(|c| c == cap);
-        let reason = if detected {
-            format!("the daemon did not grant {cap} to this session")
-        } else {
-            format!("{cap} is not available: the terminal is an advanced-tier feature, off by default; enable it in the daemon config (terminal.enabled = true{}) and restart the daemon", if a.root { ", terminal.root = true" } else { "" })
-        };
-        return Err(ApiError::new(if detected { ErrorCode::PermissionDenied } else { ErrorCode::CapabilityUnavailable }, op, reason).capability(cap));
+        if detected {
+            return Err(ApiError::new(ErrorCode::PermissionDenied, op, format!("the daemon did not grant {cap} to this session")).capability(cap));
+        }
+        // Whether this daemon has daemon.restart (v0.12+): its registry lists it under grants.manage.
+        let can_restart = client
+            .describe(log)
+            .map(|l| l.capabilities.iter().any(|c| c.operations.iter().any(|o| o == "daemon.restart")))
+            .unwrap_or(false);
+        let config = config_values(&mut client, log);
+        let help = TerminalHelp { root: a.root, config, can_restart, device: crate::settings::device_flag(cli) };
+        if cli.json {
+            return Err(ApiError::new(ErrorCode::CapabilityUnavailable, op, help.one_line()).capability(cap));
+        }
+        eprintln!("{}", help.text());
+        return Ok(1);
     }
     let stdin_console = console::stdin_is_console();
     let pty = wants_pty(a, stdin_console);
@@ -560,6 +647,29 @@ mod console {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn help(root: bool, config: &[(&str, &str)], can_restart: bool) -> TerminalHelp {
+        TerminalHelp { root, config: config.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), can_restart, device: " --device 127.0.0.1:15555".into() }
+    }
+
+    #[test]
+    fn terminal_help_lists_only_missing_steps() {
+        let t = help(true, &[("terminal.enabled", "false"), ("terminal.root", "false")], true).text();
+        assert!(t.starts_with("The root terminal is turned off"), "{t}");
+        assert!(t.contains("rhizome settings set terminal.enabled true --confirm --device 127.0.0.1:15555"));
+        assert!(t.contains("rhizome settings set terminal.root true --confirm --device 127.0.0.1:15555"));
+        assert!(t.contains("rhizome daemon restart --device 127.0.0.1:15555"));
+
+        // Shell only: terminal.root is not mentioned; enabled already set -> only the restart.
+        let t = help(false, &[("terminal.enabled", "true")], true).text();
+        assert!(!t.contains("settings set") && !t.contains("terminal.root") && t.contains("switched on in the daemon's config"), "{t}");
+
+        // Old daemon: reboot instead of daemon restart; unknown config -> both keys.
+        let h = help(true, &[], false);
+        assert_eq!(h.to_set(), vec!["terminal.enabled", "terminal.root"]);
+        assert!(h.text().contains("reboot the phone") && !h.text().contains("daemon restart --device"));
+        assert!(h.one_line().contains("`rhizome settings set terminal.root true --confirm`"));
+    }
 
     #[test]
     fn escape_sequence() {

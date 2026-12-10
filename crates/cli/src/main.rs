@@ -59,6 +59,13 @@ struct Cli {
     cmd: Cmd,
 }
 
+#[derive(Subcommand, Debug)]
+enum DaemonCmd {
+    /// Restart the daemon so it reads its config again (needs the v0.12+ module). Waits until
+    /// the new daemon answers.
+    Restart,
+}
+
 #[derive(Subcommand)]
 enum Cmd {
     /// List devices known to the adb server, with daemon status.
@@ -179,6 +186,12 @@ enum Cmd {
     /// Daemon settings: list (default) / set <key> <value> [--confirm]; applied when the daemon
     /// restarts (docs/SETTINGS.md).
     Settings(settings::SettingsArgs),
+    /// The daemon itself: `daemon restart` makes it read its config again (after `settings set`)
+    /// without a reboot. Ends every open session, terminals included (docs/SETTINGS.md).
+    Daemon {
+        #[command(subcommand)]
+        cmd: DaemonCmd,
+    },
     /// The device's Android users (for --user on apps, backup and restore).
     Users,
     /// `update check`: ask GitHub for the latest Rhizome release (only when you run it).
@@ -669,6 +682,16 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Restore(a) => backup::restore(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Report { output, force } => report::run(cli, &adb, output.as_deref(), *force, timeout, log.as_ref()),
         Cmd::Settings(a) => settings::run(cli, &adb, a, timeout, log.as_ref()),
+        Cmd::Daemon { cmd: DaemonCmd::Restart } => {
+            let devices = adb.devices()?;
+            let dev = rhizome_core::connect::select_device(&devices, cli.device.as_deref())?;
+            if !cli.json {
+                println!("Restarting the daemon...");
+            }
+            let took = settings::restart(cli, &adb, &dev.serial, timeout, log.as_ref())?;
+            settings::print_restarted(took, cli.json);
+            Ok(())
+        }
         Cmd::Users => users::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Update(a) => update::run(cli, a),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
