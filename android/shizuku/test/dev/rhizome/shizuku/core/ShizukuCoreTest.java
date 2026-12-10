@@ -5,6 +5,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,6 +29,7 @@ public final class ShizukuCoreTest {
         decisionsAndClients();
         changes();
         channel();
+        userServices();
         System.out.println("ShizukuCoreTest: " + passed + " checks ok");
     }
 
@@ -42,6 +44,13 @@ public final class ShizukuCoreTest {
         check(Codes.privileged(Codes.TRANSACT_REMOTE) && Codes.privileged(Codes.NEW_PROCESS) && Codes.privileged(Codes.GET_UID), "privileged");
         check(!Codes.privileged(Codes.REQUEST_PERMISSION) && !Codes.privileged(Codes.ATTACH_APPLICATION) && !Codes.privileged(Codes.CHECK_SELF_PERMISSION), "unprivileged");
         check(Codes.managerOnly(Codes.EXIT) && Codes.managerOnly(Codes.UPDATE_FLAGS_FOR_UID) && !Codes.managerOnly(Codes.GET_VERSION), "manager only");
+        check(!Codes.managerOnly(Codes.ATTACH_USER_SERVICE) && !Codes.privileged(Codes.ATTACH_USER_SERVICE), "attachUserService: checked by uid in the server");
+        check(Codes.privileged(Codes.ADD_USER_SERVICE) && Codes.privileged(Codes.REMOVE_USER_SERVICE), "user services need approval");
+        check(Codes.ADD_USER_SERVICE == 12 && Codes.ATTACH_USER_SERVICE == 102 && Codes.USER_SERVICE_TRANSACTION_DESTROY == 16777115, "user service codes");
+        check(Codes.SUI_BRIDGE_CODE == 1599296841, "Sui bridge code");
+        check(Codes.isShizukuManager("moe.shizuku.privileged.api", null), "the Shizuku app");
+        check(Codes.isShizukuManager("com.fork", new String[] {"a", "moe.shizuku.manager.permission.MANAGER"}), "a fork holding the manager permission");
+        check(!Codes.isShizukuManager("com.client", new String[] {Codes.CLIENT_PERMISSION}), "a client");
         check(Codes.replyVersion(-1) == 12 && Codes.replyVersion(13) == 13, "reply version");
         check(!Codes.transactCarriesFlags(12) && Codes.transactCarriesFlags(13) && !Codes.transactCarriesFlags(-1), "transact flags");
         check(Codes.name(Codes.NEW_PROCESS).equals("newProcess") && Codes.name(9999).equals("code 9999"), "names");
@@ -212,5 +221,144 @@ public final class ShizukuCoreTest {
         out.writeInt(b.length);
         out.write(b);
         out.flush();
+    }
+
+    /** Records what UserServices asks the Android side to do. */
+    static final class FakeHost implements UserServices.Host {
+        final List<String> log = new ArrayList<>();
+        final List<Runnable> deaths = new ArrayList<>();
+        final java.util.Set<Object> dead = new java.util.HashSet<>();
+        int started;
+        boolean failStart;
+
+        @Override
+        public Object start(UserServices.Record r) throws Exception {
+            if (failStart) throw new java.io.IOException("no app_process");
+            started++;
+            log.add("start " + r.packageName + ":" + r.processSuffix);
+            return "proc" + started;
+        }
+
+        @Override
+        public void connected(Object conn, Object service) {
+            log.add("connected " + conn + " " + service);
+        }
+
+        @Override
+        public void destroy(Object service) {
+            log.add("destroy " + service);
+        }
+
+        @Override
+        public void kill(Object process, boolean now) {
+            log.add("kill " + process + (now ? " now" : ""));
+        }
+
+        @Override
+        public boolean alive(Object binder) {
+            return !dead.contains(binder);
+        }
+
+        @Override
+        public void watch(Object binder, Runnable onDeath) {
+            deaths.add(onDeath);
+        }
+    }
+
+    static UserServices.Args args(String cls, int version, boolean daemon) {
+        UserServices.Args a = new UserServices.Args();
+        a.packageName = "com.app";
+        a.className = cls;
+        a.versionCode = version;
+        a.daemon = daemon;
+        a.processSuffix = "svc";
+        return a;
+    }
+
+    static void userServices() throws Exception {
+        FakeHost h = new FakeHost();
+        UserServices us = new UserServices(h);
+        long t = 1000;
+        // bind: a process starts; the service reports back with its token; connections hear of it
+        check(us.add(10100, 13, "connA", args("com.app.Svc", 1, false), t) == 0, "add");
+        check(h.started == 1 && h.log.contains("start com.app:svc"), "process started");
+        check(us.add(10100, 13, "connB", args("com.app.Svc", 1, false), t + 1) == 0 && h.started == 1, "second bind while starting: no second process");
+        UserServices.Record r = us.all().get(0);
+        check(!us.attach("bogus", "svc1"), "unknown token refused");
+        check(us.attach(r.token, "svc1"), "attach");
+        check(!us.attach(r.token, "svc2"), "a token attaches once");
+        check(h.log.contains("connected connA svc1") && h.log.contains("connected connB svc1"), "both connected");
+        // peek (noCreate): the version when running; -1 / 1 when not
+        check(us.add(10100, 13, "connC", peek(args("com.app.Svc", 1, false)), t + 2) == 1, "peek version");
+        check(us.add(10100, 12, "connD", peek(args("com.app.Other", 1, false)), t + 2) == 1, "peek, old client, not running");
+        check(us.add(10100, 13, "connD", peek(args("com.app.Other", 1, false)), t + 2) == -1, "peek, not running");
+        // another uid cannot see or remove this one
+        check(us.remove(10200, null, "com.app", "com.app.Svc", null, true) == 1, "other uid");
+        // a new version replaces the running service: destroy + kill after a grace period
+        h.log.clear();
+        check(us.add(10100, 13, "connA", args("com.app.Svc", 2, false), t + 3) == 0, "new version");
+        check(h.log.contains("destroy svc1") && h.log.contains("kill proc1") && h.started == 2, "old one removed, new one started");
+        // non-daemon: removed when its last connection dies
+        r = us.all().get(0);
+        us.attach(r.token, "svc2");
+        h.log.clear();
+        us.connectionDied("connA");
+        check(us.count() == 0 && h.log.contains("destroy svc2"), "non-daemon removed with its last connection");
+        // daemon: survives its connections; unbind without remove keeps it; remove destroys it
+        us.add(10100, 13, "connE", args("com.app.D", 1, true), t + 4);
+        us.attach(us.all().get(0).token, "svc3");
+        us.connectionDied("connE");
+        check(us.count() == 1, "daemon survives");
+        check(us.remove(10100, "connE", "com.app", "com.app.D", null, false) == 0 && us.count() == 1, "unbind keeps it");
+        check(us.remove(10100, null, "com.app", "com.app.D", null, true) == 0 && us.count() == 0, "remove");
+        // a service that never reports back expires
+        us.add(10100, 13, "connF", args("com.app.Slow", 1, true), t);
+        us.expire(t + UserServices.START_TIMEOUT_MS + 1);
+        check(us.count() == 0, "start timeout");
+        // revoke: every service of the uid goes
+        us.add(10100, 13, "c1", args("com.app.A", 1, true), t);
+        us.add(10100, 13, "c2", args("com.app.B", 1, true), t);
+        us.add(10300, 13, "c3", args("com.app.A", 1, true), t);
+        check(us.removeUid(10100) == 2 && us.count() == 1, "removeUid");
+        // a dead service is replaced on the next bind
+        UserServices.Record other = us.all().get(0);
+        us.attach(other.token, "svc9");
+        h.dead.add("svc9");
+        int before = h.started;
+        us.add(10300, 13, "c3", args("com.app.A", 1, true), t + 5);
+        check(h.started == before + 1, "dead service restarted");
+        us.removeAll();
+        check(us.count() == 0, "removeAll");
+        // limits and bad input
+        boolean threw = false;
+        try {
+            us.add(10100, 13, null, args("x.Y", 1, true), t);
+        } catch (IllegalArgumentException e) {
+            threw = true;
+        }
+        check(threw, "null connection refused");
+        h.failStart = true;
+        threw = false;
+        try {
+            us.add(10100, 13, "c", args("x.Y", 1, true), t);
+        } catch (java.io.IOException e) {
+            threw = true;
+        }
+        check(threw && us.count() == 0, "a failed start leaves no record");
+        h.failStart = false;
+        for (int i = 0; i < UserServices.MAX_PER_UID; i++) us.add(10100, 13, "c" + i, args("x.S" + i, 1, true), t);
+        threw = false;
+        try {
+            us.add(10100, 13, "cx", args("x.Sx", 1, true), t);
+        } catch (IllegalStateException e) {
+            threw = true;
+        }
+        check(threw, "per-uid limit");
+        check(UserServices.processSuffix("a b/c").equals("a_b_c") && UserServices.processSuffix(null).equals("user_service"), "process name suffix");
+    }
+
+    static UserServices.Args peek(UserServices.Args a) {
+        a.noCreate = true;
+        return a;
     }
 }

@@ -125,18 +125,21 @@ final class Hidden {
     }
 
     /** Whether {@code pkg} is a Shizuku API client: it requests the client permission or declares
-     *  the {@code <pkg>.shizuku} provider (rikka.shizuku.ShizukuProvider). Installed for user 0. */
+     *  the {@code <pkg>.shizuku} provider (rikka.shizuku.ShizukuProvider). Installed for user 0.
+     *  {perm, provider, shizukuManager}: the Shizuku app itself also declares that provider, but
+     *  it is a server's manager, never a client (docs/SHIZUKU.md "Coexistence"). */
     @SuppressWarnings("deprecation") // getPackageInfo(String, int): the long-flags overload is API 33+
     static boolean[] clientKind(PackageManager pm, String pkg) {
-        boolean perm = false, provider = false;
+        boolean perm = false, provider = false, manager = false;
         try {
             PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS | PackageManager.GET_PROVIDERS);
             if (pi.requestedPermissions != null) for (String p : pi.requestedPermissions) if (Codes.CLIENT_PERMISSION.equals(p)) perm = true;
             if (pi.providers != null) for (ProviderInfo p : pi.providers) if ((pkg + Codes.PROVIDER_SUFFIX).equals(p.authority)) provider = true;
+            manager = Codes.isShizukuManager(pkg, pi.requestedPermissions);
         } catch (Throwable ignored) {
             // not installed for this user
         }
-        return new boolean[] {perm, provider};
+        return new boolean[] {perm && !manager, provider && !manager, manager};
     }
 
     /**
@@ -145,7 +148,30 @@ final class Hidden {
      * process if needed (the provider lives in it).
      */
     static void sendBinder(String pkg, int userId, IBinder binder) throws Exception {
-        String authority = pkg + Codes.PROVIDER_SUFFIX;
+        Bundle extras = new Bundle();
+        extras.putParcelable(Codes.EXTRA_BINDER, new moe.shizuku.api.BinderContainer(binder));
+        callAppProvider(pkg + Codes.PROVIDER_SUFFIX, userId, Codes.PROVIDER_METHOD_SEND_BINDER, extras);
+    }
+
+    /**
+     * The Shizuku binder that the process behind a ShizukuProvider holds now
+     * ({@code call("getBinder")}, which the provider answers for callers holding
+     * INTERACT_ACROSS_USERS_FULL, as root and shell do), or null.
+     */
+    @SuppressWarnings("deprecation") // getParcelable(String): the typed overload is API 33+
+    static IBinder providerBinder(String pkg, int userId) throws Exception {
+        Bundle reply = callAppProvider(pkg + Codes.PROVIDER_SUFFIX, userId, Codes.PROVIDER_METHOD_GET_BINDER, new Bundle());
+        if (reply == null) return null;
+        reply.setClassLoader(moe.shizuku.api.BinderContainer.class.getClassLoader());
+        moe.shizuku.api.BinderContainer c = reply.getParcelable(Codes.EXTRA_BINDER);
+        return c == null || c.binder == null || !c.binder.pingBinder() ? null : c.binder;
+    }
+
+    /**
+     * {@code IContentProvider.call(method, extras)} on an app's provider, by authority, through
+     * IActivityManager.getContentProviderExternal (starts the app's process if needed).
+     */
+    static Bundle callAppProvider(String authority, int userId, String method, Bundle extras) throws Exception {
         Object am = activityManager();
         IBinder token = new Binder();
         Method get = null;
@@ -163,9 +189,7 @@ final class Hidden {
             pf.setAccessible(true);
             Object provider = pf.get(holder);
             if (provider == null) throw new IllegalStateException("provider " + authority + " has no binder");
-            Bundle extras = new Bundle();
-            extras.putParcelable(Codes.EXTRA_BINDER, new moe.shizuku.api.BinderContainer(binder));
-            callProvider(provider, authority, Codes.PROVIDER_METHOD_SEND_BINDER, extras);
+            return callProvider(provider, authority, method, extras);
         } finally {
             try {
                 for (Method m : am.getClass().getMethods()) {
@@ -219,6 +243,37 @@ final class Hidden {
             return (Bundle) four.invoke(provider, pkg, method, null, extras);
         }
         throw new NoSuchMethodException("IContentProvider.call");
+    }
+
+    /**
+     * Whether Sui runs: its bridge in system_server answers ACTION_GET_BINDER on the "activity"
+     * service with a binder (the same probe the Shizuku API's Sui.init makes). Without Sui the
+     * activity service does not know the code and the transaction returns false.
+     */
+    static boolean suiActive() {
+        android.os.Parcel d = android.os.Parcel.obtain(), r = android.os.Parcel.obtain();
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            IBinder am = (IBinder) sm.getMethod("getService", String.class).invoke(null, "activity");
+            if (am == null) return false;
+            d.writeInterfaceToken(Codes.SUI_BRIDGE_DESCRIPTOR);
+            d.writeInt(Codes.SUI_ACTION_GET_BINDER);
+            if (!am.transact(Codes.SUI_BRIDGE_CODE, d, r, 0)) return false;
+            r.readException();
+            return r.readStrongBinder() != null;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
+    }
+
+    /** Context.createPackageContextAsUser(pkg, INCLUDE_CODE | IGNORE_SECURITY, user) (hidden API). */
+    static Context packageContext(Context system, String pkg, int userId) throws Exception {
+        Method m = Context.class.getMethod("createPackageContextAsUser", String.class, int.class, android.os.UserHandle.class);
+        Object user = android.os.UserHandle.class.getMethod("of", int.class).invoke(null, userId);
+        return (Context) m.invoke(system, pkg, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY, user);
     }
 
     /** Observer of app uids becoming active / gone. */

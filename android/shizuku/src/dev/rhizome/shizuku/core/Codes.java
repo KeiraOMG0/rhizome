@@ -21,6 +21,7 @@ public final class Codes {
     public static final String SERVICE = "moe.shizuku.server.IShizukuService";
     public static final String APPLICATION = "moe.shizuku.server.IShizukuApplication";
     public static final String REMOTE_PROCESS = "moe.shizuku.server.IRemoteProcess";
+    public static final String SERVICE_CONNECTION = "moe.shizuku.server.IShizukuServiceConnection";
 
     // IShizukuService
     public static final int TRANSACT_REMOTE = 1; // ShizukuApiConstants.BINDER_TRANSACTION_transact
@@ -50,6 +51,13 @@ public final class Codes {
     public static final int APP_BIND_APPLICATION = 2;
     public static final int APP_DISPATCH_REQUEST_PERMISSION_RESULT = 3;
 
+    // IShizukuServiceConnection (oneway)
+    public static final int CONN_CONNECTED = 1;
+    public static final int CONN_DIED = 2;
+
+    /** Sent (oneway) to a user service before it is removed: ShizukuApiConstants.USER_SERVICE_TRANSACTION_destroy. */
+    public static final int USER_SERVICE_TRANSACTION_DESTROY = 16777115;
+
     // IRemoteProcess
     public static final int RP_GET_OUTPUT_STREAM = 1;
     public static final int RP_GET_INPUT_STREAM = 2;
@@ -72,11 +80,34 @@ public final class Codes {
     public static final String PERMISSION_REPLY_ALLOWED = "shizuku:request-permission-reply-allowed";
     public static final String PERMISSION_REPLY_ONETIME = "shizuku:request-permission-reply-is-onetime";
 
+    // User service arguments (ShizukuApiConstants.USER_SERVICE_ARG_*)
+    public static final String US_COMPONENT = "shizuku:user-service-arg-component";
+    public static final String US_TAG = "shizuku:user-service-arg-tag";
+    public static final String US_DEBUGGABLE = "shizuku:user-service-arg-debuggable";
+    public static final String US_VERSION_CODE = "shizuku:user-service-arg-version-code";
+    public static final String US_PROCESS_NAME = "shizuku:user-service-arg-process-name";
+    public static final String US_NO_CREATE = "shizuku:user-service-arg-no-create";
+    public static final String US_DAEMON = "shizuku:user-service-arg-daemon";
+    public static final String US_USE_32_BIT = "shizuku:user-service-arg-use-32-bit-app-process";
+    public static final String US_REMOVE = "shizuku:user-service-remove";
+    public static final String US_TOKEN = "shizuku:user-service-arg-token";
+
     // Client discovery and binder delivery (ShizukuProvider)
     public static final String CLIENT_PERMISSION = "moe.shizuku.manager.permission.API_V23";
     public static final String PROVIDER_SUFFIX = ".shizuku";
     public static final String PROVIDER_METHOD_SEND_BINDER = "sendBinder";
     public static final String EXTRA_BINDER = "moe.shizuku.privileged.api.intent.extra.BINDER";
+    /** ShizukuProvider.METHOD_GET_BINDER: the provider returns the binder its process holds. */
+    public static final String PROVIDER_METHOD_GET_BINDER = "getBinder";
+
+    // The real Shizuku app (never a client of Rhizome; docs/SHIZUKU.md "Coexistence")
+    public static final String SHIZUKU_MANAGER_PACKAGE = "moe.shizuku.privileged.api";
+    public static final String SHIZUKU_MANAGER_PERMISSION = "moe.shizuku.manager.permission.MANAGER";
+
+    // Sui's bridge in system_server (Shizuku-API rikka/sui/Sui.java): transact on "activity"
+    public static final int SUI_BRIDGE_CODE = ('_' << 24) | ('S' << 16) | ('U' << 8) | 'I';
+    public static final String SUI_BRIDGE_DESCRIPTOR = "android.app.IActivityManager";
+    public static final int SUI_ACTION_GET_BINDER = 2;
 
     /** Name of the method behind a transaction code, for logs. */
     public static String name(int code) {
@@ -126,9 +157,20 @@ public final class Codes {
         }
     }
 
-    /** Methods only the Shizuku manager app may call upstream; Rhizome has no such app: always refused. */
+    /**
+     * Methods only the Shizuku manager app may call upstream; Rhizome has no such app: always
+     * refused. (attachUserService is the manager's relay upstream; Rhizome accepts it only from
+     * its own user service processes, see Server.)
+     */
     public static boolean managerOnly(int code) {
-        return code == EXIT || code == ATTACH_USER_SERVICE || code == GET_FLAGS_FOR_UID || code == UPDATE_FLAGS_FOR_UID;
+        return code == EXIT || code == GET_FLAGS_FOR_UID || code == UPDATE_FLAGS_FOR_UID;
+    }
+
+    /** Whether a package is the Shizuku manager app (or a fork holding its manager permission). */
+    public static boolean isShizukuManager(String pkg, String[] requestedPermissions) {
+        if (SHIZUKU_MANAGER_PACKAGE.equals(pkg)) return true;
+        if (requestedPermissions != null) for (String p : requestedPermissions) if (SHIZUKU_MANAGER_PERMISSION.equals(p)) return true;
+        return false;
     }
 
     /** Version a client is told in bindApplication. */

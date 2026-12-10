@@ -741,6 +741,8 @@ mod unix_main {
             prompter: shizuku_prompter(manager_cert),
             available: shizuku_available,
             servers: shizuku_jar.as_deref().map(|j| crate::shizuku::spawn::setups(j, log_dir.as_deref())).unwrap_or_default(),
+            probe: Box::new(|| crate::shizuku::coexist::probe(&Default::default())),
+            handover: shizuku_jar.as_deref().map(crate::shizuku::spawn::handover),
         });
         for p in &problems {
             warn!("shizuku: {p}");

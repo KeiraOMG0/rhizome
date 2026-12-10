@@ -153,6 +153,8 @@ message Request {
     // Internal: daemon <-> Shizuku server processes only (ops "shizuku.server.*", never routed for clients).
     ShizukuServerMessage shizuku_server = 114;
     ShizukuEnableRequest shizuku_enable = 115;   // ops "shizuku.enable" / "shizuku.disable" (grants.manage)
+    // 170-179: Shizuku coexistence with the Shizuku app / Sui (docs/SHIZUKU.md "Coexistence")
+    ShizukuCoexistRequest shizuku_coexist = 170; // op "shizuku.coexist" (grants.manage)
     TerminalOpenRequest terminal_open = 130; // ops "terminal.open" (terminal) / "terminal.open.root" (terminal.root); duplex stream
     // 131-139 reserved for the terminal
     // 140-149: boot & rescue (docs/RESCUE.md)
@@ -1093,6 +1095,7 @@ message ShizukuServerInfo {
   string problem = 7;            // why failed / unavailable
   uint64 started_at_ms = 8;
   uint32 clients = 9;            // attached client processes
+  uint32 user_services = 10;     // user services (bindUserService) running for clients
 }
 
 message ShizukuStatus {
@@ -1101,6 +1104,34 @@ message ShizukuStatus {
   bool enabled = 3;              // servers are meant to run (shizuku.enable / shizuku.disable)
   repeated ShizukuServerInfo servers = 4;
   string default_level = 5;      // level whose server answers undecided apps: "shell", or "root" when shell is unavailable
+  ShizukuCoexistence coexistence = 6; // the Shizuku app / Sui on this device, and whether Rhizome steps aside
+}
+
+// Coexistence with the real Shizuku app (moe.shizuku.privileged.api, server process
+// "shizuku_server") and Sui (Zygisk/Riru module). A Shizuku client keeps the first live binder
+// it receives, so two servers delivering to one app race. In mode "auto" (default) Rhizome does
+// not deliver its binder while the Shizuku app's server or Sui is active, except to the apps in
+// rhizome_serves; in mode "always" it delivers to every Shizuku app (best effort: the first
+// server to reach the app wins).
+message ShizukuCoexistence {
+  bool shizuku_installed = 1;    // moe.shizuku.privileged.api is installed
+  bool shizuku_running = 2;      // its server process (shizuku_server) runs
+  uint32 shizuku_pid = 3;
+  bool sui_installed = 4;        // the Sui module is installed and enabled
+  bool sui_active = 5;           // Sui's bridge answered (root server probe)
+  string mode = 6;               // "auto" | "always"
+  bool yielding = 7;             // Rhizome is not delivering to apps outside rhizome_serves now
+  repeated string rhizome_serves = 8; // packages Rhizome serves even while Shizuku / Sui is active
+  string note = 9;
+}
+
+// shizuku.coexist: with `package`, add it to (rhizome_serves = true) or remove it from the
+// per-app list; else with `mode`, set the global mode ("auto" | "always"); else only report.
+// Answer: ShizukuStatus.
+message ShizukuCoexistRequest {
+  string mode = 1;
+  string package = 2;
+  bool rhizome_serves = 3;
 }
 
 message ShizukuAppsRequest {}
@@ -1118,6 +1149,7 @@ message ShizukuApp {
   bool discovered = 9;           // found installed with the Shizuku provider / permission
   string pending_id = 10;        // set when state = "pending"
   int32 pending_pid = 11;
+  bool rhizome_serves = 12;      // served by Rhizome even while the Shizuku app / Sui is active
 }
 
 message ShizukuAppList {
@@ -1157,6 +1189,8 @@ message ShizukuPolicyEntry {
 //   daemon -> server: shizuku.server.decision {policy = [entry]}       -> {}
 //                     shizuku.server.scan {}                            -> {clients}
 //                     shizuku.server.status {}                          -> {server_uid, detail, clients}
+//                     shizuku.server.sweep {}                           -> {} (deliver again to running clients)
+//                     shizuku.server.shutdown {}                        -> {} (stop user services and processes; exit)
 message ShizukuServerMessage {
   string level = 1;
   uint32 uid = 2;
@@ -1171,6 +1205,8 @@ message ShizukuServerMessage {
   uint32 version = 11;
   repeated ShizukuClientInfo clients = 12;
   bool onetime = 13;             // decision applies to the attached processes only
+  bool sui_active = 14;          // status reply: Sui's bridge answered
+  uint32 user_services = 15;     // status reply: running user services
 }
 
 message ShizukuClientInfo {

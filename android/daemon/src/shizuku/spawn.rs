@@ -187,9 +187,66 @@ impl Spawner for ServerSpawner {
     }
 }
 
+/// Command line of the one-shot handover helper (pure; tested): `app_process ... Main handover
+/// <package>:<uid> ...`, as root with the module's jar. It takes the Shizuku app's binder from
+/// that app's own provider (`getBinder`, which ShizukuProvider answers for callers holding
+/// INTERACT_ACROSS_USERS_FULL) and gives it to each app's provider with `sendBinder`.
+pub fn handover_command(apps: &[(String, u32)]) -> (PathBuf, Vec<OsString>) {
+    let mut args: Vec<OsString> = vec!["/system/bin".into(), MAIN_CLASS.into(), "handover".into()];
+    args.extend(apps.iter().map(|(p, u)| OsString::from(format!("{p}:{u}"))));
+    (APP_PROCESS.into(), args)
+}
+
+const HANDOVER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Runs the handover helper (docs/SHIZUKU.md "Coexistence"); its output goes to daemon.log.
+pub fn handover(jar: &Path) -> super::Handover {
+    let jar = jar.to_path_buf();
+    Box::new(move |apps: Vec<(String, u32)>| {
+        let (program, args) = handover_command(&apps);
+        let child = Command::new(&program).args(&args).env("CLASSPATH", &jar).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                crate::warn!("shizuku handover: cannot start {}: {e}", program.display());
+                return;
+            }
+        };
+        let stderr = child.stderr.take().expect("piped");
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if !line.trim().is_empty() {
+                    crate::info!("shizuku handover: {line}");
+                }
+            }
+        });
+        let until = Instant::now() + HANDOVER_TIMEOUT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+                _ => {
+                    crate::warn!("shizuku handover: still running after {}s; killed", HANDOVER_TIMEOUT.as_secs());
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+            }
+        }
+        let _ = reader.join();
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handover_command_line() {
+        let (p, a) = handover_command(&[("com.a".into(), 10100), ("com.b".into(), 1010200)]);
+        assert_eq!(p, PathBuf::from("/system/bin/app_process"));
+        assert_eq!(a, ["/system/bin", MAIN_CLASS, "handover", "com.a:10100", "com.b:1010200"].map(OsString::from).to_vec());
+    }
 
     #[test]
     fn command_lines() {

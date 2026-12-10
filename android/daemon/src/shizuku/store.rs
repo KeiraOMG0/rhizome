@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::coexist::Mode;
 use super::policy::Level;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +37,12 @@ struct StoreFile {
     enabled: bool,
     #[serde(default)]
     apps: Vec<Record>,
+    /// Coexistence with the Shizuku app / Sui (coexist.rs): `auto` steps aside while they run.
+    #[serde(default)]
+    coexist_mode: Mode,
+    /// Packages Rhizome serves even while the Shizuku app / Sui is active.
+    #[serde(default)]
+    rhizome_serves: Vec<String>,
 }
 
 pub struct Store {
@@ -73,6 +80,35 @@ impl Store {
         self.save()
     }
 
+    pub fn coexist_mode(&self) -> Mode {
+        self.file.coexist_mode
+    }
+
+    pub fn set_coexist_mode(&mut self, mode: Mode) -> std::io::Result<()> {
+        self.file.coexist_mode = mode;
+        self.save()
+    }
+
+    pub fn rhizome_serves(&self) -> &[String] {
+        &self.file.rhizome_serves
+    }
+
+    /// Adds or removes `package` from the per-app list; returns whether it changed.
+    pub fn set_rhizome_serves(&mut self, package: &str, on: bool) -> std::io::Result<bool> {
+        let has = self.file.rhizome_serves.iter().any(|p| p == package);
+        if has == on {
+            return Ok(false);
+        }
+        if on {
+            self.file.rhizome_serves.push(package.to_string());
+            self.file.rhizome_serves.sort();
+        } else {
+            self.file.rhizome_serves.retain(|p| p != package);
+        }
+        self.save()?;
+        Ok(true)
+    }
+
     pub fn records(&self) -> &[Record] {
         &self.file.apps
     }
@@ -100,7 +136,7 @@ impl Store {
 
     fn save(&self) -> std::io::Result<()> {
         let Some(p) = &self.path else { return Ok(()) };
-        let f = StoreFile { version: 1, enabled: self.file.enabled, apps: self.file.apps.clone() };
+        let f = StoreFile { version: 1, enabled: self.file.enabled, apps: self.file.apps.clone(), coexist_mode: self.file.coexist_mode, rhizome_serves: self.file.rhizome_serves.clone() };
         let body = serde_json::to_vec_pretty(&f).map_err(std::io::Error::other)?;
         crate::grants::write_atomic(p, &body)
     }
@@ -157,9 +193,29 @@ mod tests {
     }
 
     #[test]
+    fn coexistence_settings_persist_and_default_to_auto() {
+        let p = tmp("coexist");
+        let (mut s, _) = Store::load(Some(p.clone()));
+        assert_eq!(s.coexist_mode(), Mode::Auto);
+        assert!(s.rhizome_serves().is_empty());
+        s.set_coexist_mode(Mode::Always).unwrap();
+        assert!(s.set_rhizome_serves("com.b", true).unwrap());
+        assert!(s.set_rhizome_serves("com.a", true).unwrap());
+        assert!(!s.set_rhizome_serves("com.a", true).unwrap(), "already there");
+        let (mut s2, _) = Store::load(Some(p.clone()));
+        assert_eq!(s2.coexist_mode(), Mode::Always);
+        assert_eq!(s2.rhizome_serves(), ["com.a", "com.b"]);
+        assert!(s2.set_rhizome_serves("com.a", false).unwrap());
+        assert!(!s2.set_rhizome_serves("com.zzz", false).unwrap());
+        assert_eq!(s2.rhizome_serves(), ["com.b"]);
+        let _ = fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
     fn level_defaults_to_shell_for_old_records() {
         let f: StoreFile = serde_json::from_str(r#"{"version":1,"apps":[{"package":"a.b","uid":1,"cert_sha256":"x"}]}"#).unwrap();
         assert_eq!(f.apps[0].level, Level::Shell);
         assert!(!f.enabled);
+        assert_eq!(f.coexist_mode, Mode::Auto, "v0.10 files have no coexistence settings");
     }
 }
