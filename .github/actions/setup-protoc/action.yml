@@ -33,7 +33,12 @@ runs:
         if [ "$got" != "$sum" ]; then
           echo "::error::protoc checksum mismatch: $got != $sum"; exit 1
         fi
-        rm -rf "$dir" && mkdir -p "$dir" && unzip -q "$zip" -d "$dir"
+        rm -rf "$dir" && mkdir -p "$dir"
+        # Not every runner image has unzip in Git Bash (Windows images vary): fall back to 7-Zip,
+        # then to Python's zipfile module.
+        if command -v unzip >/dev/null; then unzip -q "$zip" -d "$dir"
+        elif command -v 7z >/dev/null; then 7z x -y -bd -o"$dir" "$zip" >/dev/null
+        else "$(command -v python3 || command -v python)" -m zipfile -e "$zip" "$dir"; fi
         exe=protoc; [ "$RUNNER_OS_NAME" = Windows ] && exe=protoc.exe
         echo "$dir/bin" >> "$GITHUB_PATH"
         echo "PROTOC=$dir/bin/$exe" >> "$GITHUB_ENV"
