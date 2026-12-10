@@ -24,6 +24,7 @@ mod store;
 mod redact;
 mod report;
 // v0.11 gaps: daemon settings, Android users, update check.
+mod selfupdate;
 mod settings;
 mod update;
 mod users;

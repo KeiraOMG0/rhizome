@@ -777,12 +777,14 @@ name = "rhizome-cli"
 version = "0.12.0"
 dependencies = [
  "clap",
+ "flate2",
  "libc",
  "rhizome-core",
  "rhizome-protocol",
  "rhizome-store",
  "serde",
  "serde_json",
+ "sha2",
  "ureq",
  "windows-sys 0.61.2",
 ]

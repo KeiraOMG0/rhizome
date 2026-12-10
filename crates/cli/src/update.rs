@@ -30,6 +30,9 @@ pub enum UpdateCmd {
         #[arg(long, hide = true, default_value = LATEST_URL)]
         url: String,
     },
+    /// Download the newest release's CLI for this computer, check it against SHA256SUMS.txt and
+    /// replace this program with it (docs/UPDATES.md). Asks first unless --yes.
+    Install(crate::selfupdate::InstallArgs),
 }
 
 /// A release as GitHub's API describes it (the fields used).
@@ -105,7 +108,10 @@ pub fn is_newer(latest: &str, current: &str) -> Option<bool> {
 }
 
 pub fn run(cli: &Cli, a: &UpdateArgs) -> Result<(), ApiError> {
-    let UpdateCmd::Check { url } = &a.cmd;
+    let url = match &a.cmd {
+        UpdateCmd::Check { url } => url,
+        UpdateCmd::Install(i) => return crate::selfupdate::run(cli, i),
+    };
     let bytes = crate::fetch::Fetcher::new().get(OP, url, MAX_BODY)?;
     let r = parse_release(&bytes).map_err(|e| ApiError::new(ErrorCode::Transport, OP, e).target(url.as_str()).backend("https"))?;
     let current = env!("CARGO_PKG_VERSION");
@@ -143,7 +149,8 @@ pub fn run(cli: &Cli, a: &UpdateArgs) -> Result<(), ApiError> {
         for (n, _) in &r.assets {
             println!("  {n}");
         }
-        println!("\nCheck the downloads against SHA256SUMS.txt from the same release. The module updates through your root manager; the manager APK installs over the old one.");
+        println!("\nUpdate this CLI: rhizome update install");
+        println!("Check the downloads against SHA256SUMS.txt from the same release. The module updates through your root manager; the manager APK installs over the old one.");
     }
     Ok(())
 }

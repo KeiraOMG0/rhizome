@@ -21,7 +21,17 @@ app, plugin modules (APKs that add operations, enabled per app like LSPosed modu
 
 ## Install
 
-From the [Releases](../../releases) page:
+The CLI on your computer, in one line (checks the download against the release's SHA256SUMS.txt;
+later updates: `rhizome update install`, [UPDATES](docs/UPDATES.md)):
+
+```
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1 | iex
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh
+```
+
+Everything else from the [Releases](../../releases) page:
 
 | File | What it is |
 |---|---|
@@ -162,8 +172,8 @@ Commands:
   ([NOROOT](docs/NOROOT.md)). Other commands use it automatically when there is no root daemon.
 - `report [-o file]`: a redacted bug report to attach to an issue; works with the daemon down
   ([ONBOARDING](docs/ONBOARDING.md)).
-- `update check`: compare this CLI with the newest GitHub release (only when you run it;
-  [UPDATES](docs/UPDATES.md)).
+- `update check`: compare this CLI with the newest GitHub release; `update install` replaces this
+  CLI with it after checking SHA256SUMS.txt (only when you run them; [UPDATES](docs/UPDATES.md)).
 
 ## The manager app
 

@@ -20,6 +20,9 @@ serde_json.workspace = true
 # module store (docs/STORE.md): index/signature rules, and HTTPS fetching on the host
 rhizome-store.workspace = true
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
+# `rhizome update install`: checksum and the Linux/macOS .tar.gz assets (both already used by core/store)
+sha2 = "0.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 # `rhizome shell` (raw console). Windows: console VT modes; unix hosts: termios.
 [target.'cfg(windows)'.dependencies]

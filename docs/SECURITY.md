@@ -207,7 +207,13 @@ Every change is audited. Details: [SETTINGS](SETTINGS.md).
 ## Update check
 Opt-in, off by default, client-side only (manager and CLI; the daemon stays offline). It
 reads GitHub's release list (JSON) over HTTPS and takes the newest published entry, opens only `https://github.com/` links, strips
-control characters in the CLI and never downloads or installs anything ([UPDATES](UPDATES.md)).
+control characters in the CLI ([UPDATES](UPDATES.md)). The check never downloads anything.
+`rhizome update install` (only when the user runs it, and it asks first unless `--yes`) replaces
+the CLI binary alone: it takes only `https://github.com/` asset links, requires the asset's
+SHA-256 to match the same release's `SHA256SUMS.txt`, test-runs the new binary's `--version`, and
+keeps the old binary on any failure. That trusts the GitHub release (and the account that
+publishes it); releases also carry build-provenance attestations (`gh attestation verify`). The
+install scripts follow the same rules. Nothing on the phone is updated this way.
 
 ## No-root mode
 Without root the daemon runs as shell (uid 2000), started over adb or through Shizuku, and

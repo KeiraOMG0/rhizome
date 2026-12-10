@@ -3,6 +3,15 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
+## Unreleased
+
+New:
+- **`rhizome update install`:** the CLI updates itself from the newest release (or `--version vX.Y.Z`):
+  checks SHA256SUMS.txt, test-runs the new binary, swaps it in; the old one stays on any failure
+  ([UPDATES](docs/UPDATES.md#updating-the-cli)).
+- **One-line CLI installers:** `install.ps1` (Windows, adds itself to the user PATH) and `install.sh`
+  (Linux, macOS), both checksum-verified ([README](README.md#install)).
+
 ## v0.12.0 (2026-12-10)
 
 New:
