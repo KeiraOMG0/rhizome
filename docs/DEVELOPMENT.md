@@ -20,10 +20,38 @@ python scripts/build_module.py  # -> dist/rhizome-module-v0.10.0.zip
 
 ## Install the CLI on your PATH
 ```
-python scripts/build_cli.py     # -> dist/bin/rhizome.exe
+python scripts/build_cli.py     # -> dist/bin/rhizome(.exe), also dist/cli/<host triple>/
 ```
-Add `<repo>\distin` to your user PATH once; every build then updates the `rhizome` command.
-Don't delete `dist/bin` when cleaning build outputs.
+Add `<repo>\dist\bin` (`<repo>/dist/bin` on Linux/macOS) to your user PATH once; every build then
+updates the `rhizome` command. Don't delete `dist/bin` when cleaning build outputs.
+
+## CLI for other platforms (Linux, macOS)
+The CLI is portable: it talks to the adb *server* over TCP (127.0.0.1:5037, or
+`ANDROID_ADB_SERVER_ADDRESS` / `ANDROID_ADB_SERVER_PORT`), so it needs no `adb` binary of its own,
+only a running adb server (`adb start-server`). Host files: operation log in
+`$XDG_STATE_HOME/rhizome/logs/` or `~/.local/state/rhizome/logs/` (created 0700 / 0600), store
+config in `$XDG_CONFIG_HOME/rhizome/` or `~/.config/rhizome/` (Windows: `%LOCALAPPDATA%`,
+`%APPDATA%`). `rhizome shell` uses termios raw mode on Unix and the console VT modes on Windows.
+
+```
+python scripts/build_cli.py --target TRIPLE [--remap]   # -> dist/cli/TRIPLE/rhizome(.exe)
+```
+| Target | Tool (`--tool auto`) | Notes |
+|---|---|---|
+| `x86_64-unknown-linux-musl` | `cargo zigbuild` | static, runs on any distro; verified in WSL Ubuntu 24.04 |
+| `aarch64-unknown-linux-musl` | `cargo zigbuild` | static, runs on any distro; builds, not run yet |
+| `x86_64-apple-darwin`, `aarch64-apple-darwin` | `cargo` on macOS | cargo zigbuild also builds them on Windows/Linux (unsigned, untested); release builds come from a macOS runner |
+| `universal2-apple-darwin` | `cargo` + `lipo` | macOS host only; optional asset |
+| `x86_64-pc-windows-msvc` | `cargo` | Windows host |
+
+Cross-building from Windows or Linux (once):
+```
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+cargo install --locked cargo-zigbuild
+python -m venv .venv && .venv/Scripts/pip install ziglang     # Linux/macOS: .venv/bin/pip
+```
+build_cli.py finds zig in `.venv` by itself (or set `CARGO_ZIGBUILD_ZIG_PATH`, or put `zig` on
+PATH). `--tool cross` uses `cross` (Docker) instead. Every target needs `protoc`.
 
 ## Build the Android apps (manager + demo)
 ```
@@ -81,9 +109,66 @@ small modules, docs updated with architecture changes.
 1. Bump the version (scripts/build_apks.py `VERSION`/`VERSION_CODE`, Cargo.toml, module/module.prop,
    the demo/example/manager version strings) and add a `## vX.Y.Z` section to CHANGELOG.md. Commit.
 2. `python scripts/release.py` builds everything and collects the assets in `dist/release/vX.Y.Z/`
-   (module zip, manager APK, daemon binary, Windows CLI, SHA256SUMS.txt, NOTES.md from the changelog).
+   (module zip, manager APK, daemon binary, the CLIs found in `dist/cli/`, SHA256SUMS.txt, NOTES.md
+   from the changelog). Locally it builds the host CLI, plus both Linux musl CLIs when cargo-zigbuild
+   is installed; the macOS CLIs come from CI (below).
 3. `python scripts/release.py --skip-build --draft` creates a draft pre-release on GitHub with the
    `gh` CLI; review it on GitHub and publish it there (or use `--publish`).
+
+### Release assets
+
+| Asset | Built by |
+|---|---|
+| `rhizome-module-vX.Y.Z.zip` | `scripts/build_module.py` (needs keys/ for manager.cert) |
+| `rhizome-manager-vX.Y.Z.apk` | `scripts/build_apks.py` (needs the signing key) |
+| `rhizome-daemon-arm64-vX.Y.Z` | `cargo ndk -t arm64-v8a -P 29 build -p rhizome-daemon --release` |
+| `rhizome-cli-windows-x64-vX.Y.Z.exe` | raw .exe |
+| `rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz` | tar.gz, see below |
+| `rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz` | |
+| `rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz` | |
+| `rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz` | |
+| `rhizome-cli-macos-universal-vX.Y.Z.tar.gz` | optional (macOS host, `universal2-apple-darwin`) |
+| `SHA256SUMS.txt` | release.py |
+
+Each tar.gz holds `rhizome-cli-<platform>-vX.Y.Z/rhizome` (mode 0755) and `.../LICENSE`; entries
+are owned by 0:0 with the commit time (or `$SOURCE_DATE_EPOCH`), so they are reproducible.
+
+### CI contract (GitHub Actions)
+
+One job per CLI target; each runs, from the checkout, with `protoc` installed:
+
+| Runner | Setup | Build command | Upload as (raw binary, renamed) |
+|---|---|---|---|
+| ubuntu-latest | `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`; `pip install ziglang`; `cargo install --locked cargo-zigbuild` | `python3 scripts/build_cli.py --remap --target x86_64-unknown-linux-musl` | `dist/cli/x86_64-unknown-linux-musl/rhizome` -> `rhizome-cli-linux-x86_64-vX.Y.Z` |
+| (same) | (same) | `python3 scripts/build_cli.py --remap --target aarch64-unknown-linux-musl` | `dist/cli/aarch64-unknown-linux-musl/rhizome` -> `rhizome-cli-linux-aarch64-vX.Y.Z` |
+| macos-latest (arm64) | `rustup target add x86_64-apple-darwin aarch64-apple-darwin` | `python3 scripts/build_cli.py --remap --target aarch64-apple-darwin` | `dist/cli/aarch64-apple-darwin/rhizome` -> `rhizome-cli-macos-aarch64-vX.Y.Z` |
+| (same) | (same) | `python3 scripts/build_cli.py --remap --target x86_64-apple-darwin` | `dist/cli/x86_64-apple-darwin/rhizome` -> `rhizome-cli-macos-x86_64-vX.Y.Z` |
+| windows-latest | - | `python scripts/build_cli.py --remap --target x86_64-pc-windows-msvc` | `dist/cli/x86_64-pc-windows-msvc/rhizome.exe` -> `rhizome-cli-windows-x64-vX.Y.Z.exe` |
+
+(Optional: `--target universal2-apple-darwin` on macOS -> `rhizome-cli-macos-universal-vX.Y.Z`.)
+pip installs go into a virtual environment (`python3 -m venv .venv`; build_cli.py finds zig in
+`.venv`), or set `CARGO_ZIGBUILD_ZIG_PATH`. `--remap` keeps runner paths out of the binaries.
+
+The module zip, manager APK and daemon need the signing key, so they are built locally and handed
+to the release job (e.g. attached to a draft release, or as artifacts of a trusted workflow). The
+release job then puts every file, under its final name, directly into one directory outside the
+checkout and runs:
+
+```
+python3 scripts/release.py --collect-only DIR
+```
+
+This builds nothing and never calls `gh` (`--draft`/`--publish` are refused with it). It checks
+the versions (build_apks.py, Cargo.toml, module.prop, CHANGELOG.md), fails if any file is missing
+(only the universal macOS CLI is optional), packages the raw Unix CLIs into the tar.gz assets (a
+finished `.tar.gz` is accepted instead), runs the leak check, writes `dist/release/vX.Y.Z/`
+(assets, `SHA256SUMS.txt`, `NOTES.md`) and exits non-zero on any problem. The workflow then
+publishes `dist/release/vX.Y.Z/*` except NOTES.md (which is the release body).
+
+Leak check: the local user name (if at least 5 characters and not generic like `runner`) and
+any `--leak-name NAME` must not appear in any asset (tar.gz checked decompressed); home-directory
+paths (`/home/<n>`, `/Users/<n>`, `\Users\<n>`) of those names and of the CI runner users
+`runner` / `runneradmin` must not either.
 
 The signing keys in keys/ are never uploaded; releases are signed with the same key as local builds,
 so the manager certificate pinned in the module matches.
