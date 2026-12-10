@@ -55,6 +55,7 @@ pub enum BodyKind {
     /// Internal daemon <-> Shizuku server channel; accepted by no client operation.
     ShizukuServer,
     ShizukuEnable,
+    ShizukuCoexist,
     TerminalOpen,
     ManagerAdvancedGet,
     ManagerAdvancedSet,
@@ -114,6 +115,7 @@ impl BodyKind {
             Body::ShizukuDecide(_) => BodyKind::ShizukuDecide,
             Body::ShizukuServer(_) => BodyKind::ShizukuServer,
             Body::ShizukuEnable(_) => BodyKind::ShizukuEnable,
+            Body::ShizukuCoexist(_) => BodyKind::ShizukuCoexist,
             Body::TerminalOpen(_) => BodyKind::TerminalOpen,
             Body::ManagerAdvancedGet(_) => BodyKind::ManagerAdvancedGet,
             Body::ManagerAdvancedSet(_) => BodyKind::ManagerAdvancedSet,
@@ -321,6 +323,7 @@ static OPERATIONS: &[OperationSpec] = &[
     op("shizuku.decide", Some(C::GrantsManage), &[B::ShizukuDecide], false, Route::Shizuku),
     op("shizuku.enable", Some(C::GrantsManage), &[B::ShizukuEnable], true, Route::Shizuku),
     op("shizuku.disable", Some(C::GrantsManage), &[B::ShizukuEnable], true, Route::Shizuku),
+    op("shizuku.coexist", Some(C::GrantsManage), &[B::ShizukuCoexist], false, Route::Shizuku),
     // Terminal (advanced tier, docs/TERMINAL.md): the only operations that run a command, and
     // only behind a dangerous advanced-tier capability that is off unless the owner enables it.
     duplex_advanced("terminal.open", Some(C::Terminal), &[B::TerminalOpen]),
@@ -439,7 +442,7 @@ mod tests {
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
         // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect;
         // shizuku.status/apps/allow/deny/revoke/decide/enable/disable; terminal.open/terminal.open.root (advanced tier).
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 48);
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 49);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             // apps.install streams only when its body asks for an upload.
             let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
@@ -576,6 +579,7 @@ mod tests {
             Body::ShizukuDecide(Default::default()),
             Body::ShizukuServer(Default::default()),
             Body::ShizukuEnable(Default::default()),
+            Body::ShizukuCoexist(Default::default()),
             Body::TerminalOpen(Default::default()),
             Body::ManagerAdvancedGet(Default::default()),
             Body::ManagerAdvancedSet(Default::default()),
@@ -693,7 +697,7 @@ mod tests {
 
     #[test]
     fn shizuku_rows() {
-        let names = ["shizuku.status", "shizuku.apps", "shizuku.allow", "shizuku.deny", "shizuku.revoke", "shizuku.decide", "shizuku.enable", "shizuku.disable"];
+        let names = ["shizuku.status", "shizuku.apps", "shizuku.allow", "shizuku.deny", "shizuku.revoke", "shizuku.decide", "shizuku.enable", "shizuku.disable", "shizuku.coexist"];
         for n in names {
             let o = lookup(n).unwrap_or_else(|| panic!("{n} missing"));
             assert_eq!(o.capability, Some(Capability::GrantsManage), "{n}");
@@ -706,6 +710,7 @@ mod tests {
             assert!(!lookup(n).unwrap().accepts(None));
         }
         assert!(lookup("shizuku.decide").unwrap().accepts(Some(&Body::ShizukuDecide(Default::default()))));
+        assert!(lookup("shizuku.coexist").unwrap().accepts(Some(&Body::ShizukuCoexist(Default::default()))));
         // the internal channel operations are not client operations
         for n in ["shizuku.server.hello", "shizuku.server.check", "shizuku.server.request", "shizuku.server.decision"] {
             assert!(lookup(n).is_none(), "{n}");

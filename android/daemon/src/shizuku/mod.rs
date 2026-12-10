@@ -17,8 +17,12 @@
 //! - privileged calls are audited (package, binder interface + code, or process argv[0]; never
 //!   the data) to daemon.log;
 //! - the feature is off until enabled (`shizuku.enable`), and needs capability `shizuku`
-//!   (detected when root and the server jar is installed).
+//!   (detected when root and the server jar is installed);
+//! - it steps aside for the real Shizuku app and Sui ([`coexist`]): while either is active,
+//!   Rhizome delivers only to the apps the owner chose, never to the Shizuku app itself, and
+//!   on disable hands its apps over to the Shizuku app's server.
 
+pub mod coexist;
 pub mod link;
 pub mod policy;
 pub mod store;
@@ -49,10 +53,25 @@ pub const API_VERSION: u32 = 13;
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_FAILURES: u32 = 5;
 const STABLE_RUN: Duration = Duration::from_secs(600);
+/// How long a coexistence probe is reused on the delivery path.
+const PROBE_TTL: Duration = Duration::from_secs(2);
+/// How often the watcher looks for the Shizuku app's server / Sui while the feature is on.
+const WATCH_EVERY: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(5) };
+/// How long a server gets to stop its user services and processes before it is killed.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+/// Pause between Rhizome's servers dying and the handover (clients process the binder death).
+const HANDOVER_DELAY: Duration = if cfg!(test) { Duration::from_millis(10) } else { Duration::from_secs(1) };
 
 /// Launches the owner's prompt for a pending request: `(pending id, package, uid)`. Returns
 /// whether a prompt was shown.
 pub type Prompter = Box<dyn Fn(&str, &str, u32) -> bool + Send + Sync>;
+
+/// Detects the Shizuku app / Sui ([`coexist::probe`] on a device; tests inject their own).
+pub type Prober = Box<dyn Fn() -> coexist::Probe + Send + Sync>;
+
+/// Gives the apps that were attached to Rhizome (`(package, uid)`) the Shizuku app's binder,
+/// after Rhizome's servers stopped (`spawn::handover` on a device).
+pub type Handover = Box<dyn Fn(Vec<(String, u32)>) + Send + Sync>;
 
 /// How to start the server of one level.
 pub struct ServerSetup {
@@ -71,6 +90,8 @@ pub struct ShizukuConfig {
     /// `Err(reason)` when capability `shizuku` is not detected.
     pub available: Result<(), String>,
     pub servers: Vec<ServerSetup>,
+    pub probe: Prober,
+    pub handover: Option<Handover>,
 }
 
 #[derive(Default)]
@@ -94,6 +115,13 @@ struct State {
     last_used: HashMap<String, u64>,
 }
 
+#[derive(Default)]
+struct CoexistState {
+    last: coexist::Probe,
+    at: Option<Instant>,
+    watcher: Option<Arc<AtomicBool>>,
+}
+
 pub struct Shizuku {
     me: Weak<Shizuku>,
     st: Mutex<State>,
@@ -102,6 +130,9 @@ pub struct Shizuku {
     resolver: Resolver,
     prompter: Prompter,
     available: Result<(), String>,
+    prober: Prober,
+    handover: Option<Arc<Handover>>,
+    coexist: Mutex<CoexistState>,
 }
 
 fn now_ms() -> u64 {
@@ -128,6 +159,9 @@ impl Shizuku {
             resolver: c.resolver,
             prompter: c.prompter,
             available: c.available,
+            prober: c.probe,
+            handover: c.handover.map(Arc::new),
+            coexist: Mutex::new(CoexistState::default()),
         });
         (s, warnings)
     }
@@ -142,6 +176,7 @@ impl Shizuku {
     // ---- server supervision
 
     fn start_servers(&self) {
+        self.start_watcher();
         for setup in &self.setups {
             let mut slot = lock(&self.slots[&setup.level]);
             if slot.stop.is_some() {
@@ -161,18 +196,150 @@ impl Shizuku {
         }
     }
 
+    /// Stops both servers: no restart, then a graceful `shutdown` (each server stops its user
+    /// services and the processes it started, so nothing privileged outlives it), then kill.
     fn stop_servers(&self) {
+        self.stop_watcher();
+        let mut links = Vec::new();
         for slot in self.slots.values() {
             let mut s = lock(slot);
             if let Some(stop) = s.stop.take() {
                 stop.store(true, Ordering::SeqCst);
             }
+            links.extend(s.link.clone());
+        }
+        for l in links.iter().filter(|l| l.alive()) {
+            if let Err(e) = l.call("shizuku.server.shutdown", Msg::default(), SHUTDOWN_TIMEOUT) {
+                info!("shizuku {} server: shutdown: {}", l.level().as_str(), e.reason);
+            }
+        }
+        for slot in self.slots.values() {
+            let mut s = lock(slot);
             if let Some(mut c) = s.control.take() {
                 c.kill();
             }
             s.link = None;
             s.state = "stopped";
         }
+    }
+
+    // ---- coexistence with the Shizuku app and Sui (coexist.rs)
+
+    /// The last probe if younger than `max_age`, else a new one.
+    fn probe(&self, max_age: Duration) -> coexist::Probe {
+        {
+            let c = lock(&self.coexist);
+            if c.at.is_some_and(|t| t.elapsed() < max_age) {
+                return c.last.clone();
+            }
+        }
+        let p = (self.prober)();
+        let mut c = lock(&self.coexist);
+        c.last = p.clone();
+        c.at = Some(Instant::now());
+        p
+    }
+
+    /// Watches for the Shizuku app's server / Sui starting and stopping while the feature is on:
+    /// logs changes, and when they stop, asks the servers to deliver to the running clients
+    /// that lost their binder.
+    fn start_watcher(&self) {
+        let mut c = lock(&self.coexist);
+        if c.watcher.is_some() {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        c.watcher = Some(stop.clone());
+        drop(c);
+        let me = self.me.clone();
+        std::thread::Builder::new()
+            .name("shizuku-coexist".into())
+            .spawn(move || {
+                let mut before: Option<coexist::Probe> = None;
+                loop {
+                    let Some(sz) = me.upgrade() else { return };
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let now = sz.probe(Duration::ZERO);
+                    sz.coexist_changed(before.as_ref(), &now);
+                    before = Some(now);
+                    drop(sz);
+                    let until = Instant::now() + WATCH_EVERY;
+                    while Instant::now() < until {
+                        if stop.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            })
+            .ok();
+    }
+
+    fn stop_watcher(&self) {
+        if let Some(stop) = lock(&self.coexist).watcher.take() {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn coexist_changed(&self, before: Option<&coexist::Probe>, now: &coexist::Probe) {
+        if before == Some(now) {
+            return;
+        }
+        let mode = lock(&self.st).store.coexist_mode();
+        let line = coexist::describe(now, mode);
+        if !line.is_empty() {
+            info!("shizuku coexistence: {line}");
+        }
+        if before.is_some_and(|b| b.other_server_active()) && !now.other_server_active() {
+            info!("shizuku coexistence: the other Shizuku server is gone; delivering to running Shizuku apps");
+            self.sweep();
+        }
+    }
+
+    fn may_deliver(&self, package: &str) -> bool {
+        let probe = self.probe(PROBE_TTL);
+        let st = lock(&self.st);
+        coexist::may_deliver(package, &probe, st.store.coexist_mode(), st.store.rhizome_serves())
+    }
+
+    /// `(package, uid)` of every client process attached to a Rhizome server now.
+    fn attached_clients(&self) -> Vec<(String, u32)> {
+        let mut out: Vec<(String, u32)> = Vec::new();
+        for l in self.links() {
+            if let Ok(m) = l.call("shizuku.server.status", Msg::default(), CALL_TIMEOUT) {
+                for c in m.clients {
+                    if !out.iter().any(|(p, u)| *p == c.package && *u == c.uid) {
+                        out.push((c.package, c.uid));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn coexist(&self, op: &str, r: &v1::ShizukuCoexistRequest) -> Result<v1::ShizukuStatus, ApiError> {
+        let save = |e: std::io::Error| err(ErrorCode::Internal, op, format!("cannot save shizuku.json: {e}"));
+        if !r.package.is_empty() {
+            if coexist::is_shizuku_manager(&r.package) {
+                return Err(err(ErrorCode::InvalidRequest, op, "the Shizuku app is never served by Rhizome").target(&r.package));
+            }
+            if r.rhizome_serves {
+                self.resolver.by_package(&r.package).map_err(|e| err(ErrorCode::NotFound, op, e.to_string()).target(&r.package))?;
+            }
+            let changed = lock(&self.st).store.set_rhizome_serves(&r.package, r.rhizome_serves).map_err(save)?;
+            if changed {
+                info!("shizuku coexistence: {} {}", r.package, if r.rhizome_serves { "is served by Rhizome even while Shizuku / Sui is active" } else { "is left to Shizuku / Sui while they are active" });
+                self.sweep();
+            }
+        } else if !r.mode.is_empty() {
+            let mode = coexist::Mode::parse(&r.mode).ok_or_else(|| err(ErrorCode::InvalidRequest, op, format!("unknown mode `{}` (auto or always)", r.mode)))?;
+            lock(&self.st).store.set_coexist_mode(mode).map_err(save)?;
+            info!("shizuku coexistence mode {}", mode.as_str());
+            self.sweep();
+        }
+        Ok(self.status())
     }
 
     fn setup(&self, level: Level) -> &ServerSetup {
@@ -275,6 +442,8 @@ impl Shizuku {
                         return Ok(Msg { decision: "denied".into(), deliver: false, detail: why, ..Default::default() });
                     }
                 };
+                // the Shizuku app / Sui may own this app (coexist.rs); decided before taking the lock
+                let coexists = self.may_deliver(&who.package);
                 let mut st = lock(&self.st);
                 let d = Self::decision_of(&mut st, &who);
                 let deliver_level = d.delivering_level(default);
@@ -283,7 +452,7 @@ impl Shizuku {
                     package: who.package.clone(),
                     decision: d.as_str().into(),
                     level: deliver_level.as_str().into(),
-                    deliver: deliver_level == level,
+                    deliver: deliver_level == level && coexists,
                     ..Default::default()
                 };
                 if op == "shizuku.server.request" && d == Decision::Ask {
@@ -323,7 +492,7 @@ impl Shizuku {
                 if on {
                     self.start_servers();
                 } else {
-                    self.stop_servers();
+                    self.disable_with_handover();
                 }
                 info!("shizuku {}", if on { "enabled" } else { "disabled" });
                 Ok(response::Result::ShizukuStatus(self.status()))
@@ -331,7 +500,30 @@ impl Shizuku {
             ("shizuku.apps", _) => Ok(response::Result::ShizukuApps(self.apps(String::new()))),
             ("shizuku.allow" | "shizuku.deny" | "shizuku.revoke", Some(Body::ShizukuSet(r))) => self.set(op, r).map(response::Result::ShizukuApps),
             ("shizuku.decide", Some(Body::ShizukuDecide(r))) => self.decide(op, r).map(response::Result::ShizukuApps),
+            ("shizuku.coexist", Some(Body::ShizukuCoexist(r))) => self.coexist(op, r).map(response::Result::ShizukuStatus),
             _ => Err(err(ErrorCode::InvalidRequest, op, "request body does not match the operation")),
+        }
+    }
+
+    /// Stops the servers; if the Shizuku app's server runs, its binder is then handed to the
+    /// apps that were attached to Rhizome, so they keep working without a restart (a Shizuku
+    /// client accepts a new binder once the one it holds is dead).
+    fn disable_with_handover(&self) {
+        let running = self.probe(Duration::ZERO).shizuku_pid.is_some();
+        let attached = match (&self.handover, running) {
+            (Some(_), true) => self.attached_clients(),
+            _ => Vec::new(),
+        };
+        self.stop_servers();
+        if let (Some(h), false) = (self.handover.clone(), attached.is_empty()) {
+            info!("shizuku: handing {} app(s) over to the Shizuku app's server", attached.len());
+            std::thread::Builder::new()
+                .name("shizuku-handover".into())
+                .spawn(move || {
+                    std::thread::sleep(HANDOVER_DELAY);
+                    h(attached);
+                })
+                .ok();
         }
     }
 
@@ -363,6 +555,9 @@ impl Shizuku {
         let who = self.resolver.by_package(&r.package).map_err(|e| err(ErrorCode::NotFound, op, e.to_string()).target(&r.package))?;
         if who.package == crate::grants::MANAGER_PACKAGE {
             return Err(err(ErrorCode::InvalidRequest, op, "the manager app does not use Shizuku").target(&r.package));
+        }
+        if coexist::is_shizuku_manager(&who.package) {
+            return Err(err(ErrorCode::InvalidRequest, op, "the Shizuku app is a Shizuku server's manager, not a client: Rhizome never serves it").target(&r.package));
         }
         let mut level = Self::parse_level(op, &r.level)?;
         if op == "shizuku.allow" {
@@ -419,12 +614,16 @@ impl Shizuku {
     }
 
     pub fn status(&self) -> v1::ShizukuStatus {
+        let mut sui_active = false;
         let servers = Level::ALL
             .iter()
             .filter_map(|l| self.slots.get(l).map(|s| (*l, s)))
             .map(|(level, s)| {
                 let link = self.link(level);
-                let clients = link.and_then(|l| l.call("shizuku.server.status", Msg::default(), CALL_TIMEOUT).ok()).map(|m| m.clients.len() as u32).unwrap_or(0);
+                let reply = link.and_then(|l| l.call("shizuku.server.status", Msg::default(), CALL_TIMEOUT).ok());
+                let clients = reply.as_ref().map(|m| m.clients.len() as u32).unwrap_or(0);
+                let user_services = reply.as_ref().map(|m| m.user_services).unwrap_or(0);
+                sui_active |= reply.as_ref().is_some_and(|m| m.sui_active);
                 let s = lock(s);
                 v1::ShizukuServerInfo {
                     level: level.as_str().into(),
@@ -436,15 +635,31 @@ impl Shizuku {
                     problem: s.problem.clone(),
                     started_at_ms: s.started_ms,
                     clients,
+                    user_services,
                 }
             })
             .collect();
+        let probe = self.probe(PROBE_TTL);
+        let st = lock(&self.st);
+        let (enabled, mode) = (st.store.enabled(), st.store.coexist_mode());
+        let coexistence = v1::ShizukuCoexistence {
+            shizuku_installed: probe.shizuku_installed,
+            shizuku_running: probe.shizuku_pid.is_some(),
+            shizuku_pid: probe.shizuku_pid.unwrap_or(0),
+            sui_installed: probe.sui_installed,
+            sui_active,
+            mode: mode.as_str().into(),
+            yielding: enabled && mode == coexist::Mode::Auto && probe.other_server_active(),
+            rhizome_serves: st.store.rhizome_serves().to_vec(),
+            note: coexist::describe(&probe, mode),
+        };
         v1::ShizukuStatus {
             available: self.available.is_ok(),
             reason: self.available.clone().err().unwrap_or_default(),
-            enabled: lock(&self.st).store.enabled(),
+            enabled,
             servers,
             default_level: self.default_level().as_str().into(),
+            coexistence: Some(coexistence),
         }
     }
 
@@ -467,7 +682,7 @@ impl Shizuku {
         let attached = self.attached();
         let mut st = lock(&self.st);
         let mut apps: BTreeMap<String, v1::ShizukuApp> = BTreeMap::new();
-        for c in &discovered {
+        for c in discovered.iter().filter(|c| !coexist::is_shizuku_manager(&c.package)) {
             apps.insert(c.package.clone(), v1::ShizukuApp { package: c.package.clone(), uid: c.uid, state: "undecided".into(), discovered: true, ..Default::default() });
         }
         for r in st.store.records() {
@@ -496,6 +711,7 @@ impl Shizuku {
         }
         for (pkg, a) in apps.iter_mut() {
             a.last_used_ms = st.last_used.get(pkg).copied().unwrap_or(0);
+            a.rhizome_serves = st.store.rhizome_serves().contains(pkg);
             a.attached = attached.get(pkg).map(|ls| ls.iter().map(|l| l.as_str().to_string()).collect()).unwrap_or_default();
         }
         v1::ShizukuAppList { apps: apps.into_values().collect(), note }

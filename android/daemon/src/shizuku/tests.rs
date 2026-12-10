@@ -18,6 +18,7 @@ com.root.app 10101 0 /data/user/0/com.root.app default 3003 0 1
 dev.rhizome.manager 10300 0 /data/user/0/dev.rhizome.manager default 3003 0 1
 com.shared.a 10200 0 /data/user/0/a default none 0 1
 com.shared.b 10200 0 /data/user/0/b default none 0 1
+moe.shizuku.privileged.api 10400 0 /data/user/0/moe.shizuku.privileged.api default 3003 0 1
 ";
 
 struct Env {
@@ -39,7 +40,7 @@ fn install(root: &std::path::Path, pkg: &str, cert: &[u8]) {
 fn env(name: &str) -> (Env, Resolver) {
     let root = std::env::temp_dir().join(format!("au-shizuku-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    for (pkg, cert) in [("com.example.app", &b"APPCERT"[..]), ("com.root.app", b"ROOTCERT"), ("dev.rhizome.manager", b"MGR"), ("com.shared.a", b"S")] {
+    for (pkg, cert) in [("com.example.app", &b"APPCERT"[..]), ("com.root.app", b"ROOTCERT"), ("dev.rhizome.manager", b"MGR"), ("com.shared.a", b"S"), ("moe.shizuku.privileged.api", b"RIKKA")] {
         install(&root, pkg, cert);
     }
     fs::write(root.join("packages.list"), LIST).unwrap();
@@ -48,11 +49,22 @@ fn env(name: &str) -> (Env, Resolver) {
 }
 
 type Prompts = Arc<Mutex<Vec<(String, String, u32)>>>;
+type Handovers = Arc<Mutex<Vec<Vec<(String, u32)>>>>;
 
 fn manager(name: &str, servers: Vec<ServerSetup>, available: Result<(), String>) -> (Env, Arc<Shizuku>, Prompts) {
+    let (e, s, p, _, _) = manager_coexist(name, servers, available);
+    (e, s, p)
+}
+
+/// Like [`manager`], with a settable coexistence probe and a recorded handover.
+fn manager_coexist(name: &str, servers: Vec<ServerSetup>, available: Result<(), String>) -> (Env, Arc<Shizuku>, Prompts, Arc<Mutex<coexist::Probe>>, Handovers) {
     let (e, r) = env(name);
     let prompts: Prompts = Arc::default();
     let p = prompts.clone();
+    let probe: Arc<Mutex<coexist::Probe>> = Arc::default();
+    let pr = probe.clone();
+    let handovers: Handovers = Arc::default();
+    let h = handovers.clone();
     let (s, w) = Shizuku::new(ShizukuConfig {
         store_path: Some(e.root.join("shizuku.json")),
         resolver: r,
@@ -62,9 +74,11 @@ fn manager(name: &str, servers: Vec<ServerSetup>, available: Result<(), String>)
         }),
         available,
         servers,
+        probe: Box::new(move || lock(&pr).clone()),
+        handover: Some(Box::new(move |apps| lock(&h).push(apps))),
     });
     assert!(w.is_empty());
-    (e, s, prompts)
+    (e, s, prompts, probe, handovers)
 }
 
 fn msg(uid: u32, pkg: &str) -> Msg {
@@ -315,5 +329,124 @@ fn servers_start_report_and_receive_decisions() {
     wait_for("running again", || s.status().servers.iter().any(|v| v.level == "root" && v.state == "running"));
 
     s.handle(&req("shizuku.disable", Body::ShizukuEnable(Default::default()))).unwrap();
+    assert!(s.status().servers.iter().all(|v| v.state != "running"));
+}
+
+// ---- coexistence with the Shizuku app and Sui
+
+fn running_shizuku() -> coexist::Probe {
+    coexist::Probe { shizuku_installed: true, shizuku_pid: Some(4321), sui_installed: false }
+}
+
+fn coexist_req(mode: &str, package: &str, on: bool) -> v1::Request {
+    req("shizuku.coexist", Body::ShizukuCoexist(v1::ShizukuCoexistRequest { mode: mode.into(), package: package.into(), rhizome_serves: on }))
+}
+
+fn status_of(r: response::Result) -> v1::ShizukuStatus {
+    match r {
+        response::Result::ShizukuStatus(s) => s,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn rhizome_steps_aside_while_the_shizuku_app_runs() {
+    let (_e, s, prompts, probe, _) = manager_coexist("coexist", vec![], Ok(()));
+    let deliver = |pkg: &str, uid: u32| s.on_server(Level::Root, "shizuku.server.check", msg(uid, pkg)).unwrap().deliver;
+    assert!(deliver("com.example.app", 10100), "nothing else installed: Rhizome serves");
+    // the Shizuku manager app is never a client, whatever runs
+    assert!(!deliver("moe.shizuku.privileged.api", 10400));
+
+    *lock(&probe) = running_shizuku();
+    s.probe(Duration::ZERO); // the delivery path reuses a probe for PROBE_TTL
+    assert!(!deliver("com.example.app", 10100), "auto: leave it to the Shizuku app");
+    s.handle(&set("shizuku.allow", "com.root.app", "root")).unwrap();
+    assert!(!deliver("com.root.app", 10101), "an approval does not override the coexistence rule");
+    // requestPermission still answers an app that already holds Rhizome's binder
+    let r = s.on_server(Level::Root, "shizuku.server.request", msg(10100, "com.example.app")).unwrap();
+    assert_eq!((r.decision.as_str(), r.deliver), ("ask", false));
+    assert_eq!(lock(&prompts).len(), 1);
+
+    let st = status_of(s.handle(&coexist_req("", "com.example.app", true)).unwrap());
+    assert_eq!(st.coexistence.as_ref().unwrap().rhizome_serves, vec!["com.example.app".to_string()]);
+    assert!(deliver("com.example.app", 10100), "per-app choice");
+    assert!(!deliver("com.root.app", 10101));
+    let l = apps_of(s.handle(&req("shizuku.apps", Body::ShizukuApps(Default::default()))).unwrap());
+    assert!(app(&l, "com.example.app").rhizome_serves && !app(&l, "com.root.app").rhizome_serves);
+
+    status_of(s.handle(&coexist_req("always", "", false)).unwrap());
+    assert!(deliver("com.root.app", 10101), "global choice");
+    assert!(!deliver("moe.shizuku.privileged.api", 10400));
+    status_of(s.handle(&coexist_req("auto", "", false)).unwrap());
+    status_of(s.handle(&coexist_req("", "com.example.app", false)).unwrap());
+    assert!(!deliver("com.example.app", 10100));
+
+    // Sui counts as another server too
+    *lock(&probe) = coexist::Probe { sui_installed: true, ..Default::default() };
+    s.probe(Duration::ZERO);
+    assert!(!deliver("com.example.app", 10100));
+}
+
+#[test]
+fn coexistence_status_and_refusals() {
+    let (_e, s, _, probe, _) = manager_coexist("coexist-status", vec![], Ok(()));
+    *lock(&probe) = running_shizuku();
+    s.handle(&req("shizuku.enable", Body::ShizukuEnable(Default::default()))).unwrap();
+    let st = status_of(s.handle(&coexist_req("", "", false)).unwrap());
+    let c = st.coexistence.unwrap();
+    assert!(c.shizuku_installed && c.shizuku_running && c.yielding && !c.sui_installed);
+    assert_eq!((c.shizuku_pid, c.mode.as_str()), (4321, "auto"));
+    assert!(c.note.contains("pid 4321"), "{}", c.note);
+    let st = status_of(s.handle(&coexist_req("always", "", false)).unwrap());
+    assert!(!st.coexistence.unwrap().yielding);
+
+    assert_eq!(s.handle(&coexist_req("never", "", false)).unwrap_err().code, ErrorCode::InvalidRequest);
+    assert_eq!(s.handle(&coexist_req("", "moe.shizuku.privileged.api", true)).unwrap_err().code, ErrorCode::InvalidRequest);
+    assert_eq!(s.handle(&coexist_req("", "no.such.app", true)).unwrap_err().code, ErrorCode::NotFound);
+    assert!(s.handle(&coexist_req("", "no.such.app", false)).is_ok(), "removing needs no installed app");
+    assert_eq!(s.handle(&set("shizuku.allow", "moe.shizuku.privileged.api", "")).unwrap_err().code, ErrorCode::InvalidRequest);
+    s.handle(&req("shizuku.disable", Body::ShizukuEnable(Default::default()))).unwrap();
+}
+
+fn one_root_server(seen: &Arc<Mutex<Vec<String>>>) -> (Arc<FakeSpawner>, Vec<ServerSetup>) {
+    let root = Arc::new(FakeSpawner { uid: 0, spawns: AtomicUsize::new(0), seen: seen.clone(), unavailable: None });
+    let servers = vec![ServerSetup { level: Level::Root, spec: spec(), spawner: root.clone(), unavailable: Arc::default() }];
+    (root, servers)
+}
+
+#[test]
+fn shizuku_stopping_makes_the_servers_deliver_again() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (_root, servers) = one_root_server(&seen);
+    let (_e, s, _, probe, _) = manager_coexist("coexist-watch", servers, Ok(()));
+    *lock(&probe) = running_shizuku();
+    s.handle(&req("shizuku.enable", Body::ShizukuEnable(Default::default()))).unwrap();
+    wait_for("root running", || s.status().servers.iter().any(|v| v.state == "running"));
+    std::thread::sleep(WATCH_EVERY * 2);
+    lock(&seen).clear();
+    *lock(&probe) = coexist::Probe::default(); // the Shizuku app's server stopped
+    wait_for("sweep", || lock(&seen).iter().any(|o| o == "shizuku.server.sweep"));
+    s.handle(&req("shizuku.disable", Body::ShizukuEnable(Default::default()))).unwrap();
+}
+
+#[test]
+fn disable_shuts_servers_down_and_hands_apps_to_a_running_shizuku() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (_root, servers) = one_root_server(&seen);
+    let (_e, s, _, probe, handovers) = manager_coexist("coexist-handover", servers, Ok(()));
+    s.handle(&req("shizuku.enable", Body::ShizukuEnable(Default::default()))).unwrap();
+    wait_for("root running", || s.status().servers.iter().any(|v| v.state == "running"));
+    // without the Shizuku app: a clean stop, no handover
+    s.handle(&req("shizuku.disable", Body::ShizukuEnable(Default::default()))).unwrap();
+    assert!(lock(&seen).iter().any(|o| o == "shizuku.server.shutdown"), "graceful shutdown first");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(lock(&handovers).is_empty());
+
+    *lock(&probe) = running_shizuku();
+    s.handle(&req("shizuku.enable", Body::ShizukuEnable(Default::default()))).unwrap();
+    wait_for("root running again", || s.status().servers.iter().any(|v| v.state == "running"));
+    s.handle(&req("shizuku.disable", Body::ShizukuEnable(Default::default()))).unwrap();
+    wait_for("handover", || !lock(&handovers).is_empty());
+    assert_eq!(lock(&handovers)[0], vec![("com.example.app".to_string(), 10100)]);
     assert!(s.status().servers.iter().all(|v| v.state != "running"));
 }
