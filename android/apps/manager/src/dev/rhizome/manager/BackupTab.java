@@ -16,6 +16,8 @@ import java.util.Set;
 
 import dev.rhizome.proto.Protocol.AppList;
 import dev.rhizome.proto.Protocol.AppSummary;
+import dev.rhizome.proto.Protocol.UserEntry;
+import dev.rhizome.proto.Protocol.UserList;
 
 /**
  * More > Backup & restore: pick user apps (search, multi-select) and options, back them up into a
@@ -28,6 +30,9 @@ final class BackupTab extends MainActivity.Tab {
     private TextView status, count;
     private String filter = "";
     private CheckBox external, obb, cache, noStop;
+    /** Android user the screen works on (multi-user); 0 unless the daemon lists other users. */
+    private int user;
+    private LinearLayout userBox;
 
     BackupTab(MainActivity a) {
         super(a);
@@ -41,8 +46,10 @@ final class BackupTab extends MainActivity.Tab {
         LinearLayout restore = Ui.card(a, "Restore");
         restore.addView(Ui.muted(a, "Pick one or more .rzb backups. You see what each contains before anything changes.", 13));
         Button pick = Ui.secureButton(a, "Pick backups to restore…");
-        pick.setOnClickListener(v -> Backups.restore(a));
+        pick.setOnClickListener(v -> Backups.restore(a, user));
         restore.addView(pick, Ui.wrap());
+        userBox = Ui.vertical(a);
+        c.addView(userBox);
         c.addView(restore);
 
         LinearLayout opts = Ui.card(a, "Back up");
@@ -71,6 +78,7 @@ final class BackupTab extends MainActivity.Tab {
             o.obb = obb.isChecked();
             o.cache = cache.isChecked();
             o.noStop = noStop.isChecked();
+            o.user = user;
             Backups.backup(a, new ArrayList<>(selected), o);
         });
         bar.addView(go, Ui.wrap());
@@ -93,14 +101,44 @@ final class BackupTab extends MainActivity.Tab {
 
     @Override
     void refresh() {
-        call(Daemon.CAPS, Daemon.SLOW_MS, c -> Daemon.apps(c, false), (h, l) -> {
+        final int u = user;
+        call(Daemon.CAPS, Daemon.SLOW_MS, c -> {
+            Object[] r = new Object[2];
+            r[0] = AndroidUsers.list(c);
+            r[1] = AndroidUsers.apps(c, u);
+            return r;
+        }, (h, r) -> {
             status.setVisibility(View.GONE);
-            load(l);
+            users((UserList) r[0]);
+            load((AppList) r[1]);
         }, e -> {
             status.setVisibility(View.VISIBLE);
             status.setText(Daemon.explain(e));
             status.setTextColor(Ui.RED);
         });
+    }
+
+    /** The user picker, shown only when the device has more than one user. */
+    private void users(UserList l) {
+        userBox.removeAllViews();
+        if (l == null || l.getUsersCount() < 2) return;
+        List<UserEntry> us = l.getUsersList();
+        String[] names = new String[us.size()];
+        int sel = 0;
+        for (int i = 0; i < us.size(); i++) {
+            names[i] = AndroidUsers.label(us.get(i));
+            if (us.get(i).getId() == user) sel = i;
+        }
+        LinearLayout card = Ui.card(a, "Android user");
+        card.addView(Ui.muted(a, "Backups and restores act on this user's apps and data. A locked user's data cannot be read.", 13));
+        card.addView(Ui.spinner(a, names, sel, i -> {
+            int id = us.get(i).getId();
+            if (id == user) return;
+            user = id;
+            selected.clear();
+            refresh();
+        }));
+        userBox.addView(card);
     }
 
     private static boolean offered(String pkg, MainActivity a) {

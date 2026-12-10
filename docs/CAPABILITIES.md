@@ -25,6 +25,7 @@ Nothing is inferred from Android version or root provider.
 | `boot.read` | no | boot timeline, boot reasons, earlier boots' Rhizome logs, last kernel log, rescue status (`boot.report`, `rescue.status`, [RESCUE](RESCUE.md)) | **implemented**: always detected; backend `boot`; app peers never get the kernel log |
 | `rescue` | **yes** | disable all Rhizome or provider modules, undo, kill switch (`rescue.disable_modules`, `rescue.restore`, `rescue.killswitch`, [RESCUE](RESCUE.md)) | **implemented**: detected when the daemon runs as root with a state dir; backend `boot`; never grantable to an app; CLI needs `--confirm`; audited |
 | `backup` | **yes** | back up and restore apps: APKs + data as one `.rzb` archive (`backup.create`, `backup.restore`, `backup.inspect`, [BACKUP](BACKUP.md)) | **implemented**: detected when the daemon runs as root and the framework helper is installed (`requires root` / helper missing otherwise); backend `root`; never granted by an empty request; Rhizome, root managers, the adb bridge and (without `allow_system`) system apps refused; CLI `restore` needs `--confirm` |
+| `settings.advanced` | **yes** | change the daemon settings that widen access (`terminal.enabled`, `terminal.root` turned on) with `settings.set` ([SETTINGS](SETTINGS.md)) | **implemented**: detected when the daemon runs as root and was started with `--config`; backend `config`; never granted to an app; the manager only via advanced mode, listed by name ("all" leaves it out), and the app asks for the device credential first |
 | `mod.<package>` | **yes** | call the root operations `mod.<package>.<op>` of one root module ([MODULES](MODULES.md)) | **implemented (P3)**: one per module, detected only while that module is enabled with root and its signer matches the pin; backend `module:<package>`; never granted by an empty request; the module's own app gets it on enable, other apps only by explicit grant |
 
 Provider-specific, optional, never required: `kernelsu.*`, `magisk.*`, `apatch.*` (M7), `shizuku.*`
@@ -44,8 +45,8 @@ the peer class must allow them, and the operation also needs its explicit CLI fl
 The manager app's peer class allows dangerous capabilities only while **manager advanced mode**
 is on and lists them (`rhizome manager advanced on --caps ...`, or More › Advanced mode in the
 app; [SECURITY](SECURITY.md#manager-advanced-mode)). Listable: `packages.manage`, `files.write`,
-`process.control`, `system.control`, `kernel.interface`, `terminal`, `terminal.root` (only by
-name: "all" leaves the terminal out), `mod.*` (all module capabilities) or one
+`process.control`, `system.control`, `kernel.interface`, `terminal`, `terminal.root`,
+`settings.advanced` (these three only by name: "all" leaves them out), `mod.*` (all module capabilities) or one
 `mod.<package>`; not `grants.manage` (the manager has it anyway). `manager.advanced.get` needs
 `device.read`, `manager.advanced.set` needs `grants.manage`.
 

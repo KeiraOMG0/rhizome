@@ -130,6 +130,12 @@ pub trait DeviceBackend {
     fn rescue(&self, req: &v1::Request) -> Result<response::Result, ApiError> {
         Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no rescue support"))
     }
+    /// `settings.get` / `settings.set` (docs/SETTINGS.md). Called after capability checks.
+    /// `granted` is this session's set: a dangerous change also needs `settings.advanced`,
+    /// decided per key and direction by the backend.
+    fn settings(&self, req: &v1::Request, _peer_class: &str, _granted: &CapabilitySet) -> Result<response::Result, ApiError> {
+        Err(ApiError::new(ErrorCode::UnsupportedOperation, &req.operation, "this daemon has no settings support"))
+    }
     /// Audit hook, called after every request for a `files.write` or `rescue` operation and every
     /// `manager.advanced.set` (served, refused or failed; see [`is_audited`]) with the peer and
     /// the outcome ("ok" or the error code). The daemon writes it to daemon.log; the default
@@ -167,6 +173,7 @@ pub fn request_target(req: &v1::Request) -> String {
         Some(B::FsRename(r)) => format!("{} -> {}", r.from, r.to),
         Some(B::ManagerAdvancedSet(r)) if r.enabled => format!("on: {}", r.capabilities.join(",")),
         Some(B::ManagerAdvancedSet(_)) => "off".into(),
+        Some(B::SettingsSet(r)) => format!("{} = {}", r.key, r.value),
         Some(B::AppInstall(r)) if r.upload => format!("(upload, {} bytes)", r.size),
         _ => String::new(),
     }
@@ -174,9 +181,9 @@ pub fn request_target(req: &v1::Request) -> String {
 }
 
 /// Whether requests for `operation` go to [`DeviceBackend::audit`]: every `files.write`
-/// operation and `manager.advanced.set`.
+/// operation, `manager.advanced.set` and `settings.set`.
 pub fn is_audited(operation: &str) -> bool {
-    operation == "manager.advanced.set" || registry::lookup(operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue)))
+    operation == "manager.advanced.set" || operation == "settings.set" || registry::lookup(operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue)))
 }
 
 /// Operation name -> capability it requires (a registry lookup). `None` for operations that
@@ -394,6 +401,7 @@ fn dispatch<B: DeviceBackend + ?Sized>(spec: &OperationSpec, req: &v1::Request, 
         Route::Manager => backend.manager_advanced(req, peer_class),
         Route::Boot => backend.boot(req, peer_class),
         Route::Rescue => backend.rescue(req),
+        Route::Settings => backend.settings(req, peer_class, granted),
         // Unreachable for registry rows (Stream <=> streaming kind, tested); a malformed
         // `extra` row is refused rather than answered without its stream.
         Route::Stream => Err(ApiError::new(ErrorCode::Internal, op, "streaming route on a non-streaming operation")),

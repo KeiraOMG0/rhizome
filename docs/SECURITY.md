@@ -194,6 +194,21 @@ PackageInstaller session pinned to the package name. Rhizome itself, root manage
 bridge and (without `allow_system`) system apps are refused. Checksums give integrity, not
 authenticity: restore only archives you trust ([BACKUP](BACKUP.md#limits-read-before-relying-on-a-backup)).
 
+## Daemon settings
+`settings.set` changes only whitelisted config keys, one line, atomically (tmp + fsync + rename,
+`O_NOFOLLOW`, regular files under 64 KiB), re-parsed before writing; changes apply at the next
+daemon start. Needs `grants.manage`; turning a widening key on (`terminal.enabled`,
+`terminal.root`) also needs the dangerous `settings.advanced`, which the manager gets only
+through advanced mode, by name, after the device-credential check. The manager can never change
+`files.allow_protected` (it would unprotect Rhizome's own grant store under /data/adb),
+`daemon.enabled` / `daemon.autostart` (lockout), or turn `manager.allow_self_advanced` back on.
+Every change is audited. Details: [SETTINGS](SETTINGS.md).
+
+## Update check
+Opt-in, off by default, client-side only (manager and CLI; the daemon stays offline). It
+reads GitHub's latest-release JSON over HTTPS, opens only `https://github.com/` links, strips
+control characters in the CLI and never downloads or installs anything ([UPDATES](UPDATES.md)).
+
 ## Boot safety
 The daemon is started in the non-blocking late_start stage, backgrounded, with a crash-loop
 guard (5 crashes / 60 s → stop until next boot). The module never modifies `/system`. Disable

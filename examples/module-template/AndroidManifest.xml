@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rhizome module template (docs/MODULE_AUTHORS.md). Rename the package (here, in build.py
+     and the Java sources) before you publish anything: the package name is your module's
+     identity, and the store pins it to your signing key. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.rhizome.mymodule">
+
+    <application
+        android:label="My Rhizome module"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+
+        <!-- Module API version (required, must be 1). -->
+        <meta-data android:name="rhizome.module" android:value="1" />
+        <meta-data android:name="rhizome.module.name" android:value="My module" />
+        <meta-data android:name="rhizome.module.description"
+            android:value="Template: a root worker that answers ping and uptime." />
+        <!-- What the app itself wants as a Rhizome client (comma-separated). The user picks a
+             subset when enabling; dangerous ones are only granted when picked. Leave the value
+             empty if the app is not a client. -->
+        <meta-data android:name="rhizome.module.capabilities" android:value="device.read" />
+        <!-- Root worker: the daemon runs this class as root with app_process, CLASSPATH = this
+             APK, only after the user enabled the module with "runs as root". Remove these two
+             entries for a normal (non-root) module. -->
+        <meta-data android:name="rhizome.module.worker" android:value="com.example.rhizome.mymodule.RootWorker" />
+        <!-- Callers use mod.com.example.rhizome.mymodule.<op>. -->
+        <meta-data android:name="rhizome.module.operations" android:value="ping,uptime" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

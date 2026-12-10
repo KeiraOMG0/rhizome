@@ -77,6 +77,7 @@ public final class MainActivity extends Activity {
         tabs = new Tab[]{new HomeTab(this), new AppsTab(this), new FilesTab(this), new DeviceTab(this), new MoreTab(this)};
         int tab = state != null ? state.getInt("tab", HOME) : HOME;
         select(tab >= 0 && tab < tabs.length ? tab : HOME, false); // onResume loads it
+        if (state == null) Updates.autoCheck(this); // opt-in only (More › Settings), at most daily
     }
 
     @Override

@@ -47,6 +47,11 @@ pub enum Capability {
     /// Back up and restore apps (APKs + data) as root (`backup.*`, docs/BACKUP.md). Dangerous:
     /// backups hold every app secret and restore replaces app data.
     Backup,
+    /// Change the dangerous daemon settings (`settings.set` turning on `terminal.enabled`,
+    /// `terminal.root`, `files.allow_protected`, ...; docs/SETTINGS.md). Dangerous; never
+    /// grantable to an app; the manager only through advanced mode, listed by name. Turning a
+    /// setting off, and the standard settings, need only `grants.manage`.
+    SettingsAdvanced,
     /// Optional provider-specific capability such as `kernelsu.modules`.
     /// Holds the full dotted name. Prefix must be a known provider namespace.
     Provider(String),
@@ -76,6 +81,7 @@ const CORE: &[(Capability, &str)] = &[
     (Capability::BootRead, "boot.read"),
     (Capability::Rescue, "rescue"),
     (Capability::Backup, "backup"),
+    (Capability::SettingsAdvanced, "settings.advanced"),
 ];
 
 /// Tier of a capability or operation (proposal §10). Everything today is `Standard`;
@@ -134,6 +140,7 @@ impl Capability {
                 | Capability::TerminalRoot
                 | Capability::Rescue
                 | Capability::Backup
+                | Capability::SettingsAdvanced
                 | Capability::Module(_)
         )
     }
@@ -169,7 +176,7 @@ impl Capability {
     /// The terminal capabilities are not: an app peer can reach them only through the manager's
     /// advanced mode, never through an app grant.
     pub fn is_app_grantable(&self) -> bool {
-        !matches!(self, Capability::GrantsManage | Capability::Shizuku | Capability::Rescue | Capability::Terminal | Capability::TerminalRoot)
+        !matches!(self, Capability::GrantsManage | Capability::Shizuku | Capability::Rescue | Capability::Terminal | Capability::TerminalRoot | Capability::SettingsAdvanced)
     }
 }
 
@@ -352,6 +359,16 @@ mod tests {
         assert!(Capability::core().filter(|c| c.tier() == Tier::Advanced).all(|c| matches!(c, Capability::Terminal | Capability::TerminalRoot)));
         // Never part of an empty request.
         let all: CapabilitySet = [Capability::Terminal, Capability::TerminalRoot, Capability::DeviceRead].into_iter().collect();
+        assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["device.read"]);
+    }
+
+    #[test]
+    fn settings_advanced_is_dangerous_standard_and_not_app_grantable() {
+        let c: Capability = "settings.advanced".parse().unwrap();
+        assert_eq!(c, Capability::SettingsAdvanced);
+        assert!(c.is_dangerous() && !c.is_app_grantable());
+        assert_eq!(c.tier(), Tier::Standard);
+        let all: CapabilitySet = [Capability::SettingsAdvanced, Capability::DeviceRead].into_iter().collect();
         assert_eq!(negotiate(&all, &all, &CapabilitySet::new()).to_strings(), vec!["device.read"]);
     }
 

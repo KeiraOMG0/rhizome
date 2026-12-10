@@ -55,6 +55,9 @@ pub struct BackupArgs {
     /// gzip level 0-9 (default 3).
     #[arg(long, value_parser = clap::value_parser!(u32).range(0..=9))]
     pub level: Option<u32>,
+    /// Android user whose app data is backed up (default 0; see `rhizome users`).
+    #[arg(long, default_value_t = 0)]
+    pub user: u32,
 }
 
 #[derive(Subcommand, Debug)]
@@ -91,6 +94,10 @@ pub struct RestoreArgs {
     /// Allow system apps (data only).
     #[arg(long)]
     pub allow_system: bool,
+    /// Android user to restore into (default 0). May differ from the user the backup was
+    /// made from (the app's data moves to that user; the daemon warns).
+    #[arg(long, default_value_t = 0)]
+    pub user: u32,
     /// Replaces the app's data on the device: required.
     #[arg(long)]
     pub confirm: bool,
@@ -139,8 +146,9 @@ pub fn backup(cli: &Cli, adb: &AdbServer, a: &BackupArgs, timeout: Duration, log
     let dev = select_device(&devices, cli.device.as_deref())?;
     let caps: &[&str] = if a.all_user { &["backup", "packages.read"] } else { &["backup"] };
     let mut c = connect(cli, adb, &dev.serial, caps, BACKUP_TIMEOUT.max(timeout))?;
+    crate::users::require_multi_user(&mut c, "backup.create", a.user, log)?;
     let packages: Vec<String> = if a.all_user {
-        match c.call("apps.list", Some(Body::AppsList(v1::AppsListRequest { include_system: false })), log)? {
+        match c.call("apps.list", Some(Body::AppsList(v1::AppsListRequest { include_system: false, user: a.user })), log)? {
             response::Result::AppList(l) => l.apps.into_iter().filter(|s| !s.system && excluded_reason(&s.package).is_none()).map(|s| s.package).collect(),
             _ => return Err(ApiError::new(ErrorCode::Transport, "apps.list", "daemon answered with the wrong result type")),
         }
@@ -181,7 +189,7 @@ fn backup_one<S: std::io::Read + Write>(cli: &Cli, c: &mut rhizome_core::client:
     let mut got = 0u64;
     let req = v1::BackupCreateRequest {
         package: pkg.into(),
-        user: 0,
+        user: a.user,
         no_stop: a.no_stop,
         include_external: a.external,
         include_obb: a.obb,
@@ -305,11 +313,12 @@ pub fn restore(cli: &Cli, adb: &AdbServer, a: &RestoreArgs, timeout: Duration, l
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
     let mut c = connect(cli, adb, &dev.serial, &["backup"], BACKUP_TIMEOUT.max(timeout))?;
+    crate::users::require_multi_user(&mut c, OP, a.user, log)?;
     let mut results = vec![];
     let mut failed = 0;
     for (f, pkg) in a.files.iter().zip(&packages) {
         let req = v1::BackupRestoreRequest {
-            user: 0,
+            user: a.user,
             reinstall: a.reinstall,
             force: a.force,
             data_only: a.data_only,

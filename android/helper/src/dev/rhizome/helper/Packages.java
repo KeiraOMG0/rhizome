@@ -44,16 +44,60 @@ import dev.rhizome.proto.Protocol.AppUninstallRequest;
 import dev.rhizome.proto.Protocol.AppsListRequest;
 import dev.rhizome.proto.Protocol.ErrorCode;
 
-/** apps.* operations on PackageManager / PackageInstaller (user 0). */
+/**
+ * apps.* operations on PackageManager / PackageInstaller. One instance per Android user: the
+ * user's Context (createContextAsUser) makes ApplicationPackageManager, PackageInstaller and
+ * ActivityManager.forceStopPackage act for that user (they pass Context.getUserId()).
+ */
 @SuppressWarnings("deprecation") // int-flag overloads: still supported, and needed for API 29-32
 final class Packages {
     private static final long RESULT_TIMEOUT_S = 300;
     private final Context ctx;
     private final PackageManager pm;
 
+    private final java.util.Map<Integer, Packages> users = new java.util.HashMap<>();
+    private final int user;
+
     Packages(Context ctx) {
+        this(ctx, 0);
+    }
+
+    private Packages(Context ctx, int user) {
         this.ctx = ctx;
         this.pm = ctx.getPackageManager();
+        this.user = user;
+    }
+
+    /** UserHandle for an Android user id (UserHandle.of is not in the public stubs; uid = user * 100000). */
+    static UserHandle handle(int userId) {
+        return UserHandle.getUserHandleForUid(userId * 100000);
+    }
+
+    Context context() {
+        return ctx;
+    }
+
+    /** The instance for Android user {@code userId} (0 = this one). */
+    synchronized Packages forUser(int userId) throws Exception {
+        if (userId == user) return this;
+        if (userId < 0 || userId > 21474) throw new HelperException(ErrorCode.INVALID_REQUEST, String.valueOf(userId), "invalid Android user id");
+        Packages p = users.get(userId);
+        if (p == null) {
+            p = new Packages(userContext(ctx, userId), userId);
+            users.put(userId, p);
+        }
+        return p;
+    }
+
+    private static Context userContext(Context base, int userId) throws Exception {
+        UserHandle h = handle(userId);
+        try {
+            // API 30+ (@SystemApi): createContextAsUser(UserHandle, int)
+            return (Context) Context.class.getMethod("createContextAsUser", UserHandle.class, int.class).invoke(base, h, 0);
+        } catch (NoSuchMethodException e) {
+            // API 29: hidden createPackageContextAsUser(String, int, UserHandle); "android" keeps the system package
+            return (Context) Context.class.getMethod("createPackageContextAsUser", String.class, int.class, UserHandle.class).invoke(base, "android", 0, h);
+        }
     }
 
     AppList list(AppsListRequest req) {
@@ -220,7 +264,7 @@ final class Packages {
         String name = req.getGrant() ? "grantRuntimePermission" : "revokeRuntimePermission";
         Method m = PackageManager.class.getMethod(name, String.class, String.class, UserHandle.class);
         try {
-            m.invoke(pm, pkg, perm, UserHandle.getUserHandleForUid(0));
+            m.invoke(pm, pkg, perm, handle(user));
         } catch (java.lang.reflect.InvocationTargetException e) {
             Throwable c = e.getCause();
             if (c instanceof IllegalArgumentException || c instanceof SecurityException) {
@@ -240,7 +284,7 @@ final class Packages {
         packageInfo(pkg, 0);
         StorageStatsManager ssm = ctx.getSystemService(StorageStatsManager.class);
         if (ssm == null) throw new HelperException(ErrorCode.CAPABILITY_UNAVAILABLE, pkg, "StorageStatsManager is not available");
-        StorageStats st = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg, UserHandle.getUserHandleForUid(0));
+        StorageStats st = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg, handle(user));
         AppStorage.Builder b = AppStorage.newBuilder()
                 .setPackage(pkg)
                 .setAppBytes(st.getAppBytes())
@@ -254,7 +298,8 @@ final class Packages {
         PackageInfo pi = packageInfo(pkg, 0);
         refuseProtected(pi, "force-stop");
         ActivityManager am = ctx.getSystemService(ActivityManager.class);
-        // hidden ActivityManager.forceStopPackage(String), what Settings > Force stop uses
+        // hidden ActivityManager.forceStopPackage(String), what Settings > Force stop uses; it stops
+        // the package for this instance's user (forceStopPackageAsUser(pkg, ctx.getUserId()))
         ActivityManager.class.getMethod("forceStopPackage", String.class).invoke(am, pkg);
         return AppOpResult.newBuilder().setPackage(pkg).setMessage("force-stopped").build();
     }
@@ -265,7 +310,7 @@ final class Packages {
         try {
             return pm.getPackageInfo(pkg, flags | PackageManager.MATCH_DISABLED_COMPONENTS | PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS);
         } catch (PackageManager.NameNotFoundException e) {
-            throw new HelperException(ErrorCode.NOT_FOUND, pkg, "package is not installed");
+            throw new HelperException(ErrorCode.NOT_FOUND, pkg, user == 0 ? "package is not installed" : "package is not installed for user " + user);
         }
     }
 

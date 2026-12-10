@@ -45,6 +45,8 @@ final class Backups {
     /** Options of a backup run. */
     static final class Options {
         boolean external, obb, cache, noStop;
+        /** Android user whose apps are backed up (0 = main user). */
+        int user;
     }
 
     /** One restore: the document and what its manifest says. */
@@ -91,6 +93,7 @@ final class Backups {
         if (o.obb) b.append(" --obb");
         if (o.cache) b.append(" --include-cache");
         if (o.noStop) b.append(" --no-stop");
+        if (o.user != 0) b.append(" --user ").append(o.user);
         return b.toString();
     }
 
@@ -151,7 +154,7 @@ final class Backups {
 
     static BackupCreateInfo create(DaemonClient c, String pkg, Options o, OutputStream out, Consumer<Long> progress) throws Exception {
         BackupCreateRequest req = BackupCreateRequest.newBuilder().setPackage(pkg).setIncludeExternal(o.external).setIncludeObb(o.obb)
-                .setIncludeCache(o.cache).setNoStop(o.noStop).setCompressionLevel(3).build();
+                .setIncludeCache(o.cache).setNoStop(o.noStop).setCompressionLevel(3).setUser(o.user).build();
         long[] got = {0};
         Response r = c.callDownload("backup.create", Request.newBuilder().setBackupCreate(req), d -> {
             out.write(d);
@@ -168,19 +171,24 @@ final class Backups {
 
     /** Picks .rzb documents, shows their manifests and the options, confirms, restores. */
     static void restore(MainActivity a) {
+        restore(a, 0);
+    }
+
+    /** Restores into Android user {@code user} (0 = main user). */
+    static void restore(MainActivity a, int user) {
         a.openDocuments(new String[]{"application/octet-stream", "application/gzip", "application/x-gzip", "*/*"}, uris -> {
             Ui.toast(a, "Reading " + uris.size() + " file(s)…");
             BG.execute(() -> {
                 List<Picked> l = new ArrayList<>();
                 for (Uri u : uris) l.add(readManifest(a, u));
                 Daemon.post(() -> {
-                    if (!a.isDestroyed()) confirmRestore(a, l);
+                    if (!a.isDestroyed()) confirmRestore(a, l, user);
                 });
             });
         });
     }
 
-    private static void confirmRestore(MainActivity a, List<Picked> picked) {
+    private static void confirmRestore(MainActivity a, List<Picked> picked, int user) {
         StringBuilder msg = new StringBuilder();
         List<Picked> good = new ArrayList<>();
         for (Picked p : picked) {
@@ -206,8 +214,9 @@ final class Backups {
         opts.addView(reinstall);
         opts.addView(downgrade);
         opts.addView(force);
+        if (user != 0) msg.append("\n\nInto Android user ").append(user).append(".");
         Ui.confirm(a, "Restore " + good.size() + " backup(s)?", msg.toString(), opts, "Restore", true, () -> {
-            BackupRestoreRequest.Builder base = BackupRestoreRequest.newBuilder()
+            BackupRestoreRequest.Builder base = BackupRestoreRequest.newBuilder().setUser(user)
                     .setDataOnly(mode.getSelectedItemPosition() == 1).setApkOnly(mode.getSelectedItemPosition() == 2)
                     .setReinstall(reinstall.isChecked()).setAllowDowngrade(downgrade.isChecked()).setForce(force.isChecked());
             runRestore(a, good, base);
@@ -225,6 +234,7 @@ final class Backups {
         if (base.getReinstall()) cli.append(" --reinstall");
         if (base.getAllowDowngrade()) cli.append(" --allow-downgrade");
         if (base.getForce()) cli.append(" --force");
+        if (base.getUser() != 0) cli.append(" --user ").append(base.getUser());
         cli.append(" --confirm");
         job[0] = a.job(Daemon.caps("backup"), RESTORE_TIMEOUT_MS, c -> {
             Daemon.need(c, "backup", "backup.restore", cli.toString());

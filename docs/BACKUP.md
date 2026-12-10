@@ -15,6 +15,9 @@ rhizome backup <pkg...> [-o dir] [--no-stop] [--external] [--obb] [--include-cac
 rhizome backup --all-user [-o dir]
 rhizome backup inspect <file> [--entries N]          # offline: manifest + verify every checksum
 rhizome restore <file...> [--reinstall] [--force] [--data-only|--apk-only] [--allow-downgrade] [--allow-system] --confirm
+rhizome users                                        # Android users (ids for --user)
+rhizome backup <pkg...> --user 10                    # back up from Android user 10 (default 0)
+rhizome restore <file> --user 10 --confirm           # restore into user 10 (may differ from the source)
 ```
 
 - Files are named `<pkg>-<versionCode>-<YYYYMMDD-HHMMSS>.rzb` (UTC). The archive is first written
@@ -55,10 +58,10 @@ in this order:
    and SHA-256 are already in the manifest.
 3. `data/<part>/<relative path>`: the app data. Each part's entries are contiguous, and the parts
    come in the order the manifest lists them. Parts:
-   - `ce` (`/data/user/0/<pkg>`)
-   - `de` (`/data/user_de/0/<pkg>`)
-   - `external` (`/data/media/0/Android/data/<pkg>`, optional)
-   - `obb` (`/data/media/0/Android/obb/<pkg>`, optional)
+   - `ce` (`/data/user/<user>/<pkg>`)
+   - `de` (`/data/user_de/<user>/<pkg>`)
+   - `external` (`/data/media/<user>/Android/data/<pkg>`, optional)
+   - `obb` (`/data/media/<user>/Android/obb/<pkg>`, optional)
 4. `rhizome-checksums.json`: the **trailer**:
    `{format_version, manifest_sha256, parts:[{name, entries, bytes, sha256}], warnings}`.
 
@@ -74,7 +77,7 @@ never knows the final size in advance; `estimated_bytes` comes from a walk done 
 | `format`, `format_version` | `"rhizome-backup"`, `1` |
 | `package`, `label`, `version_code`, `version_name` | the app at backup time |
 | `signing_cert_sha256` | SHA-256 (hex) of the app's signing certificate(s) |
-| `uid`, `user` | uid at backup time (informational); Android user (always 0 for now) |
+| `uid`, `user` | uid at backup time (informational); Android user the backup was made from |
 | `system_app`, `target_sdk`, `min_sdk` | from PackageManager |
 | `android_sdk`, `android_release`, `device_model` | the source device |
 | `created_at_ms`, `created_by` | creation time (Unix ms), `rhizome <version>` |
@@ -232,15 +235,54 @@ Both the daemon and the CLI apply these rules, and the manager does not offer th
   - Restore re-owns everything to the current uid.
 - **Runtime permissions, notification channels, app ops, default-app roles and battery
   settings** belong to the system, not to the app's data, and are not restored.
-- **Multi-user**: only Android user 0 for now. The `user` field exists in the requests and the
-  manifest, so other users can be added without a format change.
+- **Multi-user** (see [below](#multi-user)): the target user must exist and be **unlocked**
+  (credential-encrypted storage is unreadable until the user has unlocked once since boot).
+  Work profiles are users too (`rhizome users` shows them with type `profile`).
 - **Integrity, not authenticity**: the checksums detect damage and naive tampering. They do not
   prove who made the archive, since anyone can rebuild them. Restore only archives you made
   yourself or trust. Treat `.rzb` files like passwords: they contain session cookies and tokens.
 - A backup made with `--no-stop` can be inconsistent (for example, a database half-written).
 
+## Multi-user
+
+`backup.create`, `backup.restore`, `apps.list`, `apps.info` and `apps.stop` take an Android user
+id (`user`, default 0; CLI `--user N`, at most 21474 = `UserHandle.MAX_SECONDARY_USER_ID`).
+`users.list` (`packages.read`) lists the users: id, name, running, unlocked, type (`system`,
+`full`, `guest`, `profile`, `managed_profile`).
+
+- Paths are those of user N (`/data/user/N`, `/data/user_de/N`, `/data/media/N`).
+- The uid is the app's uid **in that user** (`N * 100000 + appId`), read from PackageManager in a
+  context of that user; restore re-owns everything to it. The cache gid follows libcutils
+  (`multiuser_get_cache_gid(N, appId)`); external/obb gids (`ext_data_rw`, `ext_obb_rw`) have no
+  per-user offset (vold), so they are the same for every user.
+- The framework helper acts as user N through a user context: `Context.createContextAsUser`
+  (API 30+), else the hidden `createPackageContextAsUser("android", 0, user)` (API 29).
+  PackageManager, PackageInstaller and `ActivityManager.forceStopPackage` then act for that user,
+  so restore installs the APKs **for user N only**.
+- A backup records the user it came from. Restoring into another user is allowed and reported as
+  a warning (app data is not user-specific, but an app may cache the user id).
+- **Old daemons** ignore the `user` field and would act on user 0, so the CLI sends `--user`
+  only after checking that the daemon offers `users.list` (and refuses otherwise). The manager
+  shows a user picker on the Backup screen only when `users.list` returns more than one user.
+- Not per-user yet: `apps.install`, `apps.uninstall`, `apps.enable`/`disable` and permission
+  changes act on user 0 (or all users, as PackageManager does). Rhizome's Shizuku server has its
+  own multi-user handling ([SHIZUKU](SHIZUKU.md)).
+- Shared OBB: on some Android versions `/data/media/N/Android/obb` of a secondary user is a bind
+  mount of user 0's (not verified on a device); an obb part restored there then lands in user
+  0's folder. Leave `--obb` off for secondary users when in doubt.
+
 ## Research notes (sources)
 
+- Multi-user (AOSP, `refs/heads/main`): `ContextImpl.createContextAsUser` /
+  `createPackageContextAsUser`, `ApplicationPackageManager` (uses `mContext.getUserId()`),
+  `ActivityManager.forceStopPackage` → `forceStopPackageAsUser(pkg, mContext.getUserId())`,
+  `UserManager.getAliveUsers()` / `getUsers()` (hidden/test API, read by reflection),
+  `UserInfo` flags (`FLAG_GUEST` 0x4, `FLAG_MANAGED_PROFILE` 0x20, `FLAG_FULL` 0x400,
+  `FLAG_SYSTEM` 0x800, `FLAG_PROFILE` 0x1000), `UserHandle.MAX_SECONDARY_USER_ID` = 21474,
+  vold `Utils.cpp` (`AID_EXT_DATA_RW` / `AID_EXT_OBB_RW` without a user offset):
+  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/app/ContextImpl.java
+  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/content/pm/UserInfo.java
+  https://android.googlesource.com/platform/system/vold/+/refs/heads/main/Utils.cpp
 - Cache gid: libcutils `multiuser_get_cache_gid(user, appId) = multiuser_get_uid(user, (appId -
   AID_APP_START) + AID_CACHE_GID_START)`:
   https://android.googlesource.com/platform/system/core/+/refs/heads/main/libcutils/multiuser.cpp

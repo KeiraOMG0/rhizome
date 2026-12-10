@@ -32,7 +32,15 @@ pub const ADVANCEABLE: &[Capability] = &[
     Capability::KernelInterface,
     Capability::Terminal,
     Capability::TerminalRoot,
+    // Dangerous daemon settings (docs/SETTINGS.md); by name only, like the terminal.
+    Capability::SettingsAdvanced,
 ];
+
+/// Whether `cap` may be listed only by name ("all" leaves it out): the advanced tier (the
+/// terminal) and `settings.advanced` (it can switch the terminal on in the daemon config).
+pub fn by_name_only(cap: &Capability) -> bool {
+    cap.tier() == Tier::Advanced || *cap == Capability::SettingsAdvanced
+}
 
 /// Stored list entry meaning "every root module's `mod.<package>`".
 pub const ALL_MODULES: &str = "mod.*";
@@ -106,7 +114,7 @@ pub fn available() -> Vec<String> {
 /// What "all" (or an empty list) means: [`available`] without the advanced-tier capabilities
 /// (the terminal), which must be named one by one.
 pub fn default_list() -> Vec<String> {
-    let mut v: Vec<String> = ADVANCEABLE.iter().filter(|c| c.tier() != Tier::Advanced).map(|c| c.as_str().to_string()).chain([ALL_MODULES.to_string()]).collect();
+    let mut v: Vec<String> = ADVANCEABLE.iter().filter(|c| !by_name_only(c)).map(|c| c.as_str().to_string()).chain([ALL_MODULES.to_string()]).collect();
     v.sort();
     v
 }
@@ -238,6 +246,14 @@ mod tests {
         let base = caps(&["device.read"]);
         assert_eq!(st.manager_allowed(&base, &caps(&["device.read"])), base);
         assert_eq!(st.manager_allowed(&base, &caps(&["terminal"])), caps(&["device.read", "terminal"]));
+    }
+
+    #[test]
+    fn settings_advanced_only_by_name() {
+        assert!(available().iter().any(|c| c == "settings.advanced"));
+        assert!(!default_list().iter().any(|c| c == "settings.advanced"));
+        assert!(!on(&["all"]).permits(&Capability::SettingsAdvanced));
+        assert!(on(&["settings.advanced"]).permits(&Capability::SettingsAdvanced));
     }
 
     #[test]

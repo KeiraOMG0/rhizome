@@ -52,7 +52,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &AppsCmd, timeout: Duration, log: &d
             ("apps.permission", "packages.manage")
         }
         AppsCmd::Storage { .. } => ("apps.storage", "packages.read"),
-        AppsCmd::Stop { package, confirm } => {
+        AppsCmd::Stop { package, confirm, .. } => {
             require_confirm("apps.stop", *confirm, package)?;
             ("apps.stop", "process.control")
         }
@@ -63,10 +63,15 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &AppsCmd, timeout: Duration, log: &d
     // Long reads: listing loads every app's label; installs run dexopt.
     let call_timeout = if op == "apps.install" { Duration::from_secs(360) } else { timeout.max(Duration::from_secs(90)) };
     let mut client = connect(cli, adb, &dev.serial, &[cap], call_timeout)?;
+    let user = match cmd {
+        AppsCmd::List { user, .. } | AppsCmd::Info { user, .. } | AppsCmd::Permissions { user, .. } | AppsCmd::Stop { user, .. } => *user,
+        _ => 0,
+    };
+    crate::users::require_multi_user(&mut client, op, user, log)?;
 
     let body = match cmd {
-        AppsCmd::List { system } => Body::AppsList(v1::AppsListRequest { include_system: *system }),
-        AppsCmd::Info { package } => Body::AppInfo(v1::AppInfoRequest { package: package.clone() }),
+        AppsCmd::List { system, user } => Body::AppsList(v1::AppsListRequest { include_system: *system, user: *user }),
+        AppsCmd::Info { package, user } => Body::AppInfo(v1::AppInfoRequest { package: package.clone(), user: *user }),
         AppsCmd::Install { apk, downgrade, .. } => {
             // Upload with adb's sync protocol, then install from the device path; the helper
             // deletes the upload afterwards (also on failure).
@@ -78,7 +83,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &AppsCmd, timeout: Duration, log: &d
         AppsCmd::Uninstall { package, keep_data, .. } => Body::AppUninstall(v1::AppUninstallRequest { package: package.clone(), keep_data: *keep_data }),
         AppsCmd::Enable { package, .. } => Body::AppSetEnabled(v1::AppSetEnabledRequest { package: package.clone(), enabled: true }),
         AppsCmd::Disable { package, .. } => Body::AppSetEnabled(v1::AppSetEnabledRequest { package: package.clone(), enabled: false }),
-        AppsCmd::Permissions { package } => Body::AppInfo(v1::AppInfoRequest { package: package.clone() }),
+        AppsCmd::Permissions { package, user } => Body::AppInfo(v1::AppInfoRequest { package: package.clone(), user: *user }),
         AppsCmd::PermGrant { package, permission, .. } => {
             Body::AppPermissionSet(v1::AppPermissionSetRequest { package: package.clone(), permission: permission.clone(), grant: true })
         }
@@ -86,7 +91,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &AppsCmd, timeout: Duration, log: &d
             Body::AppPermissionSet(v1::AppPermissionSetRequest { package: package.clone(), permission: permission.clone(), grant: false })
         }
         AppsCmd::Storage { package } => Body::AppStorage(v1::AppStorageRequest { package: package.clone() }),
-        AppsCmd::Stop { package, .. } => Body::AppStop(v1::AppStopRequest { package: package.clone() }),
+        AppsCmd::Stop { package, user, .. } => Body::AppStop(v1::AppStopRequest { package: package.clone(), user: *user }),
     };
 
     match client.call(op, Some(body), log)? {

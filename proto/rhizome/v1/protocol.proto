@@ -172,6 +172,10 @@ message Request {
     BackupInspectRequest backup_inspect = 102; // op "backup.inspect" (backup; upload stream, or a device path)
     // Internal: daemon -> framework helper only (operation "backup.install", never routed for clients).
     BackupInstallRequest backup_install = 103;
+    // 190-199: daemon settings and users (docs/SETTINGS.md, docs/BACKUP.md "Multi-user").
+    SettingsGetRequest settings_get = 190;       // op "settings.get"  (device.read)
+    SettingsSetRequest settings_set = 191;       // op "settings.set"  (grants.manage; dangerous keys also settings.advanced)
+    UsersListRequest users_list = 192;           // op "users.list"    (packages.read)
   }
 }
 
@@ -231,6 +235,8 @@ message Response {
     BackupRestoreResult backup_restore = 101;   // answer to backup.restore
     BackupInspectResult backup_inspect = 102;   // answer to backup.inspect
     // 103-109 reserved for backup
+    SettingsList settings = 190;          // answer to settings.get / settings.set
+    UserList users = 191;                 // answer to users.list
   }
 }
 
@@ -353,6 +359,7 @@ message DeviceInfo {
 
 message AppsListRequest {
   bool include_system = 1;   // default: user-installed apps only
+  uint32 user = 2;           // Android user (0 = the main user); see users.list
 }
 
 message AppSummary {
@@ -374,6 +381,7 @@ message AppList {
 
 message AppInfoRequest {
   string package = 1;
+  uint32 user = 2;           // Android user (0 = the main user); uid/data_dir are that user's
 }
 
 message AppPermission {
@@ -444,6 +452,7 @@ message AppStorage {
 // Force-stop an app (ActivityManager.forceStopPackage), like Settings > Force stop.
 message AppStopRequest {
   string package = 1;
+  uint32 user = 2;           // Android user (0 = the main user)
 }
 
 // ---- Processes (M3). Read from /proc by the daemon itself (kernel interface, no `ps`).
@@ -1412,13 +1421,13 @@ message RescueResult {
 // ---- App backup & restore. Capability `backup` (dangerous: backups hold app secrets and
 // tokens; restore replaces an app's data). Detected when the daemon runs as root and the
 // framework helper is installed. Archive format: docs/BACKUP.md (".rzb", gzip'ed tar with a
-// manifest first and per-part checksums last). User 0 only for now (the `user` fields are
-// there for multi-user; anything else is refused). Never for Rhizome's own packages, root
+// manifest first and per-part checksums last). Any Android user (`user`; users.list lists
+// them); a restore may target another user than the backup's. Never for Rhizome's own packages, root
 // provider managers and the adb bridge app; system apps only with allow_system.
 
 message BackupCreateRequest {
   string package = 1;
-  uint32 user = 2;               // Android user; only 0 is supported
+  uint32 user = 2;               // Android user (0 = main user; see users.list)
   bool no_stop = 3;              // do not force-stop the app first (copy may be inconsistent)
   bool include_external = 4;     // Android/data/<pkg> (read on the lower filesystem /data/media)
   bool include_obb = 5;          // Android/obb/<pkg>
@@ -1446,7 +1455,7 @@ message BackupCreateInfo {
 // installed when needed, data extracted into staging directories, and swapped in only after
 // the trailer's checksums matched. Any failure leaves the app's data as it was.
 message BackupRestoreRequest {
-  uint32 user = 1;               // only 0
+  uint32 user = 1;               // Android user to restore into (0 = main user); may differ from the backup's
   bool reinstall = 2;            // install the backup's APKs even though the app is installed
   bool force = 3;                // restore data although the installed app's signer differs
   bool data_only = 4;
@@ -1511,4 +1520,64 @@ message BackupInstallRequest {
   repeated string apk_paths = 1; // base.apk first
   bool allow_downgrade = 2;
   string package = 3;            // expected package name (the session refuses another)
+  uint32 user = 4;               // Android user to install for (0 = the main user)
+}
+
+// ---- Daemon settings (docs/SETTINGS.md). A whitelisted set of keys of the daemon config
+// (/data/adb/rhizome/config) can be read and changed through the daemon; the file stays the
+// single source of truth and a change applies when the daemon next starts. Each key has a
+// class that decides who may change it in which direction:
+//   "standard"      grants.manage (host, root, the manager)
+//   "dangerous"     turning it on also needs the dangerous capability settings.advanced
+//                   (host/root by naming it; the manager only through advanced mode, by name);
+//                   turning it off needs only grants.manage
+//   "restrict_only" the manager may only make it more restrictive; host/root either way
+//   "host_only"     host and root only (with settings.advanced to turn it on); never the manager
+// Keys not in the list (source.<topic>, reserved keys) are refused.
+
+message SettingsGetRequest {}
+
+message SettingsSetRequest {
+  string key = 1;                // e.g. "terminal.enabled"
+  string value = 2;              // as written in the config file, e.g. "true", "debug", "30"
+}
+
+message SettingEntry {
+  string key = 1;
+  string value = 2;              // value in the config file now (the default when not set)
+  string running = 3;            // value the running daemon uses (read at its start)
+  string default_value = 4;
+  string kind = 5;               // "bool", "int", "enum"
+  string allowed = 6;            // "true,false", "1-64", "error,warn,info,debug"
+  string class = 7;              // "standard", "dangerous", "restrict_only", "host_only"
+  string description = 8;
+  bool settable = 9;             // this session may change it in at least one direction
+  bool set_in_file = 10;         // the file has an active line for it (else the default applies)
+  string note = 11;              // why it is not settable (or only one way) for this session
+}
+
+message SettingsList {
+  repeated SettingEntry settings = 1;
+  string config_path = 2;
+  bool writable = 3;             // the daemon has a config file it may rewrite
+  bool restart_required = 4;     // some value differs from what the running daemon uses
+  repeated string problems = 5;  // config problems found when reading the file now
+  string changed_key = 6;        // settings.set: the key changed (empty for settings.get)
+}
+
+// ---- Android users (multi-user; docs/BACKUP.md "Multi-user"). From UserManager through the
+// framework helper.
+
+message UsersListRequest {}
+
+message UserEntry {
+  uint32 id = 1;                 // 0 = the main (system) user
+  string name = 2;
+  bool running = 3;
+  bool unlocked = 4;             // credential-encrypted storage available (/data/user/<id>)
+  string type = 5;               // "full", "profile", "managed_profile", "guest", "system" (best effort)
+}
+
+message UserList {
+  repeated UserEntry users = 1;
 }

@@ -40,6 +40,7 @@ mod procs;
 mod provider;
 mod rescue;
 mod rotate;
+mod settings;
 mod terminal;
 #[cfg(unix)]
 mod server;
@@ -169,6 +170,8 @@ mod unix_main {
         rescue: crate::rescue::Rescue,
         /// App backup & restore: backup.create / backup.restore / backup.inspect.
         backup: crate::backup::Backup,
+        /// Daemon settings: settings.get / settings.set (docs/SETTINGS.md).
+        settings: crate::settings::Settings,
     }
 
     impl DeviceBackend for Backend {
@@ -203,7 +206,7 @@ mod unix_main {
                 return Err(ApiError::new(ErrorCode::CapabilityUnavailable, &req.operation, "framework helper is not installed").backend("packagemanager"));
             };
             let r = h.call(req, helper::timeout_override(&req.operation).unwrap_or(h.spec().default_call_timeout));
-            if req.operation != "apps.list" && req.operation != "apps.info" {
+            if !matches!(req.operation.as_str(), "apps.list" | "apps.info" | "users.list") {
                 match &r {
                     Ok(_) => info!("{} ok", req.operation),
                     Err(e) => warn!("{} failed: {} {}", req.operation, e.code.as_str(), e.reason),
@@ -403,6 +406,21 @@ mod unix_main {
             }
             r
         }
+        fn settings(&self, req: &v1::Request, peer_class: &str, granted: &CapabilitySet) -> Result<v1::response::Result, ApiError> {
+            let adv = granted.contains(&Capability::SettingsAdvanced);
+            let r = match &req.body {
+                Some(v1::request::Body::SettingsSet(b)) => {
+                    let r = self.settings.set(b, peer_class, adv);
+                    match &r {
+                        Ok(_) => info!("settings.set {} = {} by {peer_class} (applies when the daemon restarts)", b.key, b.value),
+                        Err(e) => warn!("settings.set {} by {peer_class} refused: {} {}", b.key, e.code.as_str(), e.reason),
+                    }
+                    r
+                }
+                _ => self.settings.get(peer_class, adv),
+            };
+            r.map(v1::response::Result::Settings)
+        }
         fn capability_reason(&self, cap: &Capability) -> String {
             crate::capinfo::reason(cap, self.snap.evidence.euid == 0)
         }
@@ -587,6 +605,10 @@ mod unix_main {
             if cfg.terminal.root_enabled() {
                 snap.detected.insert(Capability::TerminalRoot);
             }
+            // Dangerous daemon settings (docs/SETTINGS.md): needs a config file to rewrite.
+            if args.config.is_some() {
+                snap.detected.insert(Capability::SettingsAdvanced);
+            }
         }
         if log_dir.is_some() {
             snap.detected.insert(Capability::LogsRead);
@@ -761,7 +783,8 @@ mod unix_main {
             android_release: snap.facts.android_release.clone(),
             model: snap.facts.model.clone(),
         });
-        let backend = Arc::new(Backend { name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
+        let settings = crate::settings::Settings::new(args.config.clone(), cfg.clone());
+        let backend = Arc::new(Backend { settings, name: prov.name(), snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw: crate::fswrite::FsWrite { allow_protected: cfg.files_allow_protected, ..Default::default() }, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
 
         if args.stdio {
             // The caller already had to be root to exec us as root; trust as Root.

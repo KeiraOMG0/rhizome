@@ -3,6 +3,17 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
+## Unreleased (v0.11 gaps)
+
+- Daemon settings: `settings.get` / `settings.set` (new dangerous capability
+  `settings.advanced`), manager More › Settings, `rhizome settings` ([SETTINGS](docs/SETTINGS.md)).
+- Opt-in update check in the manager (off by default) and `rhizome update check`
+  ([UPDATES](docs/UPDATES.md)).
+- Multi-user: `users.list`, `--user N` for `backup`, `restore` and `apps list/info/permissions/stop`;
+  user picker in the manager's Backup screen ([BACKUP § Multi-user](docs/BACKUP.md#multi-user)).
+- Module developer kit: `examples/module-template`, `examples/store-pages`,
+  [MODULE_AUTHORS](docs/MODULE_AUTHORS.md).
+
 ## v0.10.0 (2026-12-03)
 
 New:
