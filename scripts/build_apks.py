@@ -257,7 +257,7 @@ def bundle_module(abi: str) -> pathlib.Path:
     DIST.mkdir(exist_ok=True)
     zip_path = DIST / f"rhizome-module-v{VERSION}{'' if arch == 'arm64' else '-' + abi}.zip"
     build_module.build_zip(zip_path, ROOT / "module", daemon.read_bytes(), (BUILD / "helper.jar").read_bytes(), arch,
-                           (BUILD / "shizuku-server.jar").read_bytes())
+                           (BUILD / "shizuku-server.jar").read_bytes(), SLIM_MANAGER.read_bytes())
     problems = build_module.check_zip(zip_path)
     if problems:
         sys.exit("module zip check failed: " + "; ".join(problems))
@@ -290,7 +290,13 @@ def bundled_daemons():
     return out
 
 
-def build_app(name, android_jar, bt, proto_jar, gen, ks, pw, assets=None):
+# The manager the module installs (module/service.sh): no bundled module zip (it would contain
+# itself) and no no-root daemon (the module is for rooted phones). Shipped in the zip as
+# app/rhizome-manager.apk; scripts/build_module.py picks it up from here.
+SLIM_MANAGER = BUILD / "rhizome-manager-slim.apk"
+
+
+def build_app(name, android_jar, bt, proto_jar, gen, ks, pw, assets=None, slim=False):
     src = [APPS / name / "src", APPS / "common" / "src"]
     if name == "manager":
         # No-root mode: the daemon runs the framework helper from the manager APK itself
@@ -305,7 +311,7 @@ def build_app(name, android_jar, bt, proto_jar, gen, ks, pw, assets=None):
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as z:
         for d in sorted(dex.glob("*.dex")):
             z.write(d, d.name)
-        if name == "manager":
+        if name == "manager" and not slim:
             daemons = bundled_daemons()
             for entry, path in daemons:
                 z.write(path, entry)
@@ -315,7 +321,8 @@ def build_app(name, android_jar, bt, proto_jar, gen, ks, pw, assets=None):
     aligned = work / "aligned.apk"
     run([tool(bt, "zipalign"), "-p", "-f", "4", unsigned, aligned])
     DIST.mkdir(exist_ok=True)
-    out = DIST / f"rhizome-{name}-v{VERSION}.apk"
+    out = SLIM_MANAGER if slim else DIST / f"rhizome-{name}-v{VERSION}.apk"
+    out.parent.mkdir(parents=True, exist_ok=True)
     # The password goes through the environment, never argv: argv shows up in error messages
     # (CalledProcessError) and in other processes' view of the command line.
     os.environ["RHIZOME_KS_PASS"] = pw
@@ -350,6 +357,8 @@ def main() -> int:
     print(f"manager certificate SHA-256: {cert} -> module/manager.cert (rebuild the module)")
     build_helper(android_jar, bt, proto_jar, gen)
     build_shizuku(android_jar, bt, proto_jar, gen)
+    # The slim manager first: the module zip carries it, and the full manager carries the zip.
+    build_app("manager", android_jar, bt, proto_jar, gen, ks, pw, slim=True)
     assets = bundle_module(args.bundle_module) if args.bundle_module else None
     for app in ("manager", "demo", "example-module", "shizuku-test"):
         build_app(app, android_jar, bt, proto_jar, gen, ks, pw, assets if app == "manager" else None)

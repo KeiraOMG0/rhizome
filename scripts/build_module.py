@@ -29,6 +29,9 @@ MODULE = ROOT / "module"
 ABIS = {"arm64-v8a": ("aarch64-linux-android", "arm64"), "x86_64": ("x86_64-linux-android", "x64")}
 HELPER = ROOT / "build" / "apps" / "helper.jar"  # from scripts/build_apks.py
 SHIZUKU = ROOT / "build" / "apps" / "shizuku-server.jar"  # from scripts/build_apks.py (docs/SHIZUKU.md)
+# The manager the module installs after boot when it is missing or older (module/service.sh).
+MANAGER = ROOT / "build" / "apps" / "rhizome-manager-slim.apk"  # from scripts/build_apks.py
+MANAGER_ENTRY = "app/rhizome-manager.apk"
 MIN_API = "29"  # Android 10; bionic property callback API needs >= 26
 
 INSTALLER = "META-INF/com/google/android/update-binary"
@@ -71,7 +74,8 @@ def add(z: zipfile.ZipFile, name: str, data: bytes) -> None:
     z.writestr(info, data)
 
 
-def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: bytes, arch: str = "arm64", shizuku: bytes = None) -> None:
+def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: bytes, arch: str = "arm64", shizuku: bytes = None,
+              manager: bytes = None) -> None:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(module.rglob("*")):
             if f.is_dir() or f.name == ".gitkeep":
@@ -81,6 +85,8 @@ def build_zip(out: pathlib.Path, module: pathlib.Path, daemon: bytes, helper: by
         add(z, "bin/helper.jar", helper)
         if shizuku is not None:
             add(z, "bin/shizuku-server.jar", shizuku)  # optional: capability `shizuku` needs it
+        if manager is not None:
+            add(z, MANAGER_ENTRY, manager)  # optional: installed by service.sh
         if arch != "arm64":
             add(z, "bin/ARCH", (arch + "\n").encode())
 
@@ -119,6 +125,17 @@ def check_zip(path: pathlib.Path) -> list:
                 line = line.strip()
                 if line and not line.startswith("#") and not line.startswith("allow "):
                     problems.append(f"sepolicy.rule: only allow statements are expected: {line!r}")
+        if MANAGER_ENTRY in infos:
+            import io
+            try:
+                with zipfile.ZipFile(io.BytesIO(z.read(MANAGER_ENTRY))) as apk:
+                    names = set(apk.namelist())
+                if "AndroidManifest.xml" not in names:
+                    problems.append(f"{MANAGER_ENTRY} is not an APK")
+                if any(n.startswith("assets/rhizome-module") for n in names):
+                    problems.append(f"{MANAGER_ENTRY} must be the slim manager (no bundled module zip)")
+            except zipfile.BadZipFile:
+                problems.append(f"{MANAGER_ENTRY} is not an APK")
         if "bin/ARCH" in infos and z.read("bin/ARCH").strip() not in (b"arm64", b"x64"):
             problems.append("bin/ARCH must be arm64 or x64")
         if "customize.sh" in infos and b'rm -f "$MODPATH/sepolicy.rule"' not in z.read("customize.sh"):
@@ -178,7 +195,10 @@ def main() -> int:
     if not SHIZUKU.is_file():
         print(f"missing {SHIZUKU}; run scripts/build_apks.py first", file=sys.stderr)
         return 1
-    build_zip(out, MODULE, bin_path.read_bytes(), HELPER.read_bytes(), arch, SHIZUKU.read_bytes())
+    manager = MANAGER.read_bytes() if MANAGER.is_file() else None
+    if manager is None:
+        print(f"note: {MANAGER} not built (scripts/build_apks.py); the zip will not install the manager")
+    build_zip(out, MODULE, bin_path.read_bytes(), HELPER.read_bytes(), arch, SHIZUKU.read_bytes(), manager)
     problems = check_zip(out)
     for p in problems:
         print(f"FAIL: {p}", file=sys.stderr)

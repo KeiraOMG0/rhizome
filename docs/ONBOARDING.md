@@ -45,6 +45,33 @@ in this order:
    `https://github.com/KeiraOMG0/rhizome/releases/latest` in the browser (needs no INTERNET
    permission; the manager already has it for the store, nothing changed).
 
+### Manager installed by the module
+
+Since v0.12 the module zip also carries the manager, so flashing the zip is enough: after the
+next boot the matching manager is on the phone. What it ships is the **slim manager**
+(`app/rhizome-manager.apk`, about 0.9 MB): the same app, same version and signing key, but
+without the bundled module zip (it would have to contain itself) and without no-root mode's
+daemon library (the module is for rooted phones). The release's `rhizome-manager-vX.Y.Z.apk`
+remains the full build.
+
+`module/service.sh` (`install_manager`), after `sys.boot_completed`, in its own background job so
+it never delays the daemon:
+
+- Installs when the manager is missing or its `versionCode` is lower than the module's
+  (`pm list packages --show-versioncode`), streamed with `pm install -r -S <size>` from stdin
+  (system_server cannot read `/data/adb`).
+- At most once per module version: it writes the version to `/data/adb/rhizome/manager_installed_for`,
+  so a manager you uninstall stays uninstalled until the next module update.
+- Never downgrades, never uninstalls, and never replaces a manager signed with another key:
+  `pm` refuses that with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` and the module logs it and leaves
+  the app alone (the daemon would not trust that app anyway; its certificate is pinned in
+  `manager.cert`).
+- Off switch: `touch /data/adb/rhizome/no_manager_install`.
+- Every decision is logged in `supervisor.log` (`manager: ...`).
+
+Verified on the Android 16 emulator: older version updated, missing installed, current left
+alone, uninstalled stays uninstalled, opt-out honoured, a differently signed APK refused.
+
 ### Root manager apps
 
 Known packages (`RootApps.java`; the same list is in `crates/cli/src/report.rs`):

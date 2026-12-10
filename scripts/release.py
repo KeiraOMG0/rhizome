@@ -97,7 +97,7 @@ def notes(v: str) -> str:
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     m = re.search(rf"^## v{re.escape(v)}\b.*?\n(.*?)(?=^## v|\Z)", text, re.M | re.S)
     body = m.group(1).strip() if m else ""
-    return body + "\n\nInstall: flash `rhizome-module-v{0}.zip` in KernelSU / Magisk / APatch and reboot, then install `rhizome-manager-v{0}.apk`. Verify downloads with `SHA256SUMS.txt`.\n".format(v)
+    return body + "\n\nInstall: flash `rhizome-module-v{0}.zip` in KernelSU / Magisk / APatch and reboot; the module installs the matching manager after the reboot (or install `rhizome-manager-v{0}.apk` yourself). Verify downloads with `SHA256SUMS.txt`.\n".format(v)
 
 
 def sha256(p: pathlib.Path) -> str:

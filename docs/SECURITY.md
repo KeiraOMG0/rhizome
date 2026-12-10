@@ -221,6 +221,12 @@ and MAC addresses, e-mail addresses, serial numbers and account names are remove
 redaction rules in Rust and Java, tested against one shared vector file). Nothing is uploaded:
 the user reads it and decides where to share it ([ONBOARDING](ONBOARDING.md#bug-report)).
 
+## Manager installed by the module
+After boot the module installs the manager it carries (same signing key as the release) when it
+is missing or older, once per module version. It never downgrades, never uninstalls and never
+replaces an app signed with another key (`pm` refuses, the module logs it); the daemon trusts
+only the certificate pinned in `manager.cert` regardless ([ONBOARDING](ONBOARDING.md#manager-installed-by-the-module)).
+
 ## Release signing
 Release APKs are signed in GitHub Actions from repository secrets (keystore and password); the
 workflow checks the signer against the pinned `RHIZOME_MANAGER_CERT_SHA256` before publishing a

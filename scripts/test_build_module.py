@@ -114,6 +114,34 @@ class ModuleZip(unittest.TestCase):
             self.assertEqual((z.getinfo("bin/shizuku-server.jar").external_attr >> 16) & 0o777, 0o644)
         self.assertEqual(bm.check_zip(self.zip), [])
 
+    @staticmethod
+    def apk(*extra):
+        import io
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr("AndroidManifest.xml", b"m")
+            for n in extra:
+                z.writestr(n, b"x")
+        return b.getvalue()
+
+    def test_slim_manager_is_shipped_and_checked(self):
+        bm.build_zip(self.zip, self.copy_module(), b"x", b"y", "arm64", b"PK shizuku", self.apk("classes.dex"))
+        with zipfile.ZipFile(self.zip) as z:
+            self.assertEqual((z.getinfo(bm.MANAGER_ENTRY).external_attr >> 16) & 0o777, 0o644)
+        self.assertEqual(bm.check_zip(self.zip), [])
+        # A manager that carries the module zip would contain itself: refused.
+        bm.build_zip(self.zip, self.copy_module(), b"x", b"y", "arm64", b"PK", self.apk("assets/rhizome-module.zip"))
+        self.assertTrue(any("slim" in p for p in bm.check_zip(self.zip)))
+        bm.build_zip(self.zip, self.copy_module(), b"x", b"y", "arm64", b"PK", b"not a zip")
+        self.assertTrue(any("not an APK" in p for p in bm.check_zip(self.zip)))
+
+    def test_service_installs_manager_safely(self):
+        text = (bm.MODULE / "service.sh").read_text(encoding="utf-8")
+        self.assertIn("pm install -r -S", text)          # update in place, streamed
+        self.assertNotIn("pm install -r -d", text)       # never downgrade
+        self.assertNotIn("pm uninstall", text)           # never uninstall
+        self.assertIn("no_manager_install", text)        # opt-out
+
     def test_customize_removes_rule_on_kernelsu(self):
         text = (bm.MODULE / "customize.sh").read_text(encoding="utf-8")
         self.assertIn('if [ "$KSU" = true ]; then', text)

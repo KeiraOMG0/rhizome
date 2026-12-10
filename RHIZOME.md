@@ -259,6 +259,10 @@ check/setup screen by hand) and in CI on Linux, Windows and macOS.
   (`users`, `--user N`), module template + author guide, store Pages scaffolding.
 - Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed draft releases.
 
+### v0.12 (in progress)
+- The module zip carries a slim manager and installs it after boot when missing or older
+  (docs/ONBOARDING.md#manager-installed-by-the-module); emulator-verified.
+
 ### Not planned
 - **In-process hooking** (Xposed/LSPosed/Vector-style). Owner decision 2026-12-09: too much to maintain; Rhizome
   modules add operations through the daemon and do not hook other apps' code. Use LSPosed/Vector alongside.

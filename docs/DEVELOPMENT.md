@@ -61,7 +61,8 @@ macOS: the CLI is not code-signed or notarized; a downloaded binary may need
 
 ## Build the Android apps (manager + demo)
 ```
-python scripts/build_apks.py    # -> dist/rhizome-{manager,demo,example-module}-v0.11.0.apk, build/apps/helper.jar, module/manager.cert
+python scripts/build_apks.py    # -> dist/rhizome-{manager,demo,example-module}-v0.11.0.apk, build/apps/helper.jar,
+                                #    build/apps/rhizome-manager-slim.apk (shipped in the module zip), module/manager.cert
 python scripts/build_module.py  # rebuild the module: it carries manager.cert and bin/helper.jar
 ```
 No Gradle: protoc (Java lite) → javac → d8 → aapt2 → zipalign → apksigner, from the Android
@@ -125,7 +126,7 @@ small modules, docs updated with architecture changes.
 
 | Asset | Built by |
 |---|---|
-| `rhizome-module-vX.Y.Z.zip` | `scripts/build_apks.py --bundle-module` (needs keys/ for manager.cert; the same zip is bundled in the APK) |
+| `rhizome-module-vX.Y.Z.zip` | `scripts/build_apks.py --bundle-module` (needs keys/ for manager.cert; carries the slim manager as `app/rhizome-manager.apk`; the same zip is bundled in the full manager APK) |
 | `rhizome-manager-vX.Y.Z.apk` | `scripts/build_apks.py --bundle-module` (needs the signing key) |
 | `rhizome-daemon-arm64-vX.Y.Z` | `scripts/build_apks.py --bundle-module` (cargo ndk, arm64-v8a, API 29) |
 | `rhizome-cli-windows-x64-vX.Y.Z.exe` | raw .exe |

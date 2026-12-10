@@ -25,7 +25,7 @@ From the [Releases](../../releases) page:
 
 | File | What it is |
 |---|---|
-| `rhizome-module-vX.Y.Z.zip` | The root module: the daemon (arm64), its helper and the Shizuku server. Install it in KernelSU / Magisk / APatch, then reboot. |
+| `rhizome-module-vX.Y.Z.zip` | The root module: the daemon (arm64), its helper and the Shizuku server. Install it in KernelSU / Magisk / APatch, then reboot. From v0.12 it also installs the matching manager app after the reboot (when it's missing or older). |
 | `rhizome-manager-vX.Y.Z.apk` | The manager app (install like any APK). It carries the matching module zip: if the module is missing, its setup screen lets you save the zip and flash it. |
 | `rhizome-daemon-arm64-vX.Y.Z` | The daemon binary on its own (the module already contains it; for manual setups). |
 | `rhizome-cli-windows-x64-vX.Y.Z.exe` | The computer-side CLI (talks to the phone over stock `adb`). |
@@ -70,6 +70,7 @@ Reports from Magisk and APatch users are very welcome: the checklist is in
 | No-root mode (`rhizome noroot start`) | 🧪 Verified on the emulator from a computer (35 checks); the Shizuku-started path is untested |
 | Settings screen / `rhizome settings`, update check, multi-user backup | 🧪 Settings, users and update check verified on the emulator; multi-user restore untested |
 | Linux / macOS CLI | 🧪 Linux build tested in WSL and CI; macOS builds and passes tests in CI, never run on a real Mac |
+| Module installs the manager app after boot | 🧪 Verified on the emulator (unreleased, v0.12) |
 | Release builds | ✅ Built and signed by GitHub Actions from a tag, with build attestations ([CI](docs/CI.md)) |
 
 ## What still needs doing

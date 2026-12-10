@@ -48,6 +48,37 @@ if [ "$n" -ge 3 ]; then
   exit 0
 fi
 
+# Manager app (app/rhizome-manager.apk, the slim build: docs/ONBOARDING.md#manager-installed-by-the-module).
+# After boot, installs it when it is missing or older than this module, at most once per module
+# version (an uninstalled manager stays uninstalled until the next module update). Never
+# downgrades, never uninstalls, and never replaces a manager signed with another key (pm refuses
+# INSTALL_FAILED_UPDATE_INCOMPATIBLE; the daemon would not trust it either). Opt out:
+# `touch /data/adb/rhizome/no_manager_install`.
+install_manager() {
+  apk="$MODDIR/app/rhizome-manager.apk"
+  pkg=dev.rhizome.manager
+  [ -f "$apk" ] || return 0
+  [ -f "$STATE/no_manager_install" ] && { say "manager: auto-install off ($STATE/no_manager_install)"; return 0; }
+  want=$(grep '^versionCode=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2)
+  case "$want" in '' | *[!0-9]*) say "manager: no versionCode in module.prop; not installing"; return 0 ;; esac
+  [ "$(cat "$STATE/manager_installed_for" 2>/dev/null)" = "$want" ] && return 0
+  have=$(pm list packages --show-versioncode "$pkg" 2>/dev/null | sed -n "s/^package:$pkg versionCode://p" | head -n 1)
+  case "$have" in *[!0-9]*) have= ;; esac
+  if [ -n "$have" ] && [ "$have" -ge "$want" ]; then
+    say "manager: installed version $have is current (module $want)"
+  else
+    # Streamed through stdin: system_server cannot read /data/adb.
+    size=$(wc -c <"$apk")
+    out=$(pm install -r -S "$size" <"$apk" 2>&1)
+    case "$out" in
+      *Success*) say "manager: installed version $want (was ${have:-not installed})" ;;
+      *) say "manager: install failed, leaving it as it is: $(echo "$out" | tr '
+' ' ')"; return 0 ;;
+    esac
+  fi
+  echo "$want" >"$STATE/manager_installed_for"
+}
+
 (
   # Wait for boot to finish (up to 5 minutes, then start anyway).
   i=0
@@ -55,6 +86,8 @@ fi
     sleep 2
     i=$((i + 1))
   done
+  # In its own background job so a slow install never delays the daemon.
+  [ "$(getprop sys.boot_completed)" = "1" ] && (install_manager) &
 
   echo $((n + 1)) >"$GUARD"
   (sleep 180; echo 0 >"$GUARD") &
