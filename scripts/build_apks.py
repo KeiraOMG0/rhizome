@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the Rhizome Android apps (manager + demo + example module) and the root helper without Gradle.
 
-Usage: python scripts/build_apks.py
+Usage: python scripts/build_apks.py [--bundle-module [ABI]]
 Output: dist/rhizome-manager-<v>.apk, dist/rhizome-demo-<v>.apk,
         dist/rhizome-example-module-<v>.apk (docs/MODULES.md), build/apps/helper.jar,
         build/apps/shizuku-server.jar + dist/rhizome-shizuku-test-<v>.apk (docs/SHIZUKU.md),
@@ -13,10 +13,20 @@ Pipeline per app: protoc (Java lite) -> javac -> d8 -> aapt2 link -> add dex -> 
 (android/apps/common/test, plain javac + java, no Android classes). Uses the Android SDK (ANDROID_HOME), a JDK (javac/keytool on PATH) and protoc.
 Downloads protobuf-javalite once into build/deps (SHA-1 checked against Maven Central).
 
+--bundle-module (docs/ONBOARDING.md): also builds the daemon (cargo ndk) and the module zip
+(dist/rhizome-module-v<v>.zip, the same bytes scripts/build_module.py writes) and puts it in the
+manager APK as assets/rhizome-module.zip (+ rhizome-module.properties: version, abi, sha256,
+size), so a user who installed only the app can save the matching module from its setup screen.
+No circular dependency: the zip needs module/manager.cert, which depends only on the signing
+key (computed first), and the helper/Shizuku jars, which are built before the apps. The build
+stops unless module/module.prop has version=v<VERSION> and versionCode=<VERSION_CODE>.
+Releases use it; ABI x86_64 bundles the emulator test zip instead (do not distribute).
+
 Signing key: keys/rhizome.jks, created on first run with a random password stored in
 keys/keystore.properties. KEEP BOTH: an app update must be signed with the same key.
 Standard library only.
 """
+import argparse
 import hashlib
 import os
 import pathlib
@@ -167,6 +177,8 @@ def host_tests(proto_jar, gen):
     # The manager's terminal emulator (pure Java) and its tests.
     term = APPS / "manager" / "src" / "dev" / "rhizome" / "manager" / "term"
     sources += [str(p) for p in term.rglob("*.java")]
+    # Bug report text + redaction (pure Java, docs/ONBOARDING.md).
+    sources += [str(p) for p in (APPS / "manager" / "src" / "dev" / "rhizome" / "manager" / "support").glob("*.java")]
     sources += [str(p) for p in (APPS / "manager" / "test").rglob("*.java")]
     argfile = work / "sources.txt"
     argfile.write_text("\n".join(f'"{s}"'.replace("\\", "/") for s in sources), encoding="utf-8")
@@ -174,6 +186,8 @@ def host_tests(proto_jar, gen):
          "-d", classes, f"@{argfile}"])
     for test in ("dev.rhizome.client.FrameChannelTest", "dev.rhizome.client.TerminalStreamTest", "dev.rhizome.manager.term.VtScreenTest"):
         run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), test])
+    # Bug report redaction (docs/ONBOARDING.md): the same vectors as the CLI's redact.rs.
+    run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.support.RedactTest", ROOT / "crates" / "cli" / "src" / "redact_vectors.txt"])
     run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.store.StoreTest"])
 
 
@@ -217,13 +231,55 @@ def build_shizuku(android_jar, bt, proto_jar, gen):
     print(f"wrote {out} ({out.stat().st_size} bytes)")
 
 
-def build_app(name, android_jar, bt, proto_jar, gen, ks, pw):
+def check_module_version(prop_text: str) -> list:
+    """Problems that stop bundling: the bundled zip must be this app's version."""
+    props = dict(l.split("=", 1) for l in prop_text.splitlines() if "=" in l)
+    problems = []
+    if props.get("version", "").strip() != f"v{VERSION}":
+        problems.append(f"module/module.prop version={props.get('version', '').strip()!r}, want v{VERSION}")
+    if props.get("versionCode", "").strip() != VERSION_CODE:
+        problems.append(f"module/module.prop versionCode={props.get('versionCode', '').strip()!r}, want {VERSION_CODE}")
+    return problems
+
+
+def bundle_module(abi: str) -> pathlib.Path:
+    """Builds the daemon and the module zip (needs module/manager.cert and the helper/Shizuku
+    jars, so run after those) and returns the manager's assets dir holding it."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_module  # same directory; standard library only
+
+    problems = check_module_version((ROOT / "module" / "module.prop").read_text(encoding="utf-8"))
+    if problems:
+        sys.exit("cannot bundle the module: " + "; ".join(problems))
+    run(["cargo", "ndk", "-t", abi, "-P", build_module.MIN_API, "build", "-p", "rhizome-daemon", "--release"], cwd=ROOT)
+    triple, arch = build_module.ABIS[abi]
+    daemon = ROOT / "target" / triple / "release" / "rhizome-daemon"
+    DIST.mkdir(exist_ok=True)
+    zip_path = DIST / f"rhizome-module-v{VERSION}{'' if arch == 'arm64' else '-' + abi}.zip"
+    build_module.build_zip(zip_path, ROOT / "module", daemon.read_bytes(), (BUILD / "helper.jar").read_bytes(), arch,
+                           (BUILD / "shizuku-server.jar").read_bytes())
+    problems = build_module.check_zip(zip_path)
+    if problems:
+        sys.exit("module zip check failed: " + "; ".join(problems))
+    data = zip_path.read_bytes()
+    assets = BUILD / "manager-assets"
+    shutil.rmtree(assets, ignore_errors=True)
+    assets.mkdir(parents=True)
+    (assets / "rhizome-module.zip").write_bytes(data)
+    (assets / "rhizome-module.properties").write_text(
+        f"version=v{VERSION}\nabi={abi}\nsha256={hashlib.sha256(data).hexdigest()}\nsize={len(data)}\n",
+        encoding="utf-8", newline="\n")
+    print(f"wrote {zip_path} ({len(data)} bytes); bundled into the manager")
+    return assets
+
+
+def build_app(name, android_jar, bt, proto_jar, gen, ks, pw, assets=None):
     work, dex = compile_dex(name, [APPS / name / "src", APPS / "common" / "src"], android_jar, bt, proto_jar, gen)
 
     unsigned = work / "unsigned.apk"
     run([tool(bt, "aapt2"), "link", "-o", unsigned, "--manifest", APPS / name / "AndroidManifest.xml",
          "-I", android_jar, "--min-sdk-version", MIN_SDK, "--target-sdk-version", TARGET_SDK,
-         "--version-code", VERSION_CODE, "--version-name", VERSION])
+         "--version-code", VERSION_CODE, "--version-name", VERSION] + (["-A", assets] if assets else []))
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as z:
         for d in sorted(dex.glob("*.dex")):
             z.write(d, d.name)
@@ -240,6 +296,10 @@ def build_app(name, android_jar, bt, proto_jar, gen, ks, pw):
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser(description="Build the Rhizome Android apps, helper and Shizuku server.")
+    ap.add_argument("--bundle-module", nargs="?", const="arm64-v8a", choices=["arm64-v8a", "x86_64"], metavar="ABI",
+                    help="build the module zip and bundle it in the manager (default ABI arm64-v8a)")
+    args = ap.parse_args()
     s = sdk()
     bt = newest(s / "build-tools")
     android_jar = s / "platforms" / "android-36" / "android.jar"
@@ -255,13 +315,17 @@ def main() -> int:
 
     host_tests(proto_jar, gen)
     shizuku_host_tests(proto_jar, gen)
-    for app in ("manager", "demo", "example-module", "shizuku-test"):
-        build_app(app, android_jar, bt, proto_jar, gen, ks, pw)
-    build_helper(android_jar, bt, proto_jar, gen)
-    build_shizuku(android_jar, bt, proto_jar, gen)
-
+    # The certificate depends only on the key, and the jars only on their sources: both come
+    # before the apps, so the manager can carry a module zip that trusts it (--bundle-module).
     (ROOT / "module" / "manager.cert").write_text(cert + "\n", encoding="utf-8")
     print(f"manager certificate SHA-256: {cert} -> module/manager.cert (rebuild the module)")
+    build_helper(android_jar, bt, proto_jar, gen)
+    build_shizuku(android_jar, bt, proto_jar, gen)
+    assets = bundle_module(args.bundle_module) if args.bundle_module else None
+    for app in ("manager", "demo", "example-module", "shizuku-test"):
+        build_app(app, android_jar, bt, proto_jar, gen, ks, pw, assets if app == "manager" else None)
+    if not assets:
+        print("note: the manager has no bundled module zip (add --bundle-module for releases)")
     return 0
 
 
