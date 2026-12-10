@@ -155,7 +155,7 @@ missing next to it, and the host can always use the `--stdio` fallback over `adb
 
 ## Tester checklist (Magisk / APatch)
 
-Please report the results (provider + version, device, Android version) as an issue. On a device
+Please report the results (provider + version, device, Android version) as a GitHub issue. On a device
 with SELinux enforcing:
 
 1. Install `rhizome-module-<version>.zip` from the provider's app. The install log should say
@@ -177,6 +177,16 @@ with SELinux enforcing:
    remove: `/data/adb/rhizome` and `/dev/rhizome` are gone after the reboot.
 9. Magisk only: on a device where the install log said "Unable to find preinit dir", step 5 should
    still work thanks to the live apply in `service.sh`.
+10. v0.10 features: `rhizome rescue status` lists the provider's modules with the right provider
+    name; `rhizome boot` shows this boot; `rhizome shizuku enable` then `rhizome shizuku status`
+    shows both servers running (root context `u:r:magisk:s0` on Magisk/APatch); in the manager,
+    More › Advanced mode can be turned on after the lock-screen check.
+11. Rescue on your provider (optional, reversible): `rhizome rescue disable-modules --provider
+    --confirm` marks the other modules disabled, `rhizome rescue restore --confirm` undoes exactly
+    that. Don't reboot in between unless you want to test it.
+
+Report with the "Magisk/APatch test report" issue template on GitHub
+(https://github.com/KeiraOMG0/rhizome/issues), or in the XDA thread.
 
 For an emulator test of the Magisk path see [TESTING_MAGISK_EMULATOR.md](TESTING_MAGISK_EMULATOR.md).
 
