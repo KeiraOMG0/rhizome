@@ -1,5 +1,6 @@
 package dev.rhizome.shizukutest;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.os.Binder;
 import android.os.Bundle;
@@ -32,6 +33,10 @@ final class Client {
     static volatile boolean granted;
 
     private Client() {}
+
+    static IBinder binder() {
+        return binder;
+    }
 
     static boolean alive() {
         IBinder b = binder;
@@ -83,6 +88,122 @@ final class Client {
             return super.onTransact(code, data, reply, flags);
         }
     };
+
+    // ---- user services (Shizuku.bindUserService): IShizukuServiceConnection, oneway
+    static final String SERVICE_CONNECTION = "moe.shizuku.server.IShizukuServiceConnection";
+    static volatile IBinder userService;
+
+    private static final Binder CONNECTION = new Binder() {
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+            if (code == 1) { // connected(IBinder)
+                data.enforceInterface(SERVICE_CONNECTION);
+                IBinder b = data.readStrongBinder();
+                userService = b;
+                log("user service connected");
+                try {
+                    if (b != null) b.linkToDeath(() -> {
+                        userService = null;
+                        log("user service died");
+                    }, 0);
+                } catch (RemoteException e) {
+                    log("user service already dead");
+                }
+                return true;
+            }
+            if (code == 2) { // died()
+                data.enforceInterface(SERVICE_CONNECTION);
+                userService = null;
+                log("user service died (server)");
+                return true;
+            }
+            return super.onTransact(code, data, reply, flags);
+        }
+    };
+
+    static { CONNECTION.attachInterface(null, SERVICE_CONNECTION); }
+
+    private static Bundle userServiceArgs(String pkg, boolean daemon, int version, boolean noCreate) {
+        Bundle b = new Bundle();
+        b.putParcelable("shizuku:user-service-arg-component", new ComponentName(pkg, TestUserService.class.getName()));
+        b.putBoolean("shizuku:user-service-arg-debuggable", false);
+        b.putInt("shizuku:user-service-arg-version-code", version);
+        b.putBoolean("shizuku:user-service-arg-daemon", daemon);
+        b.putBoolean("shizuku:user-service-arg-use-32-bit-app-process", false);
+        b.putString("shizuku:user-service-arg-process-name", "test_service");
+        if (noCreate) b.putBoolean("shizuku:user-service-arg-no-create", true);
+        return b;
+    }
+
+    /** addUserService (12): bind (or with noCreate, peek). Returns the server's int answer. */
+    static int addUserService(String pkg, boolean daemon, boolean noCreate) throws RemoteException {
+        Parcel d = Parcel.obtain(), r = Parcel.obtain();
+        try {
+            d.writeInterfaceToken(SERVICE);
+            d.writeStrongBinder(CONNECTION);
+            d.writeInt(1);
+            userServiceArgs(pkg, daemon, 1, noCreate).writeToParcel(d, 0);
+            need().transact(12, d, r, 0);
+            r.readException();
+            return r.readInt();
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
+    }
+
+    /** removeUserService (13) with remove=true: the server sends destroy and stops the process. */
+    static int removeUserService(String pkg) throws RemoteException {
+        Parcel d = Parcel.obtain(), r = Parcel.obtain();
+        try {
+            d.writeInterfaceToken(SERVICE);
+            d.writeStrongBinder(CONNECTION);
+            Bundle b = new Bundle();
+            b.putParcelable("shizuku:user-service-arg-component", new ComponentName(pkg, TestUserService.class.getName()));
+            b.putBoolean("shizuku:user-service-remove", true);
+            d.writeInt(1);
+            b.writeToParcel(d, 0);
+            need().transact(13, d, r, 0);
+            r.readException();
+            return r.readInt();
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
+    }
+
+    /** TestUserService.WHOAMI on the bound service. */
+    static String userServiceWhoami() throws RemoteException {
+        IBinder s = userService;
+        if (s == null) throw new IllegalStateException("no user service bound yet");
+        Parcel d = Parcel.obtain(), r = Parcel.obtain();
+        try {
+            d.writeInterfaceToken(TestUserService.DESCRIPTOR);
+            s.transact(TestUserService.WHOAMI, d, r, 0);
+            r.readException();
+            return r.readString();
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
+    }
+
+    static boolean boolCall(int code) throws RemoteException {
+        return intCall(code) != 0;
+    }
+
+    static String getSELinuxContext() throws RemoteException {
+        Parcel d = Parcel.obtain(), r = Parcel.obtain();
+        try {
+            d.writeInterfaceToken(SERVICE);
+            need().transact(9, d, r, 0);
+            r.readException();
+            return r.readString();
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
+    }
 
     private static IBinder need() {
         IBinder b = binder;

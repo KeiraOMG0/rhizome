@@ -9,7 +9,8 @@ import android.os.IBinder;
 
 import moe.shizuku.api.BinderContainer;
 
-/** Receives the server binder like rikka.shizuku.ShizukuProvider: call("sendBinder", extras). */
+/** Receives the server binder like rikka.shizuku.ShizukuProvider: call("sendBinder", extras); answers
+ *  call("getBinder") with the binder it holds. */
 public final class BinderProvider extends ContentProvider {
     static final String EXTRA_BINDER = "moe.shizuku.privileged.api.intent.extra.BINDER";
 
@@ -21,7 +22,17 @@ public final class BinderProvider extends ContentProvider {
     @Override
     @SuppressWarnings("deprecation") // getParcelable(String): the typed overload is API 33+
     public Bundle call(String method, String arg, Bundle extras) {
-        if (!"sendBinder".equals(method) || extras == null) return null;
+        if (extras == null) return null;
+        if ("getBinder".equals(method)) {
+            // like ShizukuProvider.handleGetBinder: hand out the binder this process holds (used by
+            // Rhizome's user service processes to report back, and by other processes of the app)
+            IBinder held = Client.binder();
+            if (held == null || !held.pingBinder()) return null;
+            Bundle reply = new Bundle();
+            reply.putParcelable(EXTRA_BINDER, new BinderContainer(held));
+            return reply;
+        }
+        if (!"sendBinder".equals(method)) return null;
         extras.setClassLoader(BinderContainer.class.getClassLoader());
         BinderContainer c = extras.getParcelable(EXTRA_BINDER);
         IBinder b = c == null ? null : c.binder;

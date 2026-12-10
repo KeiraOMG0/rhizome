@@ -10,6 +10,7 @@ import android.widget.TextView;
 
 import dev.rhizome.proto.Protocol.ShizukuApp;
 import dev.rhizome.proto.Protocol.ShizukuAppList;
+import dev.rhizome.proto.Protocol.ShizukuCoexistence;
 import dev.rhizome.proto.Protocol.ShizukuServerInfo;
 import dev.rhizome.proto.Protocol.ShizukuStatus;
 
@@ -89,6 +90,7 @@ final class ShizukuTab extends MainActivity.Tab {
                 }
             });
             content.addView(toggle, Ui.wrap());
+            renderCoexistence(s.getCoexistence());
         }
 
         content.addView(Ui.header(a, "Apps"));
@@ -100,6 +102,31 @@ final class ShizukuTab extends MainActivity.Tab {
         LinearLayout.LayoutParams lp = Ui.wrap();
         lp.topMargin = dp(16);
         content.addView(refresh, lp);
+    }
+
+    /** The real Shizuku app / Sui on this device, and whether Rhizome steps aside for them. */
+    private void renderCoexistence(ShizukuCoexistence c) {
+        LinearLayout card = Ui.card(a, "Shizuku app and Sui");
+        Ui.row(card, "Found", Shizuku.describeOthers(c));
+        boolean always = c.getMode().equals("always");
+        Ui.row(card, "Rhizome", always ? "serves every Shizuku app, even while they run" : c.getYielding() ? "stepping aside (serves only the apps you chose)" : "serves Shizuku apps (steps aside when they run)");
+        if (!c.getNote().isEmpty()) card.addView(Ui.muted(a, c.getNote(), 12));
+        content.addView(card);
+        if (!Shizuku.othersPresent(c) && !always) return;
+        Button mode = Ui.secureButton(a, always ? "Step aside for them" : "Serve all apps anyway");
+        mode.setOnClickListener(v -> {
+            if (always) {
+                actCoexist("auto", null, false);
+            } else {
+                Ui.confirm(a, "Serve every Shizuku app?", "While the Shizuku app or Sui runs, both servers will offer themselves to each app and the first one to reach it wins. "
+                        + "Apps may then ask for permission in the wrong place. Choosing single apps is safer.", "Serve all", false, () -> actCoexist("always", null, false));
+            }
+        });
+        content.addView(mode, Ui.wrap());
+    }
+
+    private void actCoexist(String mode, String pkg, boolean on) {
+        call(c -> Shizuku.coexist(c, mode, pkg, on), (h, s) -> refresh(), e -> Ui.error(a, "Shizuku", e));
     }
 
     private View appRow(ShizukuApp app) {
@@ -118,6 +145,7 @@ final class ShizukuTab extends MainActivity.Tab {
         TextView st = Ui.text(a, Shizuku.describe(app), 13);
         if (app.getState().equals("allowed") && app.getLevel().equals("root")) st.setTextColor(Ui.RED);
         texts.addView(st);
+        if (app.getRhizomeServes()) texts.addView(Ui.muted(a, "Rhizome serves it even while the Shizuku app / Sui runs", 12));
         head.addView(texts, Ui.weight(1f));
         row.addView(head);
 
@@ -143,6 +171,10 @@ final class ShizukuTab extends MainActivity.Tab {
                 buttons.addView(button("Deny", () -> act(c -> Shizuku.set(c, "deny", pkg, ""))));
                 if (Shizuku.shellUsable(last)) buttons.addView(button("Allow shell", () -> allow(pkg, "shell")));
                 buttons.addView(button("Allow root", () -> allow(pkg, "root")));
+        }
+        if (Shizuku.othersPresent(last.getCoexistence())) {
+            boolean prefer = app.getRhizomeServes();
+            buttons.addView(button(prefer ? "Leave to Shizuku" : "Use Rhizome", () -> actCoexist(null, pkg, !prefer)));
         }
         row.addView(buttons);
         row.addView(Ui.divider(a));
