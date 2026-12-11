@@ -3,11 +3,11 @@
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
 
-**Status (v0.12.0, 2026-12-10):** M1–M8 are done, plus the all-in-one manager, manager advanced
+**Status (v0.13.0, 2026-12-11):** M1–M8 are done, plus the all-in-one manager, manager advanced
 mode, backup & restore, the Shizuku-compatible server (with coexistence), the module store, the
 advanced-tier terminal, boot & rescue, setup screen and bug reports, no-root mode, settings,
 and Linux/macOS CLIs built by CI. Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
-enforcing) up to v0.10.0; v0.11.0 and v0.12.0 are verified on the emulator and await the on-device pass.
+enforcing) up to v0.10.0; v0.11.0 to v0.13.0 are verified on the emulator and await the on-device pass.
 Magisk is verified on the emulator only; APatch is untested. See "Milestones" below for the
 status table and what is still open.
 
@@ -258,6 +258,13 @@ check/setup screen by hand) and in CI on Linux, Windows and macOS.
 - Settings (`settings.get/set`, capability `settings.advanced`), opt-in update check, multi-user
   (`users`, `--user N`), module template + author guide, store Pages scaffolding.
 - Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed releases (published automatically).
+
+### v0.13.0 (2026-12-11)
+- Settings apply when saved (live components; `settings.reload`; inotify watcher for hand edits).
+- Manager parity with every daemon operation, checked screen by screen on emulators
+  (docs/MANAGER_PARITY_CORE.md, docs/MANAGER_PARITY_EXT.md); fixes incl. advanced mode listing
+  rescue/backup, the terminal view, the no-root relay, Shizuku not serving the manager.
+- CLI self-update (`rhizome update install`) and one-line installers (install.ps1 / install.sh).
 
 ### v0.12.0 (2026-12-10)
 - The module zip carries a slim manager and installs it after boot when missing or older
