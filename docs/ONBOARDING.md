@@ -45,6 +45,12 @@ in this order:
    `https://github.com/KeiraOMG0/rhizome/releases/latest` in the browser (needs no INTERNET
    permission; the manager already has it for the store, nothing changed).
 
+**From a computer** (no app step at all): with the phone on adb, `rhizome install-module`
+downloads the newest module zip (checked against SHA256SUMS.txt), finds the root provider,
+installs the zip with the provider's own installer and asks whether to reboot. It needs no daemon,
+so it works for the first install; on Magisk / APatch accept the root prompt for the shell on the
+phone ([UPDATES](UPDATES.md#updating-the-module-from-your-pc)).
+
 ### Manager installed by the module
 
 Since v0.12 the module zip also carries the manager, so flashing the zip is enough: after the

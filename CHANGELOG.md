@@ -3,6 +3,21 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
+## Unreleased
+
+New:
+- **`rhizome install-module [ZIP]`:** installs or updates the root module from the PC over adb,
+  without the daemon: detects the root provider (KernelSU / KernelSU Next `ksud module install`,
+  Magisk `magisk --install-module`, APatch `apd module install`; `--provider` to choose), downloads
+  the newest release's `rhizome-module-vX.Y.Z.zip` checked against SHA256SUMS.txt (or a local zip,
+  or `--version vX.Y.Z`), checks it is a Rhizome module for the phone's ABI, shows installed /
+  pending / new versions and whether it is an install, update, reinstall or downgrade (downgrade
+  needs `--force`), asks, installs, deletes the pushed zip, then asks "Reboot now to finish?"
+  (`--reboot` / `--no-reboot`; never without consent). `--dry-run`, `--json`
+  ([UPDATES](docs/UPDATES.md#updating-the-module-from-your-pc)).
+- `rhizome update check` and `rhizome update install` point at `rhizome install-module` for the
+  phone side.
+
 ## v0.13.0 (2026-12-11)
 
 New:

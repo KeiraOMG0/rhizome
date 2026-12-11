@@ -45,6 +45,13 @@ Everything else from the [Releases](../../releases) page:
 | `rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz` | The CLI for macOS on Intel (not yet tested on a Mac). |
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
+**Install or update the module from your PC:** with the phone on adb, `rhizome install-module`
+downloads the newest release's module zip, checks it against SHA256SUMS.txt, shows what is
+installed and what will be, installs it through the phone's root provider (KernelSU / KernelSU
+Next `ksud`, Magisk, APatch) and then asks whether to reboot. It needs no daemon, so it also does
+the first install. `rhizome install-module my.zip` installs a local zip; `--dry-run` only checks
+([UPDATES](docs/UPDATES.md#updating-the-module-from-your-pc)).
+
 Requirements: an arm64 phone, Android 10+ (API 29+), rooted with KernelSU, Magisk or APatch.
 No root? [No-root mode](docs/NOROOT.md) runs a reduced daemon as shell, started from a computer or through Shizuku.
 If a module ever stops your phone from booting, see [RESCUE](docs/RESCUE.md) (kill switch,
@@ -177,6 +184,10 @@ Commands:
   ([ONBOARDING](docs/ONBOARDING.md)).
 - `update check`: compare this CLI with the newest GitHub release; `update install` replaces this
   CLI with it after checking SHA256SUMS.txt (only when you run them; [UPDATES](docs/UPDATES.md)).
+- `install-module [ZIP] [--version vX.Y.Z] [--provider kernelsu|magisk|apatch] [--dry-run] [--yes]
+  [--force] [--reboot|--no-reboot]`: install or update the root module over adb through the root
+  provider, no daemon needed, then offer a reboot ([UPDATES](docs/UPDATES.md#updating-the-module-from-your-pc)).
+  Not the same as `modules`, which manages Rhizome's APK modules through the daemon.
 
 ## The manager app
 
