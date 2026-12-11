@@ -10,7 +10,7 @@ Five bottom tabs, sized for narrow phones:
 
 | Tab | Contents |
 |---|---|
-| **Home** | Daemon status (handshake facts), apps waiting for approval (opens App access), capability summary |
+| **Home** | Daemon status (handshake facts + `device.info`), apps waiting for approval (opens App access), capability summary |
 | **Apps** | Installed apps: list, detail, actions, install an APK |
 | **Files** | File browser |
 | **Device** | Scrolling segments: Overview · Performance · Properties · Mounts · Services · Sources |
@@ -26,21 +26,21 @@ restart the activity, so jobs keep running.
 
 | Screen | CLI equivalent | Operations | Capability |
 |---|---|---|---|
-| Home | `rhizome device info` (handshake part), `grants` (count) | handshake, `grants.list` | grants.manage |
-| Apps: list (user / system / all / disabled, search) | `apps list [--system]` | `apps.list` | packages.read |
-| Apps: detail | `apps info`, `apps permissions`, `apps storage` | `apps.info`, `apps.storage` | packages.read |
-| Apps: force stop | `apps stop --confirm` | `apps.stop` | process.control ⚠ |
+| Home | `rhizome device info`, `grants` (count) | handshake, `device.info` (manufacturer, codename, security patch, kernel, build), `grants.list` | device.read, grants.manage |
+| Apps: list (user / system / all / disabled, search); Android-user picker when the device has more than one user | `apps list [--system] [--user N]`, `users` | `apps.list`, `users.list` | packages.read |
+| Apps: detail (for the picked user; storage for user 0 only) | `apps info [--user N]`, `apps permissions [--user N]`, `apps storage` | `apps.info`, `apps.storage` | packages.read |
+| Apps: force stop (for the picked user) | `apps stop [--user N] --confirm` | `apps.stop` | process.control ⚠ |
 | Apps: enable / disable | `apps enable/disable --confirm` | `apps.enable`, `apps.disable` | packages.manage ⚠ |
 | Apps: uninstall (keep data option) | `apps uninstall [--keep-data] --confirm` | `apps.uninstall` | packages.manage ⚠ |
 | Apps: grant / revoke a runtime permission | `apps perm-grant/perm-revoke --confirm` | `apps.permission` | packages.manage ⚠ |
 | Apps: install APK (picked with the system file picker) | `apps install [--downgrade] --confirm` | `apps.install` with `upload` (upload stream; older daemons: `fs.push` to `/data/local/tmp`, then `apps.install` with `delete_after`) | packages.manage ⚠ (older daemons: + files.write ⚠) |
 | Files: browse (path bar, up, sort, hidden; mode, owner, size, mtime, SELinux context) | `fs ls [-a]`, `fs stat` | `fs.list`, `fs.stat` | files.read |
 | Files: download to user storage | `fs pull [-L]` | `fs.pull` (download stream) | files.read |
-| Files: upload a picked document (replace option) | `fs push [--force]` | `fs.push` (upload stream) | files.write ⚠ |
-| Files: new folder, rename / move, chmod, owner (chown: `user`, `user:group`, `:group`, `user:`; names resolved on the device), delete (recursive for folders) | `fs mkdir`, `fs mv [--force]`, `fs chmod`, `fs chown`, `fs rm [-r] --confirm` | `fs.mkdir`, `fs.rename`, `fs.chmod`, `fs.chown`, `fs.remove` | files.write ⚠ |
+| Files: upload a picked document (replace, mode, `a/b/name` creates missing folders) | `fs push [--force] [--mode] [-p]` | `fs.push` (upload stream) | files.write ⚠ |
+| Files: new folder (mode; `a/b/c` = `-p`), rename / move, chmod, owner (chown: `user`, `user:group`, `:group`, `user:`; names resolved on the device), delete (recursive for folders) | `fs mkdir [-p] [--mode]`, `fs mv [--force]`, `fs chmod`, `fs chown`, `fs rm [-r] --confirm` | `fs.mkdir`, `fs.rename`, `fs.chmod`, `fs.chown`, `fs.remove` | files.write ⚠ |
 | Device › Overview | `device security/battery/thermal/display/storage/network`, `perf` | `diag.*`, `perf.snapshot` (every ~2 s while shown) | device.read, network, performance |
 | Device › Performance: live | `perf watch [--interval]` | `perf.stream` (download stream of delimited PerfSnapshots) | performance |
-| Device › Performance: trace (preset, duration, progress, save, open ui.perfetto.dev) | `perf trace --preset --duration -o` | `perf.trace` (download stream) | performance |
+| Device › Performance: trace (preset or custom TraceConfig file, duration, buffer size, progress, save, open ui.perfetto.dev) | `perf trace --preset/--config --duration --buffer-mb -o` | `perf.trace` (download stream) | performance |
 | Device › Properties / Mounts / Services (search, source picker) | `device props [prefix]`, `device mounts`, `device services [filter]`, `--source` | `diag.properties`, `diag.mounts`, `diag.services` | device.read |
 | Device › Sources: list, change chain, reset, ask one source | `device sources [set/reset]`, `device <topic> --source` | `diag.sources`, `diag.sources.set`, `diag.<topic>` | device.read; set: grants.manage |
 | More › Processes: sort CPU/memory/name/pid, search, kernel threads, tree, live (2 s) | `process list/tree/monitor` | `process.list` | process.read |
@@ -50,7 +50,7 @@ restart the activity, so jobs keep running.
 | More › Logs: daemon, crash, supervisor, device-operations, helper, module:&lt;pkg&gt;; tail size, search, share, export | `logs <stream> [-n]` | `logs.read` (download stream) | logs.read |
 | More › Capabilities | `capabilities` | `capabilities.describe` | none |
 | Home when not connected, and More › Setup & bug report: why the daemon is unreachable (module missing / not rebooted, not running, blocked, untrusted, version mismatch), get the matching module zip (bundled: save / hand to KernelSU or APatch; GitHub releases), open the root manager, Share bug report ([ONBOARDING](ONBOARDING.md)) | `report [-o FILE]` | handshake; report: `capabilities.describe`, `modules.list`, `manager.advanced.get`, `logs.read` | none (report: logs.read, grants.manage) |
-| More › App access | `grants`, `revoke` (and the prompt answers `grant`) | `grants.list/revoke/decide` | grants.manage |
+| More › App access: allow (choose among the requested capabilities, remember) / deny, change an app's capabilities, grant an installed app that has not asked, revoke / forget | `grants`, `grant <pkg> [--caps]`, `revoke` | `grants.list/set/revoke/decide`, `capabilities.describe` | grants.manage |
 | More › Shizuku: on / off, servers, per-app allow (shell / root ⚠) / deny / revoke; prompt with the level choice | `shizuku [status/apps/allow [--root --confirm]/deny/revoke/enable/disable]` | `shizuku.*` ([SHIZUKU](SHIZUKU.md)) | grants.manage |
 | More › Terminal: shell / root selector (root: confirmation + warning banner), VT100 subset view, extra keys (Esc, Tab, Ctrl, arrows, ^C, ^D), resize on rotation / keyboard | `shell [--root]` | `terminal.open`, `terminal.open.root` (duplex stream) | terminal ⚠ / terminal.root ⚠ (advanced tier, off by default; [TERMINAL](TERMINAL.md)) |
 | More › Advanced mode: master switch, per-capability toggles (described from `capabilities.describe`), device-credential check to turn on | `manager advanced [status\|on\|off] [--caps]` | `manager.advanced.get/set` | device.read; set: grants.manage |
@@ -100,7 +100,13 @@ so "granted" is accurate).
 
 Other rules: the manager refuses to stop, disable or uninstall itself; the daemon's refusals
 (protected paths, mount points, critical packages, setuid modes, ...) are shown verbatim; an
-older daemon's `UNSUPPORTED_OPERATION` is shown as "update the module".
+older daemon's `UNSUPPORTED_OPERATION` ("this daemon does not implement the operation" / "has
+no ... backend") is shown as "update the module", any other `UNSUPPORTED_OPERATION` (e.g. a
+diagnostics source that does not serve a topic) with the daemon's reason. Request rules shared
+with the CLI (octal modes, chown specs, mkdir/push `-p`, app-grantable capabilities, package
+names) live in `support/Requests.java` and are host-tested (`RequestsTest`).
+Parity with the CLI and on-emulator verification of the core screens:
+[MANAGER_PARITY_CORE](MANAGER_PARITY_CORE.md).
 
 ## Java client
 

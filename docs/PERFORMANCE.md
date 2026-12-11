@@ -172,3 +172,6 @@ offline), memory, power, GPU and the five busiest processes (app labels for pack
 `perf.snapshot` (500 ms window, top 5) about every 2 s **only while the Device tab is on screen
 and the activity is resumed**. An older daemon (`UNSUPPORTED_OPERATION`) shows "update the
 module" and polling stops; so does a refused capability. The manager requests `performance`.
+Device › Performance has the live view (`perf.stream`) and Perfetto recording (`perf.trace`):
+preset or a custom TraceConfig text file (at most 64 KiB, like `--config`), duration, and the
+buffer size (like `--buffer-mb`).
