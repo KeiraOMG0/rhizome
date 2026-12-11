@@ -11,6 +11,24 @@ New:
   ([UPDATES](docs/UPDATES.md#updating-the-cli)).
 - **One-line CLI installers:** `install.ps1` (Windows, adds itself to the user PATH) and `install.sh`
   (Linux, macOS), both checksum-verified ([README](README.md#install)).
+- **Settings apply when saved, no restart:** `settings.set` applies the key to the running daemon
+  at once: log level, prompt timeout, connection limit (new connections), the terminal switches
+  (`rhizome shell --root` works right after `settings set terminal.root true --confirm`), session
+  limit and idle timeout (new sessions), `manager.allow_self_advanced`, `files.allow_protected`.
+  Switching a terminal level off closes its open sessions. `daemon.enabled` / `daemon.autostart`
+  are read at the next start (`applies: next_start`) ([SETTINGS](docs/SETTINGS.md#applying-changes)).
+- **Hand edits of the config apply by themselves** (inotify watcher), or with the new
+  `rhizome settings reload` (`settings.reload`, audited). An invalid value keeps the running value
+  and is reported; a corrupt config never enables anything.
+- CLI and manager say "applied" instead of asking for a restart; `rhizome daemon restart`,
+  `--restart` and **Restart daemon now** remain for a v0.12 daemon (and `daemon.restart` itself stays).
+
+Changed:
+- Turning `manager.allow_self_advanced` off now also turns manager advanced mode off when the
+  manager had turned it on itself (live and at start); a mode the host or root turned on stays on.
+- The terminal capabilities are dynamic (offered and described while the live settings switch
+  them on); protocol: `SettingsReloadRequest` (200), `SettingEntry.applies`, `SettingsList.live_apply`
+  / `applied` / `watching` / `reload_pending`.
 
 ## v0.12.0 (2026-12-10)
 

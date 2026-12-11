@@ -73,6 +73,7 @@ pub enum BodyKind {
     SettingsSet,
     UsersList,
     DaemonRestart,
+    SettingsReload,
 }
 
 impl BodyKind {
@@ -136,6 +137,7 @@ impl BodyKind {
             Body::SettingsSet(_) => BodyKind::SettingsSet,
             Body::UsersList(_) => BodyKind::UsersList,
             Body::DaemonRestart(_) => BodyKind::DaemonRestart,
+            Body::SettingsReload(_) => BodyKind::SettingsReload,
         }
     }
 }
@@ -359,6 +361,8 @@ static OPERATIONS: &[OperationSpec] = &[
     op("users.list", Some(C::PackagesRead), &[B::UsersList], true, Route::Packages),
     // Restart to apply settings: disruptive (ends every session), not a privilege, so grants.manage.
     op("daemon.restart", Some(C::GrantsManage), &[B::DaemonRestart], true, Route::Settings),
+    // Re-read the config file and apply it live (settings apply when saved since v0.13).
+    op("settings.reload", Some(C::GrantsManage), &[B::SettingsReload], true, Route::Settings),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -461,8 +465,8 @@ mod tests {
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
         // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect;
         // shizuku.status/apps/allow/deny/revoke/decide/enable/disable; terminal.open/terminal.open.root (advanced tier).
-        // shizuku.coexist; settings.get/set, users.list.
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 53);
+        // shizuku.coexist; settings.get/set, users.list; daemon.restart; settings.reload.
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 54);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             // apps.install streams only when its body asks for an upload.
             let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
@@ -543,7 +547,7 @@ mod tests {
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
         let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
         expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
-        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status", "settings.get", "users.list", "daemon.restart"]);
+        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status", "settings.get", "users.list", "daemon.restart", "settings.reload"]);
         assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
@@ -616,6 +620,7 @@ mod tests {
             Body::SettingsSet(Default::default()),
             Body::UsersList(Default::default()),
             Body::DaemonRestart(Default::default()),
+            Body::SettingsReload(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -814,6 +819,9 @@ mod tests {
         assert!(!s.accepts(None) && s.accepts(Some(&Body::SettingsSet(Default::default()))));
         // settings.advanced guards no row by itself: the backend asks for it per key.
         assert!(operations_for(&Capability::SettingsAdvanced).is_empty());
+        let r = lookup("settings.reload").unwrap();
+        assert_eq!((r.capability.clone(), r.route), (Some(Capability::GrantsManage), Route::Settings));
+        assert!(r.accepts(None) && r.accepts(Some(&Body::SettingsReload(Default::default()))) && !r.accepts(Some(&Body::SettingsSet(Default::default()))));
         let u = lookup("users.list").unwrap();
         assert_eq!((u.capability.clone(), u.route), (Some(Capability::PackagesRead), Route::Packages));
         assert!(u.accepts(None));

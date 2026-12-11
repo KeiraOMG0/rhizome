@@ -1,4 +1,6 @@
-//! UNIX-socket server. One thread per connection, bounded by `daemon.max_connections`.
+//! UNIX-socket server. One thread per connection, bounded by `daemon.max_connections` (read
+//! for every new connection, so a settings change applies to the next one; connections already
+//! open are never dropped when the limit goes down).
 //!
 //! The socket lives in a root-owned directory (0711) so no other process can create or
 //! squat the path; the socket itself is 0666 because access control is done per peer
@@ -129,7 +131,7 @@ pub fn bind(socket: &Path, label: Option<&str>) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
-pub fn run<B>(listener: UnixListener, backend: Arc<B>, oplog: Arc<dyn OperationLog>, max_connections: usize) -> io::Result<()>
+pub fn run<B>(listener: UnixListener, backend: Arc<B>, oplog: Arc<dyn OperationLog>, max_connections: Arc<AtomicUsize>) -> io::Result<()>
 where
     B: DeviceBackend + Send + Sync + 'static,
 {
@@ -150,6 +152,7 @@ where
             }
         };
         let class = classify(&cred);
+        let max_connections = max_connections.load(Ordering::SeqCst);
         if active.fetch_add(1, Ordering::SeqCst) >= max_connections {
             active.fetch_sub(1, Ordering::SeqCst);
             warn!("refusing uid={} pid={}: connection limit {max_connections} reached", cred.uid, cred.pid);

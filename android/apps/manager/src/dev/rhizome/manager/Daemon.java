@@ -883,7 +883,7 @@ final class Daemon {
                 return (root ? "The root terminal" : "The terminal") + " is turned off on this phone (it is off by default).\n\n"
                         + "To turn it on:\n"
                         + "1. More › Settings: switch on terminal.enabled" + (root ? " and terminal.root" : "") + ".\n"
-                        + "2. Tap “Restart daemon now” there (older modules: reboot the phone).\n"
+                        + "2. It applies at once (a module older than v0.13: tap “Restart daemon now” there; older than v0.12: reboot the phone).\n"
                         + "3. More › Advanced mode: tick “" + n.capability + "”.\n\n"
                         + (root ? "The root terminal is full root access to the phone." : "The shell runs as uid 2000, like adb shell.")
                         + "\n\nFrom a computer: " + n.cli;

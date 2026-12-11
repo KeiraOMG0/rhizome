@@ -49,8 +49,9 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `apps.info` | `packages.read` | `AppInfoRequest{package, user}` → `AppDetail` |
 | `users.list` | `packages.read` | none → `UserList{users: [UserEntry{id, name, running, unlocked, type}]}` (Android users; `user` fields elsewhere take these ids, [BACKUP § Multi-user](BACKUP.md#multi-user)) |
 | `settings.get` | `device.read` | none → `SettingsList` ([SETTINGS](SETTINGS.md)) |
-| `settings.set` | `grants.manage` (+ `settings.advanced` for a dangerous value) | `SettingsSetRequest{key, value}` → `SettingsList`; audited |
-| `daemon.restart` | `grants.manage` | `DaemonRestartRequest{}` → `DaemonRestart{delay_ms, pid}`; the daemon then exits (code 75) and the module's supervisor starts a new one; audited ([SETTINGS](SETTINGS.md#applying-changes)) |
+| `settings.set` | `grants.manage` (+ `settings.advanced` for a dangerous value) | `SettingsSetRequest{key, value}` → `SettingsList`; applied at once (v0.13+, `applied` lists it; `daemon.enabled` / `daemon.autostart` at the next start); audited |
+| `settings.reload` | `grants.manage` | `SettingsReloadRequest{}` or none → `SettingsList` with `applied` / `problems`: re-reads the config file and applies the live keys that changed (invalid values keep the running value); audited (v0.13+, [SETTINGS](SETTINGS.md#applying-changes)) |
+| `daemon.restart` | `grants.manage` | `DaemonRestartRequest{}` → `DaemonRestart{delay_ms, pid}`; the daemon then exits (code 75) and the module's supervisor starts a new one; audited; settings no longer need it on a v0.13 daemon ([SETTINGS](SETTINGS.md#daemonrestart)) |
 | `apps.install` | `packages.manage` | `AppInstallRequest{path, allow_downgrade, delete_after}` → `AppOpResult`; with `upload = true, size` an **upload stream** (see below) |
 | `apps.uninstall` | `packages.manage` | `AppUninstallRequest{package, keep_data}` → `AppOpResult` |
 | `apps.enable` / `apps.disable` | `packages.manage` | `AppSetEnabledRequest{package}` → `AppOpResult` |

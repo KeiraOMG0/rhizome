@@ -162,6 +162,8 @@ pub fn audit_details(req: &rhizome_protocol::v1::Request) -> String {
         }
         Some(B::ManagerAdvancedSet(r)) if r.enabled => format!("enabled=true capabilities={}", if r.capabilities.is_empty() { "all".to_string() } else { target(&r.capabilities.join(",")) }),
         Some(B::ManagerAdvancedSet(_)) => "enabled=false".into(),
+        Some(B::SettingsSet(r)) => format!("key={} value={}", target(&r.key), target(&r.value)),
+        Some(B::SettingsReload(_)) => "config file".into(),
         _ => "(no body)".into(),
     }
 }
@@ -367,7 +369,8 @@ mod sys {
     pub struct FsWrite {
         pub mountinfo: PathBuf,
         /// `files.allow_protected`: lifts the /data/adb, /data/system and /data/misc rules.
-        pub allow_protected: bool,
+        /// Read at every write, so a settings change applies at once.
+        pub allow_protected: std::sync::atomic::AtomicBool,
         pub remove_cap: u64,
         /// packages.list, for fs.chown package names.
         pub packages_list: PathBuf,
@@ -375,7 +378,16 @@ mod sys {
 
     impl Default for FsWrite {
         fn default() -> Self {
-            Self { mountinfo: MOUNTINFO.into(), allow_protected: false, remove_cap: MAX_REMOVE_ENTRIES, packages_list: crate::apps::PACKAGES_LIST.into() }
+            Self { mountinfo: MOUNTINFO.into(), allow_protected: std::sync::atomic::AtomicBool::new(false), remove_cap: MAX_REMOVE_ENTRIES, packages_list: crate::apps::PACKAGES_LIST.into() }
+        }
+    }
+
+    impl FsWrite {
+        pub fn allow_protected(&self) -> bool {
+            self.allow_protected.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        pub fn set_allow_protected(&self, on: bool) {
+            self.allow_protected.store(on, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
@@ -661,7 +673,7 @@ mod sys {
         /// location, refuses mount points and pseudo filesystems, and lstat's the target.
         fn prepare(&self, op: &str, raw: &str) -> Result<Node, ApiError> {
             let path = normalize(raw).map_err(|r| invalid(op, raw, r))?;
-            check_protected(op, &path, &path, self.allow_protected)?;
+            check_protected(op, &path, &path, self.allow_protected())?;
             let parent = parent_of(&path).expect("not the root: refused above");
             let name = name_of(&path);
             let dir: OwnedFd = OpenOptions::new()
@@ -676,7 +688,7 @@ mod sys {
                 None => std::fs::canonicalize(parent).map_err(|e| io_error(op, parent, &e))?.to_string_lossy().into_owned(),
             };
             let real = join(&real_parent, &name);
-            check_protected(op, &path, &real, self.allow_protected)?;
+            check_protected(op, &path, &real, self.allow_protected())?;
             let mounts = self.mounts();
             if mounts.iter().any(|m| m.mount_point == real) {
                 return Err(denied(op, &path, format!("refused: {real} is a mount point; mount points are never removed, renamed or replaced")));
@@ -772,7 +784,7 @@ mod sys {
             const OP: &str = "fs.push";
             let mode = if req.mode == 0 { None } else { Some(validate_mode(OP, &req.path, req.mode)?) };
             let path = normalize(&req.path).map_err(|r| invalid(OP, &req.path, r))?;
-            check_protected(OP, &path, &path, self.allow_protected)?;
+            check_protected(OP, &path, &path, self.allow_protected())?;
             let mut notes = Vec::new();
             if req.make_parents {
                 if let Some(p) = parent_of(&path).filter(|p| *p != "/") {
@@ -844,7 +856,7 @@ mod sys {
             const OP: &str = "fs.mkdir";
             let mode = if req.mode == 0 { DEFAULT_DIR_MODE } else { validate_mode(OP, &req.path, req.mode)? };
             let path = normalize(&req.path).map_err(|r| invalid(OP, &req.path, r))?;
-            check_protected(OP, &path, &path, self.allow_protected)?;
+            check_protected(OP, &path, &path, self.allow_protected())?;
             let mut notes = Vec::new();
             if req.parents {
                 let created = self.ensure_dirs(OP, &path, mode, &mut notes)?;
@@ -1165,7 +1177,7 @@ mod sys {
         }
 
         fn fsw(mountinfo: &Path) -> FsWrite {
-            FsWrite { mountinfo: mountinfo.into(), allow_protected: false, remove_cap: MAX_REMOVE_ENTRIES, packages_list: "/nonexistent/packages.list".into() }
+            FsWrite { mountinfo: mountinfo.into(), allow_protected: std::sync::atomic::AtomicBool::new(false), remove_cap: MAX_REMOVE_ENTRIES, packages_list: "/nonexistent/packages.list".into() }
         }
 
         fn s(p: &Path) -> String {

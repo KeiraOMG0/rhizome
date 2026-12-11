@@ -177,6 +177,8 @@ message Request {
     SettingsSetRequest settings_set = 191;       // op "settings.set"  (grants.manage; dangerous keys also settings.advanced)
     UsersListRequest users_list = 192;           // op "users.list"    (packages.read)
     DaemonRestartRequest daemon_restart = 193;   // op "daemon.restart" (grants.manage; docs/SETTINGS.md)
+    // 200-209: live settings (docs/SETTINGS.md "Applying changes").
+    SettingsReloadRequest settings_reload = 200; // op "settings.reload" (grants.manage): re-read the config file, apply it
   }
 }
 
@@ -1527,8 +1529,11 @@ message BackupInstallRequest {
 
 // ---- Daemon settings (docs/SETTINGS.md). A whitelisted set of keys of the daemon config
 // (/data/adb/rhizome/config) can be read and changed through the daemon; the file stays the
-// single source of truth and a change applies when the daemon next starts. Each key has a
-// class that decides who may change it in which direction:
+// single source of truth. Since v0.13 a change applies when it is saved (live_apply): settings.set
+// applies the key at once, and a hand edit of the file is applied by settings.reload (or by the
+// daemon's file watcher). daemon.enabled / daemon.autostart are read when the daemon starts
+// (applies = "next_start"). A v0.12 daemon applied nothing live (live_apply false: restart).
+// Each key has a class that decides who may change it in which direction:
 //   "standard"      grants.manage (host, root, the manager)
 //   "dangerous"     turning it on also needs the dangerous capability settings.advanced
 //                   (host/root by naming it; the manager only through advanced mode, by name);
@@ -1556,6 +1561,7 @@ message SettingEntry {
   bool settable = 9;             // this session may change it in at least one direction
   bool set_in_file = 10;         // the file has an active line for it (else the default applies)
   string note = 11;              // why it is not settable (or only one way) for this session
+  string applies = 12;           // "live" (applied when saved) | "next_start" (read when the daemon starts) | "" = v0.12 daemon (restart)
 }
 
 message SettingsList {
@@ -1565,12 +1571,23 @@ message SettingsList {
   bool restart_required = 4;     // some value differs from what the running daemon uses
   repeated string problems = 5;  // config problems found when reading the file now
   string changed_key = 6;        // settings.set: the key changed (empty for settings.get)
+  // v0.13+ (an older daemon leaves these empty/false: fall back to restart_required).
+  bool live_apply = 7;           // this daemon applies changes when they are saved
+  repeated string applied = 8;   // settings.set / settings.reload: what was applied now ("daemon.log_level: info -> debug", "closed 1 open root terminal session(s)")
+  bool watching = 9;             // the daemon watches the config file and applies hand edits by itself
+  bool reload_pending = 10;      // a live key in the file differs from the running value (a hand edit not applied yet): settings.reload
 }
+
+// Re-read the config file and apply every live key that changed (docs/SETTINGS.md). Invalid
+// values keep the running value and are reported in `problems` (manager.allow_self_advanced:
+// false, the restrictive choice). Answer: SettingsList with `applied`.
+message SettingsReloadRequest {}
 
 // ---- Android users (multi-user; docs/BACKUP.md "Multi-user"). From UserManager through the
 // framework helper.
 
-// Restart the daemon so it reads its config again (docs/SETTINGS.md "Applying changes"). Only a
+// Restart the daemon (docs/SETTINGS.md "Applying changes"); since v0.13 settings no longer need it,
+// but it is kept (e.g. to restart the helper, workers and Shizuku servers). Only a
 // daemon started by the module's supervisor (service.sh, --boot) can do it: it answers, stops the
 // Shizuku servers gracefully, then exits with code 75, which the supervisor restarts at once
 // without counting a failure. Every open session (terminals included) ends.

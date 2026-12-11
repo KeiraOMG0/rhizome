@@ -3,8 +3,13 @@
 //! A whitelisted set of keys of the daemon config file can be read and changed through the
 //! daemon, so the manager app can offer a Settings screen and the CLI `rhizome settings`.
 //! The config file stays the single source of truth: a change rewrites one line of it
-//! (comments and every other line are kept; tmp file + fsync + rename) and applies when the
-//! daemon next starts, like a hand edit. Nothing is applied live.
+//! (comments and every other line are kept; tmp file + fsync + rename) and is applied to the
+//! running daemon at once ("live" keys; the caller passes the function that pushes the new
+//! values into the components). `daemon.enabled` / `daemon.autostart` are read when the daemon
+//! starts ("next_start"). `settings.reload` (and the file watcher, watch.rs) re-reads a hand
+//! edit and applies it the same way; an invalid value keeps the running value and is reported
+//! (`manager.allow_self_advanced`: false, the restrictive choice), so a corrupt config never
+//! enables anything.
 //!
 //! Who may change what is decided per key and per direction ([`authorize`]):
 //! * `standard`: anyone holding `grants.manage` (host, root, the manager).
@@ -19,7 +24,8 @@
 //! `webui.enabled` / `diagnostics.enabled`) are refused.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, RwLock};
 
 use rhizome_core::{ApiError, ErrorCode};
 use rhizome_protocol::v1;
@@ -28,6 +34,7 @@ use crate::config::{self, Config};
 
 const GET: &str = "settings.get";
 const SET: &str = "settings.set";
+const RELOAD: &str = "settings.reload";
 /// A config file larger than this is not rewritten (it is not a hand-written config).
 const MAX_CONFIG: u64 = 64 * 1024;
 
@@ -46,6 +53,24 @@ impl Class {
             Class::Dangerous => "dangerous",
             Class::RestrictOnly => "restrict_only",
             Class::HostOnly => "host_only",
+        }
+    }
+}
+
+/// When a change takes effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applies {
+    /// Pushed into the running daemon when saved (settings.set, settings.reload).
+    Live,
+    /// Read when the daemon starts (whether it runs, whether it starts at boot).
+    NextStart,
+}
+
+impl Applies {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Applies::Live => "live",
+            Applies::NextStart => "next_start",
         }
     }
 }
@@ -69,10 +94,11 @@ pub struct Key {
     pub description: &'static str,
     /// For `host_only`: why the manager may never change it.
     pub host_only_reason: &'static str,
+    pub applies: Applies,
 }
 
 const fn key(name: &'static str, kind: Kind, class: Class, description: &'static str) -> Key {
-    Key { name, kind, class, dangerous_value: None, restrictive_value: None, description, host_only_reason: "" }
+    Key { name, kind, class, dangerous_value: None, restrictive_value: None, description, host_only_reason: "", applies: Applies::Live }
 }
 
 pub static KEYS: &[Key] = &[
@@ -105,11 +131,13 @@ pub static KEYS: &[Key] = &[
     },
     Key {
         host_only_reason: "turning the daemon off from the app would leave no way back from the app",
-        ..key("daemon.enabled", Kind::Bool, Class::HostOnly, "Run the daemon at all (false: it exits at its next start).")
+        applies: Applies::NextStart,
+        ..key("daemon.enabled", Kind::Bool, Class::HostOnly, "Run the daemon at all (false: it exits at its next start; the running daemon keeps running).")
     },
     Key {
         host_only_reason: "turning autostart off from the app would leave no way back from the app after a reboot",
-        ..key("daemon.autostart", Kind::Bool, Class::HostOnly, "Start the daemon at boot.")
+        applies: Applies::NextStart,
+        ..key("daemon.autostart", Kind::Bool, Class::HostOnly, "Start the daemon at boot (read at the next boot).")
     },
 ];
 
@@ -136,6 +164,24 @@ pub fn value_of(c: &Config, key: &str) -> String {
         "daemon.enabled" => bool_str(c.enabled),
         "daemon.autostart" => bool_str(c.autostart),
         _ => String::new(),
+    }
+}
+
+/// Copies the value of `key` from `src` into `dst` (the whitelisted keys only).
+pub fn copy_key(dst: &mut Config, src: &Config, key: &str) {
+    match key {
+        "daemon.log_level" => dst.log_level = src.log_level,
+        "grants.prompt_timeout" => dst.prompt_timeout_secs = src.prompt_timeout_secs,
+        "daemon.max_connections" => dst.max_connections = src.max_connections,
+        "terminal.enabled" => dst.terminal.enabled = src.terminal.enabled,
+        "terminal.root" => dst.terminal.root = src.terminal.root,
+        "terminal.max_sessions" => dst.terminal.max_sessions = src.terminal.max_sessions,
+        "terminal.idle_timeout" => dst.terminal.idle_timeout_secs = src.terminal.idle_timeout_secs,
+        "manager.allow_self_advanced" => dst.manager_allow_self_advanced = src.manager_allow_self_advanced,
+        "files.allow_protected" => dst.files_allow_protected = src.files_allow_protected,
+        "daemon.enabled" => dst.enabled = src.enabled,
+        "daemon.autostart" => dst.autostart = src.autostart,
+        _ => {}
     }
 }
 
@@ -254,16 +300,45 @@ fn has_active_line(text: &str, key: &str) -> bool {
     text.lines().any(|l| active_key(l) == Some(key))
 }
 
-/// The daemon side: the config path and the config the running daemon was started with.
+/// Pushes a new running config into the daemon's components: `(old, new)` -> what it did
+/// beyond the value changes (e.g. "closed 1 open root terminal session(s)"), for the answer
+/// and the log. Called with the settings lock held, before the new config becomes `running`.
+pub type Apply<'a> = &'a dyn Fn(&Config, &Config) -> Vec<String>;
+
+/// The daemon side: the config path and the config the running daemon uses now.
 pub struct Settings {
     pub path: Option<PathBuf>,
-    pub running: Config,
+    running: RwLock<Config>,
     lock: Mutex<()>,
+    /// Whether the file watcher (watch.rs) is running.
+    watching: AtomicBool,
+    /// The file's problems as last logged by the watcher (logged again only when they change).
+    reported: Mutex<Vec<String>>,
 }
 
 impl Settings {
     pub fn new(path: Option<PathBuf>, running: Config) -> Self {
-        Self { path, running, lock: Mutex::new(()) }
+        Self { path, running: RwLock::new(running), lock: Mutex::new(()), watching: AtomicBool::new(false), reported: Mutex::new(Vec::new()) }
+    }
+
+    /// `problems` unless they are the ones reported last time (the watcher sees the file after
+    /// every save, including the daemon's own; the same problems need not be logged again).
+    pub fn changed_problems(&self, problems: Vec<String>) -> Vec<String> {
+        let mut last = self.reported.lock().unwrap_or_else(|p| p.into_inner());
+        if *last == problems {
+            return Vec::new();
+        }
+        *last = problems.clone();
+        problems
+    }
+
+    /// The config in force now (live keys as last applied; next-start keys as at the start).
+    pub fn running(&self) -> Config {
+        self.running.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn set_watching(&self, on: bool) {
+        self.watching.store(on, Ordering::SeqCst);
     }
 
     fn read_text(&self, op: &str) -> Result<String, ApiError> {
@@ -278,17 +353,74 @@ impl Settings {
         std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| ApiError::new(ErrorCode::Internal, op, format!("cannot read the config: {e}")).target(p.to_string_lossy()))
     }
 
-    /// The list for this session; `changed` names the key a set just changed.
-    fn list(&self, op: &str, peer_class: &str, has_advanced: bool, changed: &str) -> Result<v1::SettingsList, ApiError> {
+    /// What the file asks for, as the daemon would apply it: an invalid value keeps the running
+    /// value (`manager.allow_self_advanced`: false, as the parser decides), a `source.<topic>`
+    /// line with an unusable chain keeps the running chain. Plus the parse problems.
+    fn wanted(&self, text: &str) -> (Config, Vec<String>) {
+        let parsed = config::parse_detailed(text);
+        let running = self.running();
+        let mut c = parsed.config;
+        for k in KEYS {
+            if parsed.invalid.contains(k.name) && k.name != "manager.allow_self_advanced" {
+                copy_key(&mut c, &running, k.name);
+            }
+        }
+        for key in &parsed.invalid {
+            if let Some(topic) = key.strip_prefix("source.") {
+                if let Some(chain) = running.source_chains.get(topic) {
+                    c.source_chains.insert(topic.to_string(), chain.clone());
+                }
+            }
+        }
+        // At start an invalid value means the default; here the running value stays.
+        let problems = parsed.problems.into_iter().map(|p| p.replace(", using default", ", keeping the running value")).collect();
+        (c, problems)
+    }
+
+    /// Makes `target`'s live keys (only `only`, if given; else also the diagnostics source
+    /// chains) the running config: the components first (`apply`), then `running`. Returns the
+    /// lines describing what changed. Call with `self.lock` held.
+    fn apply_locked(&self, target: &Config, apply: Apply<'_>, only: Option<&str>) -> Vec<String> {
+        let old = self.running();
+        let mut new = old.clone();
+        match only {
+            Some(k) => copy_key(&mut new, target, k),
+            None => {
+                for k in KEYS.iter().filter(|k| k.applies == Applies::Live) {
+                    copy_key(&mut new, target, k.name);
+                }
+                new.source_chains = target.source_chains.clone();
+            }
+        }
+        if new == old {
+            return Vec::new();
+        }
+        let mut lines: Vec<String> = KEYS
+            .iter()
+            .filter(|k| value_of(&old, k.name) != value_of(&new, k.name))
+            .map(|k| format!("{}: {} -> {}", k.name, value_of(&old, k.name), value_of(&new, k.name)))
+            .collect();
+        if old.source_chains != new.source_chains {
+            lines.push("diagnostics source chains (source.<topic>) replaced".into());
+        }
+        lines.extend(apply(&old, &new));
+        *self.running.write().unwrap_or_else(|p| p.into_inner()) = new;
+        lines
+    }
+
+    /// The list for this session; `changed` names the key a set just changed, `applied` what
+    /// a set or reload applied.
+    fn list(&self, op: &str, peer_class: &str, has_advanced: bool, changed: &str, applied: Vec<String>) -> Result<v1::SettingsList, ApiError> {
         let text = self.read_text(op)?;
-        let (file, problems) = config::parse(&text);
-        let mut restart = false;
+        let (file, problems) = self.wanted(&text);
+        let running_cfg = self.running();
+        let mut pending = running_cfg.source_chains != file.source_chains;
         let settings = KEYS
             .iter()
             .map(|k| {
                 let value = value_of(&file, k.name);
-                let running = value_of(&self.running, k.name);
-                restart |= value != running;
+                let running = value_of(&running_cfg, k.name);
+                pending |= k.applies == Applies::Live && value != running;
                 let (settable, note) = note_for(k, peer_class, has_advanced);
                 v1::SettingEntry {
                     key: k.name.into(),
@@ -302,6 +434,7 @@ impl Settings {
                     settable: settable && self.path.is_some(),
                     set_in_file: has_active_line(&text, k.name),
                     note: if self.path.is_none() { "the daemon was started without --config".into() } else { note },
+                    applies: k.applies.as_str().into(),
                 }
             })
             .collect();
@@ -309,17 +442,22 @@ impl Settings {
             settings,
             config_path: self.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
             writable: self.path.is_some(),
-            restart_required: restart,
+            // Every key applies live or is a start-time key by nature: nothing needs a restart.
+            restart_required: false,
             problems,
             changed_key: changed.into(),
+            live_apply: true,
+            applied,
+            watching: self.watching.load(Ordering::SeqCst),
+            reload_pending: pending,
         })
     }
 
     pub fn get(&self, peer_class: &str, has_advanced: bool) -> Result<v1::SettingsList, ApiError> {
-        self.list(GET, peer_class, has_advanced, "")
+        self.list(GET, peer_class, has_advanced, "", Vec::new())
     }
 
-    pub fn set(&self, r: &v1::SettingsSetRequest, peer_class: &str, has_advanced: bool) -> Result<v1::SettingsList, ApiError> {
+    pub fn set(&self, r: &v1::SettingsSetRequest, peer_class: &str, has_advanced: bool, apply: Apply<'_>) -> Result<v1::SettingsList, ApiError> {
         let name = r.key.trim();
         let Some(k) = find(name) else {
             let why = if name.starts_with("source.") {
@@ -350,8 +488,31 @@ impl Settings {
             return Err(ApiError::new(ErrorCode::Internal, SET, "the rewritten config would not read back as requested; edit it by hand").target(name));
         }
         write_atomic(&path, new_text.as_bytes()).map_err(|e| ApiError::new(ErrorCode::Internal, SET, format!("cannot write the config: {e}")).target(path.to_string_lossy()))?;
+        // Saved: apply this key now (only this one; other hand edits wait for a reload).
+        let applied = match k.applies {
+            Applies::Live => self.apply_locked(&after, apply, Some(k.name)),
+            Applies::NextStart => Vec::new(),
+        };
         drop(guard);
-        self.list(SET, peer_class, has_advanced, k.name)
+        self.list(SET, peer_class, has_advanced, k.name, applied)
+    }
+
+    /// Re-reads the config file and applies every live key (and the source chains) that differs
+    /// from the running config. Returns (applied, problems); nothing changes on a read error.
+    pub fn reload_apply(&self, apply: Apply<'_>) -> Result<(Vec<String>, Vec<String>), ApiError> {
+        if self.path.is_none() {
+            return Err(ApiError::new(ErrorCode::CapabilityUnavailable, RELOAD, "the daemon was started without --config; there is no config file to read"));
+        }
+        let _guard = self.lock.lock().unwrap_or_else(|p| p.into_inner());
+        let text = self.read_text(RELOAD)?;
+        let (target, problems) = self.wanted(&text);
+        Ok((self.apply_locked(&target, apply, None), problems))
+    }
+
+    /// `settings.reload`: [`Settings::reload_apply`], answered with the list.
+    pub fn reload(&self, peer_class: &str, has_advanced: bool, apply: Apply<'_>) -> Result<v1::SettingsList, ApiError> {
+        let (applied, _) = self.reload_apply(apply)?;
+        self.list(RELOAD, peer_class, has_advanced, "", applied)
     }
 }
 
@@ -498,42 +659,183 @@ mod tests {
         d
     }
 
+    /// An `apply` that records every call (old -> new) and reports one line.
+    type Calls = std::sync::Arc<Mutex<Vec<(Config, Config)>>>;
+
+    fn recorder() -> (Calls, impl Fn(&Config, &Config) -> Vec<String>) {
+        let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let c = calls.clone();
+        (calls, move |old: &Config, new: &Config| {
+            c.lock().unwrap().push((old.clone(), new.clone()));
+            vec!["components updated".to_string()]
+        })
+    }
+
+    fn set_req(key: &str, value: &str) -> v1::SettingsSetRequest {
+        v1::SettingsSetRequest { key: key.into(), value: value.into() }
+    }
+
     #[test]
-    fn set_rewrites_the_file_and_reports_restart() {
+    fn set_rewrites_the_file_and_applies_it_live() {
         let d = tmp_dir("set");
         let p = d.join("config");
         std::fs::write(&p, DEFAULT_CONF).unwrap();
         let s = Settings::new(Some(p.clone()), config::parse(DEFAULT_CONF).0);
+        let (calls, apply) = recorder();
         let l = s.get("manager", false).unwrap();
-        assert!(!l.restart_required && l.writable);
+        assert!(!l.restart_required && l.writable && l.live_apply && !l.reload_pending);
         let term = l.settings.iter().find(|e| e.key == "terminal.enabled").unwrap();
-        assert_eq!((term.value.as_str(), term.class.as_str(), term.settable), ("false", "dangerous", true));
+        assert_eq!((term.value.as_str(), term.class.as_str(), term.settable, term.applies.as_str()), ("false", "dangerous", true, "live"));
         assert!(term.note.contains("settings.advanced"));
         let prot = l.settings.iter().find(|e| e.key == "files.allow_protected").unwrap();
         assert!(!prot.settable && prot.note.contains("PC"));
 
-        let e = s.set(&v1::SettingsSetRequest { key: "terminal.enabled".into(), value: "true".into() }, "manager", false).unwrap_err();
+        let e = s.set(&set_req("terminal.enabled", "true"), "manager", false, &apply).unwrap_err();
         assert_eq!((e.code, e.required_capability.as_str()), (ErrorCode::PermissionDenied, "settings.advanced"));
         assert_eq!(std::fs::read_to_string(&p).unwrap(), DEFAULT_CONF, "a refusal changes nothing");
+        assert!(calls.lock().unwrap().is_empty(), "nor applies anything");
 
-        let l = s.set(&v1::SettingsSetRequest { key: "terminal.enabled".into(), value: "yes".into() }, "manager", true).unwrap();
+        let l = s.set(&set_req("terminal.enabled", "yes"), "manager", true, &apply).unwrap();
         assert_eq!(l.changed_key, "terminal.enabled");
-        assert!(l.restart_required);
+        assert!(!l.restart_required && !l.reload_pending);
+        assert_eq!(l.applied, vec!["terminal.enabled: false -> true", "components updated"]);
         let e = l.settings.iter().find(|e| e.key == "terminal.enabled").unwrap();
-        assert_eq!((e.value.as_str(), e.running.as_str(), e.set_in_file), ("true", "false", true));
+        assert_eq!((e.value.as_str(), e.running.as_str(), e.set_in_file), ("true", "true", true));
         assert!(config::parse(&std::fs::read_to_string(&p).unwrap()).0.terminal.enabled);
+        assert!(s.running().terminal.enabled);
+        {
+            let c = calls.lock().unwrap();
+            assert_eq!(c.len(), 1);
+            assert!(!c[0].0.terminal.enabled && c[0].1.terminal.enabled);
+        }
+        // The same value again: saved, nothing to apply.
+        assert!(s.set(&set_req("terminal.enabled", "true"), "manager", true, &apply).unwrap().applied.is_empty());
+        assert_eq!(calls.lock().unwrap().len(), 1);
 
-        let e = s.set(&v1::SettingsSetRequest { key: "source.battery".into(), value: "sysfs".into() }, "host", true).unwrap_err();
+        let e = s.set(&set_req("source.battery", "sysfs"), "host", true, &apply).unwrap_err();
         assert!(e.reason.contains("diag.sources.set"));
-        let e = s.set(&v1::SettingsSetRequest { key: "grants.prompt_timeout".into(), value: "500".into() }, "host", true).unwrap_err();
+        let e = s.set(&set_req("grants.prompt_timeout", "500"), "host", true, &apply).unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidRequest);
         // a missing file is created
         std::fs::remove_file(&p).unwrap();
-        s.set(&v1::SettingsSetRequest { key: "daemon.log_level".into(), value: "debug".into() }, "root", false).unwrap();
+        s.set(&set_req("daemon.log_level", "debug"), "root", false, &apply).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "daemon.log_level = debug\n");
+        assert_eq!(s.running().log_level.as_str(), "debug");
         // no temporary file is left behind
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn every_live_key_is_applied_by_set() {
+        let d = tmp_dir("everykey");
+        let p = d.join("config");
+        let s = Settings::new(Some(p.clone()), Config::default());
+        let (calls, apply) = recorder();
+        let changes = [
+            ("daemon.log_level", "debug"),
+            ("grants.prompt_timeout", "60"),
+            ("daemon.max_connections", "3"),
+            ("terminal.enabled", "true"),
+            ("terminal.root", "true"),
+            ("terminal.max_sessions", "2"),
+            ("terminal.idle_timeout", "0"),
+            ("manager.allow_self_advanced", "false"),
+            ("files.allow_protected", "true"),
+        ];
+        for (i, (key, value)) in changes.iter().enumerate() {
+            let l = s.set(&set_req(key, value), "host", true, &apply).unwrap();
+            assert_eq!(l.applied[0], format!("{key}: {} -> {value}", value_of(&Config::default(), key)), "{key}");
+            assert_eq!(value_of(&s.running(), key), *value, "{key}");
+            let c = calls.lock().unwrap();
+            assert_eq!(c.len(), i + 1, "{key}");
+            assert_eq!(value_of(&c[i].1, key), *value, "{key}: the components got the new value");
+        }
+        // Start-time keys are saved, not applied: the running daemon keeps running.
+        for (key, value) in [("daemon.enabled", "false"), ("daemon.autostart", "false")] {
+            let l = s.set(&set_req(key, value), "host", true, &apply).unwrap();
+            assert!(l.applied.is_empty(), "{key}");
+            let e = l.settings.iter().find(|e| e.key == key).unwrap();
+            assert_eq!((e.value.as_str(), e.running.as_str(), e.applies.as_str()), ("false", "true", "next_start"));
+            assert!(!l.restart_required && !l.reload_pending, "a start-time key needs no restart or reload");
+        }
+        assert_eq!(calls.lock().unwrap().len(), changes.len());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn reload_applies_a_hand_edit_and_reports_it() {
+        let d = tmp_dir("reload");
+        let p = d.join("config");
+        std::fs::write(&p, DEFAULT_CONF).unwrap();
+        let s = Settings::new(Some(p.clone()), config::parse(DEFAULT_CONF).0);
+        let (calls, apply) = recorder();
+        // Nothing changed: nothing applied, no call.
+        let l = s.reload("host", false, &apply).unwrap();
+        assert!(l.applied.is_empty() && calls.lock().unwrap().is_empty());
+        // A hand edit: pending until reloaded.
+        std::fs::write(&p, format!("{DEFAULT_CONF}\ndaemon.log_level = warn\nterminal.max_sessions = 9\nsource.battery = sysfs\ndaemon.autostart = false\n")).unwrap();
+        let l = s.get("host", false).unwrap();
+        assert!(l.reload_pending && !l.restart_required);
+        let l = s.reload("host", false, &apply).unwrap();
+        assert_eq!(l.applied, vec!["daemon.log_level: info -> warn", "terminal.max_sessions: 4 -> 9", "diagnostics source chains (source.<topic>) replaced", "components updated"]);
+        assert!(!l.reload_pending);
+        let r = s.running();
+        assert_eq!((r.log_level.as_str(), r.terminal.max_sessions), ("warn", 9));
+        assert_eq!(r.source_chains.get("battery").unwrap(), &vec!["sysfs".to_string()]);
+        assert!(r.autostart, "a start-time key is not applied by a reload");
+        // Removing the lines goes back to the defaults.
+        std::fs::write(&p, DEFAULT_CONF).unwrap();
+        let (applied, problems) = s.reload_apply(&apply).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(applied.len(), 4, "{applied:?}");
+        assert!(s.running().source_chains.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_invalid_hand_edit_keeps_the_running_value_and_never_enables_anything() {
+        let d = tmp_dir("invalid");
+        let p = d.join("config");
+        let start = "terminal.enabled = true\nterminal.max_sessions = 3\ndaemon.log_level = debug\nmanager.allow_self_advanced = true\nsource.battery = sysfs\n";
+        std::fs::write(&p, start).unwrap();
+        let s = Settings::new(Some(p.clone()), config::parse(start).0);
+        let (calls, apply) = recorder();
+        // Garbage for every key: the running values stay (not the defaults), except
+        // allow_self_advanced, which fails restrictive; dangerous keys are never switched on.
+        std::fs::write(&p, "terminal.enabled = maybe\nterminal.root = ???\nterminal.max_sessions = 99\ndaemon.log_level = loud\nmanager.allow_self_advanced = perhaps\nfiles.allow_protected = sure\nsource.battery =\n\0\x01junk\n").unwrap();
+        let (applied, problems) = s.reload_apply(&apply).unwrap();
+        assert_eq!(applied, vec!["manager.allow_self_advanced: true -> false", "components updated"]);
+        assert_eq!(problems.len(), 8, "{problems:?}");
+        let r = s.running();
+        assert!(r.terminal.enabled && !r.terminal.root && !r.files_allow_protected && !r.manager_allow_self_advanced);
+        assert_eq!((r.terminal.max_sessions, r.log_level.as_str()), (3, "debug"));
+        assert_eq!(r.source_chains.get("battery").unwrap(), &vec!["sysfs".to_string()], "an empty chain keeps the running one");
+        let l = s.get("host", true).unwrap();
+        assert!(!l.reload_pending, "invalid lines are reported, not pending");
+        assert_eq!(l.problems.len(), 8);
+        assert_eq!(l.settings.iter().find(|e| e.key == "terminal.max_sessions").unwrap().value, "3");
+        // A later valid line for the same key wins over an earlier bad one.
+        std::fs::write(&p, "terminal.max_sessions = x\nterminal.max_sessions = 5\n").unwrap();
+        s.reload_apply(&apply).unwrap();
+        assert_eq!(s.running().terminal.max_sessions, 5);
+        assert_eq!(calls.lock().unwrap().len(), 2);
+        // An unreadable config (a directory) changes nothing.
+        std::fs::remove_file(&p).unwrap();
+        std::fs::create_dir(&p).unwrap();
+        assert!(s.reload_apply(&apply).is_err());
+        assert_eq!(s.running().terminal.max_sessions, 5);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_same_problems_are_reported_once() {
+        let s = Settings::new(None, Config::default());
+        let p = vec!["line 1: x".to_string()];
+        assert_eq!(s.changed_problems(p.clone()), p);
+        assert!(s.changed_problems(p.clone()).is_empty());
+        assert!(s.changed_problems(vec![]).is_empty(), "no problems: nothing to log");
+        assert_eq!(s.changed_problems(p.clone()), p, "back again: logged again");
     }
 
     #[test]
@@ -541,7 +843,8 @@ mod tests {
         let s = Settings::new(None, Config::default());
         let l = s.get("host", true).unwrap();
         assert!(!l.writable && l.settings.iter().all(|e| !e.settable));
-        let e = s.set(&v1::SettingsSetRequest { key: "daemon.log_level".into(), value: "debug".into() }, "host", true).unwrap_err();
+        let e = s.set(&set_req("daemon.log_level", "debug"), "host", true, &|_, _| vec![]).unwrap_err();
         assert_eq!(e.code, ErrorCode::CapabilityUnavailable);
+        assert_eq!(s.reload("host", true, &|_, _| vec![]).unwrap_err().code, ErrorCode::CapabilityUnavailable);
     }
 }

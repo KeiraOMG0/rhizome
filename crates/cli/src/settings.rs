@@ -1,6 +1,7 @@
-//! `rhizome settings [list]`, `rhizome settings set <key> <value> [--confirm]`: the daemon
-//! config keys that can be changed through the daemon (docs/SETTINGS.md). A change rewrites
-//! /data/adb/rhizome/config and applies when the daemon next starts.
+//! `rhizome settings [list]`, `rhizome settings set <key> <value> [--confirm]`,
+//! `rhizome settings reload`: the daemon config keys that can be changed through the daemon
+//! (docs/SETTINGS.md). A change rewrites /data/adb/rhizome/config; a v0.13+ daemon applies it at
+//! once (`live_apply`), a v0.12 daemon when it restarts (`rhizome daemon restart`).
 
 use std::time::Duration;
 
@@ -31,10 +32,14 @@ pub enum SettingsCmd {
         value: String,
         #[arg(long)]
         confirm: bool,
-        /// Restart the daemon afterwards so the change applies now (like `rhizome daemon restart`).
+        /// Only for a v0.12 daemon, which applies settings when it restarts: restart it
+        /// afterwards (like `rhizome daemon restart`). A v0.13+ daemon has already applied it.
         #[arg(long)]
         restart: bool,
     },
+    /// Re-read the config file and apply it now (after editing it by hand). The daemon also
+    /// watches the file and applies hand edits by itself; invalid values keep the running value.
+    Reload,
 }
 
 /// The extra `--device X` for commands we suggest, so they can be pasted as they are.
@@ -105,6 +110,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &SettingsArgs, timeout: Duration, log:
     let dev = select_device(&devices, cli.device.as_deref())?;
     let (op, body, caps): (&str, Body, Vec<&str>) = match &a.cmd {
         None | Some(SettingsCmd::List) => ("settings.get", Body::SettingsGet(v1::SettingsGetRequest {}), vec!["device.read"]),
+        Some(SettingsCmd::Reload) => ("settings.reload", Body::SettingsReload(v1::SettingsReloadRequest {}), vec!["grants.manage"]),
         Some(SettingsCmd::Set { key, value, confirm, .. }) => {
             if needs_confirm(key, value) && !confirm {
                 return Err(ApiError::new(ErrorCode::PermissionDenied, "settings.set", format!("setting {key} to {value} is a dangerous change; add --confirm to proceed"))
@@ -117,17 +123,31 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &SettingsArgs, timeout: Duration, log:
         }
     };
     let mut c = connect(cli, adb, &dev.serial, &caps, timeout)?;
-    let list = match c.call(op, Some(body), log)? {
-        response::Result::Settings(l) => l,
-        _ => return Err(ApiError::new(ErrorCode::Transport, op, "daemon answered with the wrong result type")),
+    let list = match c.call(op, Some(body), log) {
+        Ok(response::Result::Settings(l)) => l,
+        Ok(_) => return Err(ApiError::new(ErrorCode::Transport, op, "daemon answered with the wrong result type")),
+        Err(e) if op == "settings.reload" && e.code == ErrorCode::UnsupportedOperation && e.reason.contains("does not implement") => {
+            return Err(ApiError::new(
+                ErrorCode::UnsupportedOperation,
+                op,
+                format!("this daemon is older than v0.13 and reads its config only when it starts: `rhizome daemon restart{}` (or reboot)", device_flag(cli)),
+            ));
+        }
+        Err(e) => return Err(e),
     };
-    let restart_now = matches!(&a.cmd, Some(SettingsCmd::Set { restart: true, .. }));
+    // --restart only helps a daemon that does not apply settings live (v0.12).
+    let asked_restart = matches!(&a.cmd, Some(SettingsCmd::Set { restart: true, .. }));
+    let restart_now = asked_restart && !list.live_apply;
+    let reloaded = op == "settings.reload";
     if restart_now && cli.json {
-        print(&list, true);
+        print(&list, true, reloaded);
     } else if restart_now {
         println!("Changed {} in {}.", list.changed_key, list.config_path);
     } else {
-        print(&list, cli.json);
+        print(&list, cli.json, reloaded);
+        if asked_restart && !cli.json {
+            println!("\n(--restart skipped: this daemon applies settings when they are saved.)");
+        }
     }
     if restart_now {
         drop(c);
@@ -140,7 +160,34 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &SettingsArgs, timeout: Duration, log:
     Ok(())
 }
 
-fn print(l: &v1::SettingsList, json: bool) {
+/// The line(s) after a change: what the daemon did with it.
+pub fn change_summary(l: &v1::SettingsList, cli_device: &str, reloaded: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    if l.changed_key.is_empty() && !reloaded {
+        return out;
+    }
+    let entry = l.settings.iter().find(|e| e.key == l.changed_key);
+    if !l.live_apply {
+        // A v0.12 daemon: nothing applies before it restarts.
+        out.push(format!("Changed {} in {}. It applies when the daemon restarts: `rhizome daemon restart{cli_device}` (or reboot).", l.changed_key, l.config_path));
+        return out;
+    }
+    if !l.changed_key.is_empty() {
+        match entry.map(|e| e.applies.as_str()) {
+            Some("next_start") => out.push(format!("Saved {} in {}. It is read when the daemon starts (the running daemon is not affected).", l.changed_key, l.config_path)),
+            _ if l.applied.is_empty() => out.push(format!("Saved {} in {}; it already had that value.", l.changed_key, l.config_path)),
+            _ => out.push(format!("Changed {} in {}: applied.", l.changed_key, l.config_path)),
+        }
+    } else if l.applied.is_empty() {
+        out.push(format!("Reloaded {}: nothing to apply.", l.config_path));
+    } else {
+        out.push(format!("Reloaded {}: applied.", l.config_path));
+    }
+    out.extend(l.applied.iter().map(|a| format!("  {a}")));
+    out
+}
+
+fn print(l: &v1::SettingsList, json: bool, reloaded: bool) {
     if json {
         let s: Vec<_> = l
             .settings
@@ -149,27 +196,40 @@ fn print(l: &v1::SettingsList, json: bool) {
                 serde_json::json!({
                     "key": e.key, "value": e.value, "running": e.running, "default": e.default_value, "kind": e.kind,
                     "allowed": e.allowed, "class": e.class, "description": e.description, "settable": e.settable,
-                    "set_in_file": e.set_in_file, "note": e.note,
+                    "set_in_file": e.set_in_file, "note": e.note, "applies": if l.live_apply { e.applies.as_str() } else { "restart" },
                 })
             })
             .collect();
         println!(
             "{}",
-            serde_json::json!({ "config_path": l.config_path, "writable": l.writable, "restart_required": l.restart_required, "problems": l.problems, "changed_key": l.changed_key, "settings": s })
+            serde_json::json!({
+                "config_path": l.config_path, "writable": l.writable, "restart_required": l.restart_required, "problems": l.problems,
+                "changed_key": l.changed_key, "live_apply": l.live_apply, "applied": l.applied, "watching": l.watching,
+                "reload_pending": l.reload_pending, "settings": s,
+            })
         );
         return;
     }
-    if !l.changed_key.is_empty() {
-        println!("Changed {} in {}. It applies when the daemon restarts: `rhizome daemon restart` (or reboot).", l.changed_key, l.config_path);
+    let summary = change_summary(l, "", reloaded);
+    for line in &summary {
+        println!("{line}");
+    }
+    if !summary.is_empty() {
         println!();
     }
     println!("{:<28} {:<10} {:<10} {:<14} Allowed", "Key", "Config", "Running", "Class");
     for e in &l.settings {
-        let mark = if e.value != e.running { "*" } else { " " };
+        let mark = if e.value == e.running {
+            " "
+        } else if l.live_apply && e.applies == "next_start" {
+            "+"
+        } else {
+            "*"
+        };
         println!("{:<28} {:<10} {:<10}{mark}{:<14} {}", e.key, e.value, e.running, e.class, e.allowed);
     }
-    if l.restart_required {
-        println!("\n* differs from what the running daemon uses: `rhizome daemon restart` (or reboot) to apply.");
+    for line in footer(l) {
+        println!("{line}");
     }
     for p in &l.problems {
         println!("config problem: {p}");
@@ -179,9 +239,70 @@ fn print(l: &v1::SettingsList, json: bool) {
     }
 }
 
+/// What the marks in the table mean, and how changes apply on this daemon.
+pub fn footer(l: &v1::SettingsList) -> Vec<String> {
+    let mut out = Vec::new();
+    if !l.live_apply {
+        if l.restart_required {
+            out.push("\n* differs from what the running daemon uses: `rhizome daemon restart` (or reboot) to apply.".into());
+        }
+        return out;
+    }
+    if l.reload_pending {
+        out.push(if l.watching {
+            "\n* edited in the file but not applied yet (invalid, or the watcher has not seen it): `rhizome settings reload`.".into()
+        } else {
+            "\n* edited in the file but not applied yet: `rhizome settings reload`.".into()
+        });
+    }
+    if l.settings.iter().any(|e| e.applies == "next_start" && e.value != e.running) {
+        out.push("+ read when the daemon starts (daemon.enabled / daemon.autostart): the running daemon is not affected.".into());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(key: &str, value: &str, running: &str, applies: &str) -> v1::SettingEntry {
+        v1::SettingEntry { key: key.into(), value: value.into(), running: running.into(), applies: applies.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_live_daemon_says_applied_and_an_old_one_says_restart() {
+        let mut l = v1::SettingsList {
+            settings: vec![entry("daemon.log_level", "debug", "debug", "live"), entry("daemon.autostart", "false", "true", "next_start")],
+            config_path: "/data/adb/rhizome/config".into(),
+            writable: true,
+            changed_key: "daemon.log_level".into(),
+            live_apply: true,
+            applied: vec!["daemon.log_level: info -> debug".into()],
+            ..Default::default()
+        };
+        let s = change_summary(&l, "", false);
+        assert_eq!(s, ["Changed daemon.log_level in /data/adb/rhizome/config: applied.", "  daemon.log_level: info -> debug"]);
+        assert!(!s.concat().contains("restart"));
+        let f = footer(&l);
+        assert_eq!(f.len(), 1);
+        assert!(f[0].contains("read when the daemon starts"), "{f:?}");
+        l.changed_key = "daemon.autostart".into();
+        l.applied.clear();
+        assert!(change_summary(&l, "", false)[0].contains("read when the daemon starts"));
+        // A reload with nothing new; a plain list says nothing.
+        l.changed_key.clear();
+        assert_eq!(change_summary(&l, "", true), ["Reloaded /data/adb/rhizome/config: nothing to apply."]);
+        assert!(change_summary(&l, "", false).is_empty());
+        l.reload_pending = true;
+        assert!(footer(&l)[0].contains("rhizome settings reload"));
+
+        // A v0.12 daemon: no live_apply, no applies; the old restart hint.
+        let old = v1::SettingsList { settings: vec![entry("daemon.log_level", "debug", "info", "")], changed_key: "daemon.log_level".into(), restart_required: true, config_path: "c".into(), ..Default::default() };
+        assert!(change_summary(&old, " --device x", false)[0].contains("`rhizome daemon restart --device x`"));
+        assert!(footer(&old)[0].contains("rhizome daemon restart"));
+        let listed = v1::SettingsList { changed_key: String::new(), ..old };
+        assert!(change_summary(&listed, "", false).is_empty());
+    }
 
     #[test]
     fn confirm_rules() {

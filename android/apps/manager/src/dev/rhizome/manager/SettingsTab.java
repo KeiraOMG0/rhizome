@@ -16,6 +16,7 @@ import dev.rhizome.proto.Protocol.Response;
 import dev.rhizome.proto.Protocol.SettingEntry;
 import dev.rhizome.proto.Protocol.SettingsGetRequest;
 import dev.rhizome.proto.Protocol.SettingsList;
+import dev.rhizome.proto.Protocol.SettingsReloadRequest;
 import dev.rhizome.proto.Protocol.SettingsSetRequest;
 
 /**
@@ -27,11 +28,15 @@ import dev.rhizome.proto.Protocol.SettingsSetRequest;
  * manager only gets through advanced mode, ticked by name; the app asks for the device
  * credential first, like advanced mode itself. Turning a dangerous setting off never needs it.
  * manager.allow_self_advanced can only be turned off here, and files.allow_protected,
- * daemon.enabled and daemon.autostart only from the PC. Changes apply when the daemon restarts.
+ * daemon.enabled and daemon.autostart only from the PC. A v0.13+ daemon applies a change when it
+ * is saved (SettingsList.live_apply; daemon.enabled / daemon.autostart are read when it starts);
+ * a v0.12 daemon only when it restarts, so this screen then offers "Restart daemon now".
  */
 final class SettingsTab extends MainActivity.Tab {
     private static final String CONFIRM_WORD = "ENABLE";
     private LinearLayout content;
+    /** The daemon applies changes when saved (v0.13+); false for a v0.12 daemon. */
+    private boolean live;
 
     SettingsTab(MainActivity a) {
         super(a);
@@ -57,6 +62,16 @@ final class SettingsTab extends MainActivity.Tab {
     static SettingsList get(DaemonClient c) throws Exception {
         try {
             return expect(c.call("settings.get", Request.newBuilder().setSettingsGet(SettingsGetRequest.getDefaultInstance())), "settings.get");
+        } catch (DaemonClient.DaemonException e) {
+            if (Daemon.unsupported(e)) return null;
+            throw e;
+        }
+    }
+
+    /** settings.reload (v0.13+), or null when the daemon is too old to have it. */
+    static SettingsList reload(DaemonClient c) throws Exception {
+        try {
+            return expect(c.call("settings.reload", Request.newBuilder().setSettingsReload(SettingsReloadRequest.getDefaultInstance())), "settings.reload");
         } catch (DaemonClient.DaemonException e) {
             if (Daemon.unsupported(e)) return null;
             throw e;
@@ -96,9 +111,21 @@ final class SettingsTab extends MainActivity.Tab {
     }
 
     private void renderDaemon(LinearLayout card, SettingsList l) {
-        card.addView(Ui.muted(a, "Stored in " + (l.getConfigPath().isEmpty() ? "(no config file)" : l.getConfigPath())
-                + ". A change applies when the daemon restarts.", 13));
-        if (l.getRestartRequired()) {
+        live = l.getLiveApply();
+        String where = "Stored in " + (l.getConfigPath().isEmpty() ? "(no config file)" : l.getConfigPath()) + ". ";
+        if (live) {
+            card.addView(Ui.muted(a, where + "A change applies as soon as it is saved"
+                    + (l.getWatching() ? "; edits of the file by hand apply by themselves." : "."), 13));
+        } else {
+            card.addView(Ui.muted(a, where + "A change applies when the daemon restarts.", 13));
+        }
+        if (live && l.getReloadPending()) {
+            card.addView(Ui.colored(a, "The file has edits the daemon has not applied yet.", 13, Ui.AMBER));
+            Button apply = Ui.button(a, "Apply the file now");
+            apply.setOnClickListener(v -> reloadFile());
+            card.addView(apply, Ui.wrap());
+        }
+        if (!live && l.getRestartRequired()) {
             card.addView(Ui.colored(a, "Some settings differ from what the running daemon uses: restart the daemon to apply them.", 13, Ui.AMBER));
             Button restart = Ui.button(a, "Restart daemon now");
             restart.setOnClickListener(v -> Ui.confirm(a, "Restart the daemon?",
@@ -141,7 +168,11 @@ final class SettingsTab extends MainActivity.Tab {
         }
         box.addView(Ui.muted(a, e.getDescription(), 12));
         if (!e.getValue().equals(e.getRunning())) {
-            box.addView(Ui.colored(a, "Running daemon uses " + e.getRunning() + " until it restarts", 12, Ui.AMBER));
+            String why;
+            if (!live) why = "Running daemon uses " + e.getRunning() + " until it restarts";
+            else if ("next_start".equals(e.getApplies())) why = "Read when the daemon starts; the running daemon is not affected";
+            else why = "Not applied yet: the running daemon uses " + e.getRunning();
+            box.addView(Ui.colored(a, why, 12, Ui.AMBER));
         }
         if (!e.getNote().isEmpty()) box.addView(Ui.muted(a, e.getNote(), 12));
         return box;
@@ -167,7 +198,7 @@ final class SettingsTab extends MainActivity.Tab {
         if (turningOnDangerous) {
             Ui.confirm(a, "Turn on " + e.getKey() + "?", e.getDescription()
                             + "\n\nThis is a dangerous setting. The daemon only accepts it while advanced mode lists settings.advanced; "
-                            + "you will confirm with your screen lock. It applies when the daemon restarts.",
+                            + "you will confirm with your screen lock. " + (live ? "It applies at once." : "It applies when the daemon restarts."),
                     "Continue", true, () -> confirmUser(() -> send(e.getKey(), value, true)));
             return;
         }
@@ -187,9 +218,27 @@ final class SettingsTab extends MainActivity.Tab {
             if (advanced) Daemon.need(c, "settings.advanced", "settings.set", cli);
             return set(c, key, value);
         }, (h, l) -> {
-            Ui.toast(a, "Saved: applies when the daemon restarts");
+            if (!l.getLiveApply()) Ui.toast(a, "Saved: applies when the daemon restarts");
+            else if (l.getAppliedCount() == 0) Ui.toast(a, "Saved");
+            else Ui.toast(a, "Applied");
             render(h, l);
+            // Side effects worth seeing (e.g. open terminal sessions closed).
+            if (l.getAppliedCount() > 1) Ui.info(a, "Applied", String.join("\n", l.getAppliedList()));
         }, ex -> Ui.error(a, "Not changed", ex));
+    }
+
+    /** settings.reload: apply hand edits of the config file now (the daemon's watcher normally does). */
+    private void reloadFile() {
+        a.job(Daemon.CAPS, Daemon.TIMEOUT_MS, SettingsTab::reload, (h, l) -> {
+            if (l == null) {
+                Ui.info(a, "Restart to apply", "The installed Rhizome module is older than v0.13 and reads its config only when the daemon starts.");
+                return;
+            }
+            render(h, l);
+            StringBuilder msg = new StringBuilder(l.getAppliedCount() == 0 ? "Nothing to apply." : String.join("\n", l.getAppliedList()));
+            for (String p : l.getProblemsList()) msg.append("\n\nNot applied: ").append(p);
+            Ui.info(a, "Config file applied", msg.toString());
+        }, ex -> Ui.error(a, "Not applied", ex));
     }
 
     /** daemon.restart (module v0.12+), then reload this screen from the new daemon. */

@@ -62,8 +62,9 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum DaemonCmd {
-    /// Restart the daemon so it reads its config again (needs the v0.12+ module). Waits until
-    /// the new daemon answers.
+    /// Restart the daemon (needs the v0.12+ module); waits until the new daemon answers.
+    /// Settings no longer need it on a v0.13+ daemon (they apply when saved); a v0.12 daemon
+    /// reads its config again this way.
     Restart,
 }
 
@@ -184,11 +185,11 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Daemon settings: list (default) / set <key> <value> [--confirm]; applied when the daemon
-    /// restarts (docs/SETTINGS.md).
+    /// Daemon settings: list (default) / set <key> <value> [--confirm] / reload; a change applies
+    /// when saved (v0.13+ daemon; docs/SETTINGS.md).
     Settings(settings::SettingsArgs),
-    /// The daemon itself: `daemon restart` makes it read its config again (after `settings set`)
-    /// without a reboot. Ends every open session, terminals included (docs/SETTINGS.md).
+    /// The daemon itself: `daemon restart` restarts it without a reboot (a v0.12 daemon reads
+    /// its settings this way). Ends every open session, terminals included (docs/SETTINGS.md).
     Daemon {
         #[command(subcommand)]
         cmd: DaemonCmd,
