@@ -94,14 +94,14 @@ fn self_enable_forbidden_by_config_but_host_can_and_manager_can_turn_off() {
     let mut h = host(&st, false);
     let m = h.manager_advanced_set(set(true, &["all"]), &NullLog).unwrap();
     assert!(m.enabled && m.changed_by == "host");
-    assert_eq!(m.capabilities.len(), 6);
+    assert_eq!(m.capabilities.len(), 8); // the 8 of "all": ADVANCEABLE minus the by-name-only terminal and settings.advanced
     let (c2, _) = manager(&st, false, ASK);
     assert_eq!(c2.hello().granted_capabilities, vec!["device.read", "packages.manage", "files.write", "process.control", "grants.manage"]);
 
     // ...the manager may still turn it off, but not widen or re-enable it.
     let m = c.manager_advanced_set(set(false, &[]), &NullLog).unwrap();
     assert!(!m.enabled && m.changed_by == "manager");
-    assert_eq!(m.capabilities.len(), 6, "the list is kept for next time");
+    assert_eq!(m.capabilities.len(), 8, "the list is kept for next time");
     assert_eq!(c.manager_advanced_set(set(true, &["files.write"]), &NullLog).unwrap_err().code, ErrorCode::PermissionDenied);
     let (c3, _) = manager(&st, false, ASK);
     assert_eq!(c3.hello().granted_capabilities, vec!["device.read", "grants.manage"]);

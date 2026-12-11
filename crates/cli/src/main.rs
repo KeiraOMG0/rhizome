@@ -218,8 +218,9 @@ enum ManagerCmd {
         #[arg(value_enum, default_value_t = manager::AdvancedAction::Status)]
         action: manager::AdvancedAction,
         /// With `on`: comma-separated dangerous capabilities (packages.manage, files.write,
-        /// process.control, system.control, kernel.interface, terminal, terminal.root, mod.* or
-        /// mod.<package>), or `all` (the default; it leaves the terminal out).
+        /// process.control, system.control, kernel.interface, rescue, backup, terminal,
+        /// terminal.root, settings.advanced, mod.* or mod.<package>), or `all` (the default; it
+        /// leaves the terminal and settings.advanced out).
         #[arg(long, value_delimiter = ',')]
         caps: Vec<String>,
     },

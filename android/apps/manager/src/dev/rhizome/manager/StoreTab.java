@@ -312,6 +312,21 @@ final class StoreTab extends MainActivity.Tab {
             }
             if (latest == null || !v.certSha256.equals(latest.certSha256)) Ui.row(vc, "Signer SHA-256", v.certSha256);
             if (!v.changelog.isEmpty()) vc.addView(Ui.text(a, v.changelog, 13));
+            // Like `rhizome store install <pkg> --version-code N`: an older (or not newest) version,
+            // under the same rules (same signer, never a downgrade, daemon new enough).
+            if (v != latest && StoreRules.compatible(v, daemonVersion) && (mi != null || modules != null)) {
+                boolean ok = true;
+                try {
+                    StoreRules.checkInstall(inst, v);
+                } catch (StoreException e) {
+                    ok = false;
+                }
+                if (ok) {
+                    Button b = Ui.secureButton(a, (inst == null ? "Install " : "Update to ") + v.versionName);
+                    b.setOnClickListener(x -> confirmInstall(java.util.Collections.singletonList(new Item(l, m, v)), inst != null));
+                    vc.addView(b, Ui.wrap());
+                }
+            }
         }
     }
 

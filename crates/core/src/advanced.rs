@@ -30,6 +30,10 @@ pub const ADVANCEABLE: &[Capability] = &[
     Capability::ProcessControl,
     Capability::SystemControl,
     Capability::KernelInterface,
+    // Rescue changes and app backup / restore (docs/RESCUE.md, docs/BACKUP.md): the manager's
+    // Boot & rescue and Backup & restore screens ask for them per action.
+    Capability::Rescue,
+    Capability::Backup,
     Capability::Terminal,
     Capability::TerminalRoot,
     // Dangerous daemon settings (docs/SETTINGS.md); by name only, like the terminal.
@@ -246,6 +250,21 @@ mod tests {
         let base = caps(&["device.read"]);
         assert_eq!(st.manager_allowed(&base, &caps(&["device.read"])), base);
         assert_eq!(st.manager_allowed(&base, &caps(&["terminal"])), caps(&["device.read", "terminal"]));
+    }
+
+    #[test]
+    fn rescue_and_backup_are_listable_and_in_all() {
+        for c in ["rescue", "backup"] {
+            assert!(available().iter().any(|a| a == c), "{c}");
+            assert!(default_list().iter().any(|a| a == c), "\"all\" includes {c}");
+        }
+        assert!(on(&["all"]).permits(&Capability::Rescue));
+        assert!(on(&["backup"]).permits(&Capability::Backup));
+        assert!(!on(&["backup"]).permits(&Capability::Rescue));
+        assert_eq!(parse_capabilities("t", &strings(&["rescue", "backup"])).unwrap(), strings(&["backup", "rescue"]));
+        // Granted only when the session names it.
+        let base = caps(&["device.read"]);
+        assert_eq!(on(&["all"]).manager_allowed(&base, &base), base);
     }
 
     #[test]

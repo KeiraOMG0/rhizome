@@ -84,8 +84,9 @@ Rhizome itself cannot loop a boot (see [TROUBLESHOOTING § Boot safety](TROUBLES
   `grants.manage`), detected only when the daemon runs as root with a state dir. Host and root
   get it when they name it; the CLI also needs `--confirm`.
 - The manager asks for it in a separate session per action, after a confirmation that lists the
-  modules for the provider scope. A daemon that does not give `rescue` to the manager answers
-  with a refusal; the manager shows it with the CLI command to copy.
+  modules for the provider scope. The daemon gives `rescue` to the manager only while advanced mode
+  is on and lists it ([SECURITY](SECURITY.md#manager-advanced-mode)); otherwise it answers with a
+  refusal, and the manager shows it with the CLI command to copy.
 - Every `rescue.*` change is written to the operations audit log, with the targets.
 - Markers are created with `O_CREAT|O_EXCL|O_NOFOLLOW` only in real directories (no symlinks);
   `restore` removes only regular files; module ids are validated (`^[a-zA-Z][a-zA-Z0-9._-]+$`)

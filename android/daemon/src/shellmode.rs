@@ -320,14 +320,32 @@ mod sys {
         std::thread::spawn(move || {
             // Unbuffered stdin (fd 0); ends the daemon's read side at EOF.
             let mut stdin = std::mem::ManuallyDrop::new(unsafe { File::from_raw_fd(0) });
-            let _ = io::copy(&mut *stdin, &mut up);
+            let _ = pump(&mut *stdin, &mut up);
             let _ = up.shutdown(std::net::Shutdown::Write);
         });
         // Unbuffered stdout (fd 1): frames must not wait in a line buffer.
         let mut stdout = std::mem::ManuallyDrop::new(unsafe { File::from_raw_fd(1) });
         let mut down = stream;
-        let _ = io::copy(&mut down, &mut *stdout);
+        let _ = pump(&mut down, &mut *stdout);
         0
+    }
+
+    /// Plain read/write copy. Not `io::copy`: between a pipe and a socket it uses `splice(2)`,
+    /// and a splice blocked on the empty stdin pipe that Shizuku's server writes to was never
+    /// woken by the later write (seen on Android 16, kernel 6.x: the manager's hello sat
+    /// unread until the session timed out; attaching strace restarted the call and it went on).
+    fn pump(from: &mut impl Read, to: &mut impl Write) -> io::Result<()> {
+        let mut buf = [0u8; 16 * 1024];
+        loop {
+            let n = match from.read(&mut buf) {
+                Ok(0) => return Ok(()),
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            to.write_all(&buf[..n])?;
+            to.flush()?;
+        }
     }
 }
 

@@ -71,6 +71,13 @@ final class BackupTab extends MainActivity.Tab {
             render();
         });
         bar.addView(none, Ui.wrap());
+        // Like `rhizome backup --all-user`: every offered app (matching the search, if any).
+        Button all = Ui.flat(a, "All");
+        all.setOnClickListener(v -> {
+            for (AppSummary s : apps) if (matches(s)) selected.add(s.getPackage());
+            render();
+        });
+        bar.addView(all, Ui.wrap());
         Button go = Ui.secureButton(a, "Back up…");
         go.setOnClickListener(v -> {
             Backups.Options o = new Backups.Options();
@@ -161,6 +168,10 @@ final class BackupTab extends MainActivity.Tab {
         return s.getLabel().isEmpty() ? s.getPackage() : s.getLabel();
     }
 
+    private boolean matches(AppSummary s) {
+        return filter.isEmpty() || s.getPackage().toLowerCase(Locale.ROOT).contains(filter) || label(s).toLowerCase(Locale.ROOT).contains(filter);
+    }
+
     private void render() {
         if (list == null) return;
         list.removeAllViews();
@@ -168,7 +179,7 @@ final class BackupTab extends MainActivity.Tab {
         int shown = 0;
         for (AppSummary s : apps) {
             String pkg = s.getPackage();
-            if (!filter.isEmpty() && !pkg.toLowerCase(Locale.ROOT).contains(filter) && !label(s).toLowerCase(Locale.ROOT).contains(filter)) continue;
+            if (!matches(s)) continue;
             if (++shown > 300) {
                 list.addView(Ui.muted(a, "… refine the search to see more", 13));
                 break;

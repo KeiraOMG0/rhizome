@@ -29,6 +29,8 @@ New:
   an app's capabilities, and allow only some of the requested capabilities (`grants.decide`);
   Files new folder / upload take a mode and `a/b/name` (like `-p`); Perfetto traces take a buffer
   size and a custom TraceConfig file (`--buffer-mb`, `--config`).
+- Manager: Store installs a chosen older version (like `store install --version-code`); Backup &
+  restore has **All** (like `--all-user`) ([MANAGER_PARITY_EXT](docs/MANAGER_PARITY_EXT.md)).
 
 Changed:
 - Turning `manager.allow_self_advanced` off now also turns manager advanced mode off when the
@@ -44,6 +46,16 @@ Fixed:
   advanced mode granted it; the version warning on Home ignored a leading "v" differently from
   the setup check; Processes kept showing stale CPU % after Live was turned off; a hardware Enter
   in the Files path bar listed the folder twice.
+- The manager's rescue, backup and restore actions were always refused: advanced mode can now
+  list `rescue` and `backup` (both part of "all") ([SECURITY](docs/SECURITY.md#manager-advanced-mode)).
+- Manager Terminal: the terminal view had no height, so nothing could be seen or typed.
+- No-root mode: manager sessions through Shizuku hung in the handshake (the relay's `splice`
+  copy was never woken); a relay that does not answer now times out instead of blocking every
+  screen.
+- Shizuku: the Rhizome manager is no longer listed as a client of Rhizome's servers or sent their
+  binder.
+- Manager texts: a module call refused because the module is not enabled says so; advanced mode
+  no longer pre-ticks `settings.advanced`; "unknown" root provider wording in Boot & rescue.
 
 ## v0.12.0 (2026-12-10)
 

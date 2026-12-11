@@ -106,7 +106,7 @@ final class BootRescueTab extends MainActivity.Tab {
         int enabled = 0;
         for (ProviderModule m : status.getProviderModulesList()) if (!m.getDisabled() && !m.getRhizome() && !m.getRemove()) enabled++;
         Ui.row(card, "Root modules", status.getProviderModulesCount() + " installed, " + enabled + " enabled besides Rhizome"
-                + (status.getProvider().isEmpty() ? "" : " (" + status.getProvider() + ")"));
+                + (provider(status).isEmpty() ? "" : " (" + provider(status) + ")"));
         StringBuilder mods = new StringBuilder();
         for (ProviderModule m : status.getProviderModulesList()) {
             mods.append(m.getRemove() ? "✕ " : m.getDisabled() ? "○ " : "● ").append(m.getId());
@@ -145,6 +145,12 @@ final class BootRescueTab extends MainActivity.Tab {
         card.addView(kill);
     }
 
+    /** The root provider's name, or "" when the daemon could not tell ("unknown"). */
+    private static String provider(RescueStatus s) {
+        String p = s.getProvider();
+        return "unknown".equals(p) ? "" : p;
+    }
+
     private static String describe(RescueRecord p) {
         List<String> parts = new ArrayList<>();
         if (p.getProviderModulesCount() > 0) parts.add("root modules " + String.join(", ", p.getProviderModulesList()));
@@ -170,7 +176,7 @@ final class BootRescueTab extends MainActivity.Tab {
             return;
         }
         Ui.confirm(a, "Disable ALL root modules?",
-                "This disables every " + (status.getProvider().isEmpty() ? "root provider" : status.getProvider())
+                "This disables every " + (provider(status).isEmpty() ? "root provider" : provider(status))
                         + " module except Rhizome itself, from the next reboot on:\n\n" + list
                         + "\nOnly for recovering from a bad module: Zygisk / LSPosed / hiding modules and everything they do stop "
                         + "after the reboot. Root itself and Rhizome keep working, and “Undo last rescue” removes exactly these "

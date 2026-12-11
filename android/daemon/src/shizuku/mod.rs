@@ -688,7 +688,9 @@ impl Shizuku {
         let attached = self.attached();
         let mut st = lock(&self.st);
         let mut apps: BTreeMap<String, v1::ShizukuApp> = BTreeMap::new();
-        for c in discovered.iter().filter(|c| !coexist::is_shizuku_manager(&c.package)) {
+        // Rhizome's own manager declares the client provider only for no-root mode (the real
+        // Shizuku app's binder); it is never a client of Rhizome's servers.
+        for c in discovered.iter().filter(|c| !coexist::is_shizuku_manager(&c.package) && c.package != crate::grants::MANAGER_PACKAGE) {
             apps.insert(c.package.clone(), v1::ShizukuApp { package: c.package.clone(), uid: c.uid, state: "undecided".into(), discovered: true, ..Default::default() });
         }
         for r in st.store.records() {

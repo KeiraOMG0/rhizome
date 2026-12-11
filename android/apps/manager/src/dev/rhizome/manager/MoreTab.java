@@ -15,7 +15,7 @@ final class MoreTab extends HostTab {
             "Daemon, crash, supervisor, operations, helper and module logs",
             "What this device supports and what the manager may use",
             "Apps that use Rhizome: approve requests, revoke access",
-            "Let the manager install apps, write files and signal processes (off by default)",
+            "Let the manager do the dangerous actions: installs, file writes, signals, rescue, backups (off by default)",
             "Find, install and update modules from signed repositories",
             "Boot timeline and reason, earlier boots' logs, disable bad modules, kill switch",
             "Back up apps with their data into a folder; restore .rzb backups",

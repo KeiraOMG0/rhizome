@@ -30,7 +30,9 @@ rhizome restore <file> --user 10 --confirm           # restore into user 10 (may
 
 Manager: **More > Backup & restore** (pick apps with search and multi-select, choose options, pick
 a folder, see progress per app, cancel). Restore lets you pick `.rzb` files, shows each manifest
-and the options, then restores. The app detail screen also has a **Back up** button. See
+and the options, then restores. The app detail screen also has a **Back up** button. **All** selects every offered app (like
+`--all-user`). Backups and restores need the dangerous `backup` capability, which the manager gets
+only while advanced mode is on and lists it ([SECURITY](SECURITY.md#manager-advanced-mode)). See
 [MANAGER](MANAGER.md).
 
 ## Operations

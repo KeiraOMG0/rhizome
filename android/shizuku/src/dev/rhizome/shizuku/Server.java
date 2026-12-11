@@ -213,7 +213,7 @@ final class Server extends Binder implements Hidden.UidListener {
             if (pi.requestedPermissions != null) for (String p : pi.requestedPermissions) if (Codes.CLIENT_PERMISSION.equals(p)) perm = true;
             if (pi.providers != null) for (android.content.pm.ProviderInfo p : pi.providers) if ((pi.packageName + Codes.PROVIDER_SUFFIX).equals(p.authority)) provider = true;
             if (!perm && !provider) continue;
-            if (Codes.isShizukuManager(pi.packageName, pi.requestedPermissions)) continue; // a server's manager, not a client
+            if (Codes.neverServed(pi.packageName, pi.requestedPermissions)) continue; // a server's manager or Rhizome's manager, not a client
             ShizukuClientInfo.Builder b = ShizukuClientInfo.newBuilder().setPackage(pi.packageName).setUid(pi.applicationInfo == null ? 0 : pi.applicationInfo.uid).setHasPermission(perm).setHasProvider(provider).setApiVersion(-1);
             ShizukuClientInfo a = attachedBy.get(pi.packageName);
             if (a != null) b.addAllPids(a.getPidsList()).setApiVersion(a.getApiVersion());
