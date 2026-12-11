@@ -143,6 +143,15 @@ Never silent, never for another app. From a computer: `rhizome manager network` 
 calls (`INetworkPolicyManager.getUidPolicy` / `removeUidPolicy` / `isUidNetworkingBlocked`, the
 `POLICY_*` constants by reflection) in the helper's `NetPolicy.java`.
 
+Verified on the Android 16 x86_64 emulator (stock AOSP, `adb root`, SELinux permissive for the
+test): `rhizome manager network` reports the manager's uid and policy (0x0, `supported: false`);
+`manager network allow` answers `UNSUPPORTED_OPERATION` and is audited; with the manager's
+network blocked by a firewall chain (`cmd connectivity set-chain3-enabled true` +
+`set-package-networking-enabled false dev.rhizome.manager`), Check for updates shows the
+explanation above; unblocked it works; in airplane mode it shows the usual "Update check failed".
+Not provable on stock Android: the **Allow** dialog and the removal itself (stock has no
+`POLICY_REJECT_*` constants); that needs a LineageOS-style ROM such as the owner's phone.
+
 ## Java client
 
 `android/apps/common` (shared with the demo and example module; changes are additive):

@@ -136,7 +136,7 @@ pub fn network_text(n: &v1::ManagerNetwork, json: bool) -> String {
 ";
     }
     match n.networking_blocked {
-        1 => o += "  Android reports the manager's networking as blocked right now
+        1 => o += "  Android reports the manager's networking as blocked right now (also the case while the app is not in the foreground)
 ",
         0 => o += "  Android reports the manager's networking as not blocked
 ",
