@@ -101,7 +101,12 @@ final class ProcessesTab extends MainActivity.Tab {
         CheckBox liveBox = Ui.check(a, "Live", false);
         liveBox.setOnCheckedChangeListener((x, on) -> {
             live = on;
-            if (on) load();
+            if (on) {
+                load();
+            } else { // back to total CPU time (a % needs two samples close together)
+                cpuRate.clear();
+                apply();
+            }
         });
         r2.addView(liveBox, Ui.wrap());
         Button refresh = Ui.flat(a, "Refresh");
@@ -177,7 +182,7 @@ final class ProcessesTab extends MainActivity.Tab {
         for (Process p : now) {
             cpu.put(key(p), p.getCpuMs());
             Long before = lastCpu.get(key(p));
-            if (before != null && dt > 0 && lastSampleAt > 0) cpuRate.put(p.getPid(), (p.getCpuMs() - before) * 100.0 / dt);
+            if (live && before != null && dt > 0 && lastSampleAt > 0) cpuRate.put(p.getPid(), (p.getCpuMs() - before) * 100.0 / dt);
         }
         lastCpu = cpu;
         lastSampleAt = t;

@@ -69,6 +69,8 @@ final class FilesTab extends MainActivity.Tab {
         pathBar.setImeOptions(EditorInfo.IME_ACTION_GO);
         pathBar.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_URI);
         pathBar.setOnEditorActionListener((t, id, ev) -> {
+            // A hardware Enter reports key down and key up: act once (the IME's Go has no event).
+            if (ev != null && ev.getAction() == android.view.KeyEvent.ACTION_DOWN) return true;
             String p = pathBar.getText().toString().trim();
             if (!p.startsWith("/")) {
                 Ui.toast(a, "Paths are absolute, e.g. /data/local/tmp");

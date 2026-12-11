@@ -87,7 +87,7 @@ final class GrantsTab extends MainActivity.Tab {
         }
         content.addView(Ui.header(a, "Apps"));
         if (l.getGrantsCount() == 0) {
-            content.addView(Ui.muted(a, "No app has asked yet. Apps appear here after you answer their request.", 14));
+            content.addView(Ui.muted(a, "No app has asked yet. Apps appear here after you answer their request, or when you grant one below.", 14));
         }
         for (Grant g : l.getGrantsList()) content.addView(grantRow(g));
         LinearLayout buttons = Ui.horizontal(a);

@@ -38,6 +38,8 @@ final class CapabilitiesTab extends MainActivity.Tab {
     static List<String> everything() {
         List<String> all = new ArrayList<>(Daemon.CAPS);
         all.addAll(Daemon.DANGEROUS);
+        // Asked for by More › Settings only (dangerous settings); listed so "granted" is true here too.
+        if (!all.contains("settings.advanced")) all.add("settings.advanced");
         return all;
     }
 
