@@ -8,6 +8,8 @@ mod backup;
 mod caps;
 mod device;
 mod files;
+// v0.13.1: install/update the root module over adb (no daemon needed)
+mod installmodule;
 mod logs;
 mod manager;
 mod modules;
@@ -198,6 +200,11 @@ enum Cmd {
     Users,
     /// `update check`: ask GitHub for the latest Rhizome release (only when you run it).
     Update(update::UpdateArgs),
+    /// Install or update the Rhizome root module on the phone through its root provider
+    /// (KernelSU / Magisk / APatch), over adb without the daemon; then offer to reboot. Default:
+    /// the newest release's zip, checked against SHA256SUMS.txt (docs/UPDATES.md). Not the
+    /// same as `modules`, which manages Rhizome's APK modules through the daemon.
+    InstallModule(installmodule::InstallModuleArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -697,6 +704,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         }
         Cmd::Users => users::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Update(a) => update::run(cli, a),
+        Cmd::InstallModule(a) => installmodule::run(cli, &adb, a),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;

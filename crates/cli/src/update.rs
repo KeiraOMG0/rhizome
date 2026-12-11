@@ -150,7 +150,8 @@ pub fn run(cli: &Cli, a: &UpdateArgs) -> Result<(), ApiError> {
             println!("  {n}");
         }
         println!("\nUpdate this CLI: rhizome update install");
-        println!("Check the downloads against SHA256SUMS.txt from the same release. The module updates through your root manager; the manager APK installs over the old one.");
+        println!("Update the module on the phone (over adb, through its root provider): rhizome install-module");
+        println!("Downloads are checked against SHA256SUMS.txt from the same release. The module installs the matching manager app after the reboot.");
     }
     Ok(())
 }

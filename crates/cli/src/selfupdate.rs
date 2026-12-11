@@ -163,7 +163,7 @@ fn err(code: ErrorCode, reason: impl Into<String>) -> ApiError {
     ApiError::new(code, OP, reason)
 }
 
-fn fetch_release(f: &crate::fetch::Fetcher, tag: Option<&str>) -> Result<Release, ApiError> {
+pub(crate) fn fetch_release(f: &crate::fetch::Fetcher, tag: Option<&str>) -> Result<Release, ApiError> {
     let url = match tag {
         Some(t) => format!("{RELEASE_TAG_URL}{}", if t.starts_with('v') { t.to_string() } else { format!("v{t}") }),
         None => LATEST_URL.to_string(),
@@ -248,7 +248,7 @@ pub fn run(cli: &Cli, a: &InstallArgs) -> Result<(), ApiError> {
         println!("{}", serde_json::json!({ "updated": true, "from": current, "to": version, "path": exe.display().to_string() }));
     } else {
         println!("Updated rhizome {current} -> {version} ({}).", exe.display());
-        println!("The phone side updates separately: flash rhizome-module-v{version}.zip in your root manager and reboot (the module then updates the manager app).");
+        println!("The phone side updates separately: `rhizome install-module` (or flash rhizome-module-v{version}.zip in your root manager), then reboot; the module then updates the manager app.");
     }
     Ok(())
 }
