@@ -3,7 +3,7 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
-## Unreleased
+## v0.13.1 (2026-12-11)
 
 New:
 - **`rhizome install-module [ZIP]`:** installs or updates the root module from the PC over adb,

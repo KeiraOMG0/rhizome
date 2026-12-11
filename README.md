@@ -4,7 +4,7 @@ Rhizome is a modular root framework for Android that runs **on top of** KernelSU
 APatch (it is never a root provider itself): a Rust daemon on the phone, an all-in-one manager
 app, plugin modules (APKs that add operations, enabled per app like LSPosed modules; no code hooking), and a `rhizome` CLI for the computer. Author: KeiraOMG0.
 
-> **Status: v0.13.0, early and under active development.** Expect rough edges, changing
+> **Status: v0.13.1, early and under active development.** Expect rough edges, changing
 > protocols between versions, and features that are still being worked on (see
 > [What still needs doing](#what-still-needs-doing)). Back up your device before installing.
 
@@ -113,7 +113,7 @@ ID                Model         Android   Backend    State
 
 $ rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.0
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
 ```
 
 Every command accepts `--json`, `--device SERIAL` (or `$ANDROID_SERIAL`) and `--timeout SECS`.

@@ -3,7 +3,7 @@
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
 
-**Status (v0.13.0, 2026-12-11):** M1–M8 are done, plus the all-in-one manager, manager advanced
+**Status (v0.13.1, 2026-12-11):** M1–M8 are done, plus the all-in-one manager, manager advanced
 mode, backup & restore, the Shizuku-compatible server (with coexistence), the module store, the
 advanced-tier terminal, boot & rescue, setup screen and bug reports, no-root mode, settings,
 and Linux/macOS CLIs built by CI. Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
@@ -258,6 +258,13 @@ check/setup screen by hand) and in CI on Linux, Windows and macOS.
 - Settings (`settings.get/set`, capability `settings.advanced`), opt-in update check, multi-user
   (`users`, `--user N`), module template + author guide, store Pages scaffolding.
 - Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed releases (published automatically).
+
+### v0.13.1 (2026-12-11)
+- `rhizome install-module`: installs or updates the module over adb with the device's root provider
+  (KernelSU / Magisk / APatch), from the newest GitHub release (SHA256SUMS-checked) or a local zip,
+  then asks before rebooting.
+- The manager asks to lift a ROM's per-app network block for itself (`manager.network.*`, through
+  the root helper; own uid only, audited); found on the owner's Project Infinity X phone.
 
 ### v0.13.0 (2026-12-11)
 - Settings apply when saved (live components; `settings.reload`; inotify watcher for hand edits).
