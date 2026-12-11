@@ -37,6 +37,7 @@ mod log;
 mod logread;
 mod manager_mode;
 mod modules;
+mod netpolicy;
 mod perf;
 mod procs;
 mod provider;
@@ -203,6 +204,9 @@ mod unix_main {
         /// daemon.restart: started by the module's supervisor (service.sh, --boot), which
         /// relaunches it on exit code [`RESTART_EXIT`]. Otherwise nothing would start it again.
         supervised: bool,
+        /// SHA-256 of the manager's signing certificate (`--manager-cert`); manager.network.*
+        /// acts only on the uid of the genuine manager.
+        manager_cert: Option<String>,
     }
 
     /// Exit code asking module/service.sh for an immediate restart (not counted as a failure).
@@ -415,6 +419,9 @@ mod unix_main {
         }
 
         fn manager_advanced(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
+            if req.operation.starts_with("manager.network.") {
+                return self.manager_network(req, peer_class);
+            }
             let r = self.mode.handle(&req.operation, req.body.as_ref(), peer_class);
             if req.operation == "manager.advanced.set" {
                 match &r {
@@ -507,6 +514,42 @@ mod unix_main {
     }
 
     impl Backend {
+        /// manager.network.get / manager.network.allow (crate::netpolicy): the uid is the genuine
+        /// manager's (package and pinned certificate), user 0; never one from the request.
+        fn manager_network(&self, req: &v1::Request, peer_class: &str) -> Result<v1::response::Result, ApiError> {
+            let op = req.operation.as_str();
+            if self.shell.is_some() {
+                return Err(ApiError::new(ErrorCode::UnsupportedOperation, op, "needs the root daemon (no-root mode cannot change network policy)").backend(self.name));
+            }
+            let pin = self.manager_cert.as_deref().ok_or_else(|| ApiError::new(ErrorCode::CapabilityUnavailable, op, "no manager certificate configured, so the manager app is not known").backend(self.name))?;
+            let m = Resolver::default()
+                .by_package(MANAGER_PACKAGE)
+                .map_err(|e| ApiError::new(ErrorCode::NotFound, op, format!("the manager app is not installed or unreadable: {e}")).target(MANAGER_PACKAGE))?;
+            if m.cert_sha256 != pin {
+                return Err(ApiError::new(ErrorCode::PermissionDenied, op, "the installed dev.rhizome.manager is not signed with the pinned manager key").target(MANAGER_PACKAGE));
+            }
+            let Some(h) = self.workers.get(helper::FRAMEWORK) else {
+                return Err(ApiError::new(ErrorCode::CapabilityUnavailable, op, "framework helper is not installed").backend("netpolicy"));
+            };
+            let call = |uid: u32, remove: u32| -> Result<v1::ManagerNetwork, ApiError> {
+                let hop = if remove == 0 { "manager.network.query" } else { "manager.network.remove" };
+                let body = v1::request::Body::ManagerNetworkHelper(v1::ManagerNetworkHelperRequest { uid, remove_bits: remove });
+                let r = v1::Request { request_id: rhizome_core::request_id::new_request_id(), operation: hop.into(), device: String::new(), body: Some(body) };
+                match h.call(&r, h.spec().default_call_timeout)? {
+                    v1::response::Result::ManagerNetwork(n) => Ok(n),
+                    _ => Err(ApiError::new(ErrorCode::Internal, hop, "helper answered with the wrong result type")),
+                }
+            };
+            let r = crate::netpolicy::handle(op, MANAGER_PACKAGE, m.uid, &call);
+            if op == "manager.network.allow" {
+                match &r {
+                    Ok(n) => info!("manager.network.allow by {peer_class}: uid {} policy now 0x{:x}, removed [{}]", n.uid, n.policy, n.removed.join(", ")),
+                    Err(e) => warn!("manager.network.allow by {peer_class} failed: {} {}", e.code.as_str(), e.reason),
+                }
+            }
+            r.map(v1::response::Result::ManagerNetwork)
+        }
+
         /// Pushes a new running config into the components (settings.set, settings.reload, the
         /// file watcher). Each component reads its value at use time, so this is all it takes.
         /// Returns what was done beyond the value changes (closed sessions, advanced mode off).
@@ -989,7 +1032,7 @@ mod unix_main {
         let (shizuku, problems) = crate::shizuku::Shizuku::new(crate::shizuku::ShizukuConfig {
             store_path: args.state_dir.as_ref().map(|d| d.join("shizuku.json")),
             resolver: Resolver::default(),
-            prompter: shizuku_prompter(manager_cert),
+            prompter: shizuku_prompter(manager_cert.clone()),
             available: shizuku_available,
             servers: shizuku_jar.as_deref().map(|j| crate::shizuku::spawn::setups(j, log_dir.as_deref())).unwrap_or_default(),
             probe: Box::new(|| crate::shizuku::coexist::probe(&Default::default())),
@@ -1019,7 +1062,7 @@ mod unix_main {
         let root = snap.evidence.euid == 0 && !shell_mode;
         let fsw = crate::fswrite::FsWrite::default();
         fsw.set_allow_protected(cfg.files_allow_protected);
-        let backend = Arc::new(Backend { settings, max_connections: max_connections.clone(), root, supervised, name, shell: shell_probe, snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
+        let backend = Arc::new(Backend { manager_cert, settings, max_connections: max_connections.clone(), root, supervised, name, shell: shell_probe, snap, grants, workers, backup, procs: ProcFs::default(), logs, fs: crate::fsops::Fs::default(), fsw, modules, diag, perf, mode, tmp_dir, boot, rescue, terminals, shizuku });
         // Hand edits of the config apply by themselves (docs/SETTINGS.md "Applying changes").
         if let (Some(path), false) = (&args.config, args.stdio) {
             let b = backend.clone();

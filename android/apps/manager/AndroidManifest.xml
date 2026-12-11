@@ -7,6 +7,10 @@
     <!-- Module store (docs/STORE.md): the manager fetches signed repository indexes and APKs
          over HTTPS. Only the manager uses the network; the daemon stays offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Blocked network access (docs/MANAGER.md): when the update check or the store cannot
+         connect, ConnectivityManager tells whether Android blocks this app's network (a normal,
+         install-time permission; it reads network state only). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- No-root mode (docs/NOROOT.md): the manager is a client of the Shizuku app, which starts
          the no-root daemon as shell. This is what the Shizuku API library adds to its apps. -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />

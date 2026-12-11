@@ -584,6 +584,25 @@ final class Daemon {
                 Response.ResultCase.MANAGER_ADVANCED, "manager.advanced.set").getManagerAdvanced();
     }
 
+    // ---- the manager's own network access (docs/MANAGER.md "Blocked network access")
+
+    /** {@code manager.network.get} (grants.manage), or null when the daemon is too old to have it. */
+    static dev.rhizome.proto.Protocol.ManagerNetwork networkGet(DaemonClient c) throws Exception {
+        try {
+            return expect(c.call("manager.network.get", Request.newBuilder().setManagerNetworkGet(dev.rhizome.proto.Protocol.ManagerNetworkGetRequest.getDefaultInstance())),
+                    Response.ResultCase.MANAGER_NETWORK, "manager.network.get").getManagerNetwork();
+        } catch (DaemonClient.DaemonException e) {
+            if (unsupported(e)) return null;
+            throw e;
+        }
+    }
+
+    /** {@code manager.network.allow} (grants.manage, audited): removes the ROM's network block for this app only. */
+    static dev.rhizome.proto.Protocol.ManagerNetwork networkAllow(DaemonClient c) throws Exception {
+        return expect(c.call("manager.network.allow", Request.newBuilder().setManagerNetworkAllow(dev.rhizome.proto.Protocol.ManagerNetworkAllowRequest.getDefaultInstance())),
+                Response.ResultCase.MANAGER_NETWORK, "manager.network.allow").getManagerNetwork();
+    }
+
     // ---- modules
 
     static ModuleList modules(DaemonClient c) throws Exception {

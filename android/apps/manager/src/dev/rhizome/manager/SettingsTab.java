@@ -297,7 +297,10 @@ final class SettingsTab extends MainActivity.Tab {
                 if (!Ui.gone(a)) Updates.show(a, r);
             }, ex -> {
                 check.setEnabled(true);
-                if (!Ui.gone(a)) Ui.info(a, "Update check failed", ex.getMessage() == null ? ex.toString() : ex.getMessage());
+                if (Ui.gone(a)) return;
+                // A blocked network (ROM per-app switch): offer to allow it, then check again.
+                NetAccess.handle(a, ex, check::performClick,
+                        () -> Ui.info(a, "Update check failed", ex.getMessage() == null ? ex.toString() : ex.getMessage()));
             });
         });
         card.addView(check, Ui.wrap());

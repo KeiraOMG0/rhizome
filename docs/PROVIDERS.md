@@ -152,6 +152,15 @@ missing next to it, and the host can always use the `--stdio` fallback over `adb
 - `remove` (delete at next boot, running `uninstall.sh`) and `disable` work the same on all three.
 - Magisk: module rules take effect after the next reboot. The Magisk app has no WebUI; Rhizome
   doesn't use one.
+- Installing from a computer: `rhizome install-module` runs each provider's own command-line
+  installer over adb as root: `ksud module install <ZIP>` (KernelSU and KernelSU Next),
+  `magisk --install-module <ZIP>`, `apd module install <ZIP>`. All three install into
+  `/data/adb/modules_update/rhizome` (active after a reboot). KernelSU and Magisk also copy the new
+  `module.prop` into `/data/adb/modules/rhizome` and create its `update` marker; Magisk removes
+  `disable` / `remove`. KernelSU and APatch refuse before `sys.boot_completed=1`; KernelSU also in
+  safe mode. How the provider is detected and the sources:
+  [UPDATES](UPDATES.md#updating-the-module-from-your-pc). Magisk and APatch show a root prompt for
+  adb's shell (`su -c`); KernelSU normally allows the shell.
 
 ## Tester checklist (Magisk / APatch)
 

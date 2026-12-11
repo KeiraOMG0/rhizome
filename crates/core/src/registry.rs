@@ -74,6 +74,10 @@ pub enum BodyKind {
     UsersList,
     DaemonRestart,
     SettingsReload,
+    ManagerNetworkGet,
+    ManagerNetworkAllow,
+    /// Internal daemon -> helper body; no client operation accepts it.
+    ManagerNetworkHelper,
 }
 
 impl BodyKind {
@@ -138,6 +142,9 @@ impl BodyKind {
             Body::UsersList(_) => BodyKind::UsersList,
             Body::DaemonRestart(_) => BodyKind::DaemonRestart,
             Body::SettingsReload(_) => BodyKind::SettingsReload,
+            Body::ManagerNetworkGet(_) => BodyKind::ManagerNetworkGet,
+            Body::ManagerNetworkAllow(_) => BodyKind::ManagerNetworkAllow,
+            Body::ManagerNetworkHelper(_) => BodyKind::ManagerNetworkHelper,
         }
     }
 }
@@ -363,6 +370,10 @@ static OPERATIONS: &[OperationSpec] = &[
     op("daemon.restart", Some(C::GrantsManage), &[B::DaemonRestart], true, Route::Settings),
     // Re-read the config file and apply it live (settings apply when saved since v0.13).
     op("settings.reload", Some(C::GrantsManage), &[B::SettingsReload], true, Route::Settings),
+    // The manager's own network access (ROM per-app network block; docs/MANAGER.md). The uid is
+    // always the pinned manager's, resolved by the daemon; allow is audited.
+    op("manager.network.get", Some(C::GrantsManage), &[B::ManagerNetworkGet], true, Route::Manager),
+    op("manager.network.allow", Some(C::GrantsManage), &[B::ManagerNetworkAllow], true, Route::Manager),
 ];
 
 /// The spec shared by every root module operation (`mod.<package>.<op>`). Its capability is
@@ -465,8 +476,9 @@ mod tests {
         // topics + diag.sources + diag.sources.set), perf.snapshot/stream/trace (M6),
         // manager.advanced.get/set (manager advanced mode); boot.report + rescue.* (boot & rescue); backup.create/restore/inspect;
         // shizuku.status/apps/allow/deny/revoke/decide/enable/disable; terminal.open/terminal.open.root (advanced tier).
-        // shizuku.coexist; settings.get/set, users.list; daemon.restart; settings.reload.
-        assert_eq!(OPERATIONS.len(), LEGACY.len() + 54);
+        // shizuku.coexist; settings.get/set, users.list; daemon.restart; settings.reload;
+        // manager.network.get/allow.
+        assert_eq!(OPERATIONS.len(), LEGACY.len() + 56);
         for o in OPERATIONS.iter().filter(|o| LEGACY.iter().any(|(n, _)| *n == o.name)) {
             // apps.install streams only when its body asks for an upload.
             let expected = if o.name == "apps.install" { StreamKind::CallOrUpload } else { StreamKind::None };
@@ -547,7 +559,7 @@ mod tests {
         let no_body: Vec<_> = OPERATIONS.iter().filter(|o| o.accepts(None)).map(|o| o.name).collect();
         let mut expected = vec!["device.info", "grants.list", "process.list", "capabilities.describe", "modules.list"];
         expected.extend(DIAG_TOPIC_OPS.iter().copied().chain(["diag.sources"]));
-        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status", "settings.get", "users.list", "daemon.restart", "settings.reload"]);
+        expected.extend(["perf.snapshot", "perf.stream", "perf.trace", "shizuku.status", "shizuku.apps", "shizuku.enable", "shizuku.disable", "manager.advanced.get", "boot.report", "rescue.status", "settings.get", "users.list", "daemon.restart", "settings.reload", "manager.network.get", "manager.network.allow"]);
         assert_eq!(no_body, expected);
 
         let enable = Body::AppSetEnabled(v1::AppSetEnabledRequest::default());
@@ -621,6 +633,9 @@ mod tests {
             Body::UsersList(Default::default()),
             Body::DaemonRestart(Default::default()),
             Body::SettingsReload(Default::default()),
+            Body::ManagerNetworkGet(Default::default()),
+            Body::ManagerNetworkAllow(Default::default()),
+            Body::ManagerNetworkHelper(Default::default()),
         ];
         for o in OPERATIONS {
             let accepted = all.iter().filter(|b| o.accepts(Some(b))).count();
@@ -825,6 +840,19 @@ mod tests {
         let u = lookup("users.list").unwrap();
         assert_eq!((u.capability.clone(), u.route), (Some(Capability::PackagesRead), Route::Packages));
         assert!(u.accepts(None));
+    }
+
+    #[test]
+    fn manager_network_rows() {
+        for (n, b) in [("manager.network.get", Body::ManagerNetworkGet(Default::default())), ("manager.network.allow", Body::ManagerNetworkAllow(Default::default()))] {
+            let o = lookup(n).unwrap();
+            assert_eq!((o.capability.clone(), o.route, o.tier, o.stream), (Some(Capability::GrantsManage), Route::Manager, Tier::Standard, StreamKind::None), "{n}");
+            assert!(o.accepts(None) && o.accepts(Some(&b)), "{n}");
+            // The helper-internal body (which carries a uid) is never accepted from a client.
+            assert!(!o.accepts(Some(&Body::ManagerNetworkHelper(Default::default()))), "{n}");
+        }
+        assert!(OPERATIONS.iter().all(|o| !o.bodies.contains(&BodyKind::ManagerNetworkHelper)));
+        assert!(lookup("manager.network.query").is_none() && lookup("manager.network.remove").is_none());
     }
 
     #[test]

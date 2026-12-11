@@ -188,9 +188,10 @@ pub fn request_target(req: &v1::Request) -> String {
 }
 
 /// Whether requests for `operation` go to [`DeviceBackend::audit`]: every `files.write`
-/// operation, `manager.advanced.set`, `settings.set` / `settings.reload` and `daemon.restart`.
+/// operation, `manager.advanced.set`, `settings.set` / `settings.reload`, `daemon.restart` and
+/// `manager.network.allow`.
 pub fn is_audited(operation: &str) -> bool {
-    operation == "manager.advanced.set" || operation == "settings.set" || operation == "settings.reload" || operation == "daemon.restart" || registry::lookup(operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue)))
+    operation == "manager.advanced.set" || operation == "manager.network.allow" || operation == "settings.set" || operation == "settings.reload" || operation == "daemon.restart" || registry::lookup(operation).is_some_and(|o| matches!(o.capability, Some(Capability::FilesWrite | Capability::Rescue)))
 }
 
 /// Operation name -> capability it requires (a registry lookup). `None` for operations that

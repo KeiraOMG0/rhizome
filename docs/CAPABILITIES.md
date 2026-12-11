@@ -48,7 +48,9 @@ app; [SECURITY](SECURITY.md#manager-advanced-mode)). Listable: `packages.manage`
 `process.control`, `system.control`, `kernel.interface`, `terminal`, `terminal.root`,
 `settings.advanced` (these three only by name: "all" leaves them out), `mod.*` (all module capabilities) or one
 `mod.<package>`; not `grants.manage` (the manager has it anyway). `manager.advanced.get` needs
-`device.read`, `manager.advanced.set` needs `grants.manage`.
+`device.read`, `manager.advanced.set` needs `grants.manage`. `manager.network.get` /
+`manager.network.allow` (the manager's own network block, [MANAGER](MANAGER.md#blocked-network-access))
+need `grants.manage`; they act on the manager's uid only, whoever calls.
 
 Who gets what (peer classes): see [ARCHITECTURE §1.3](ARCHITECTURE.md#13-who-may-connect-peer-classes).
 

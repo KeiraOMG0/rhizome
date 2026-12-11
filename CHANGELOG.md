@@ -3,6 +3,33 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
+## Unreleased
+
+New:
+- **`rhizome install-module [ZIP]`:** installs or updates the root module from the PC over adb,
+  without the daemon: detects the root provider (KernelSU / KernelSU Next `ksud module install`,
+  Magisk `magisk --install-module`, APatch `apd module install`; `--provider` to choose), downloads
+  the newest release's `rhizome-module-vX.Y.Z.zip` checked against SHA256SUMS.txt (or a local zip,
+  or `--version vX.Y.Z`), checks it is a Rhizome module for the phone's ABI, shows installed /
+  pending / new versions and whether it is an install, update, reinstall or downgrade (downgrade
+  needs `--force`), asks, installs, deletes the pushed zip, then asks "Reboot now to finish?"
+  (`--reboot` / `--no-reboot`; never without consent). `--dry-run`, `--json`
+  ([UPDATES](docs/UPDATES.md#updating-the-module-from-your-pc)).
+- `rhizome update check` and `rhizome update install` point at `rhizome install-module` for the
+  phone side.
+- **Blocked network access in the manager:** on ROMs with a per-app "Network access" switch
+  (LineageOS-style uid policy `POLICY_REJECT_ALL`), the update check and store failed with
+  "Unable to resolve host". When a request you started cannot connect and Android reports the
+  app's network as blocked, the manager now asks "Allow it?" and switches that block off for the
+  manager only, through the new daemon op `manager.network.allow` (proto 230-232, `grants.manage`,
+  audited; removes only the network-blocking `POLICY_REJECT_*` bits the ROM defines, only for the
+  pinned manager's uid; `UNSUPPORTED_OPERATION` on stock Android), then retries. Without the
+  daemon it explains where to turn network access on. `manager.network.get` reports the policy.
+  CLI: `rhizome manager network [status|allow]`
+  ([MANAGER](docs/MANAGER.md#blocked-network-access), [SECURITY](docs/SECURITY.md#manager-network-access)).
+- The manager now holds `ACCESS_NETWORK_STATE` (normal permission) to tell a blocked network from
+  other failures.
+
 ## v0.13.0 (2026-12-11)
 
 New:

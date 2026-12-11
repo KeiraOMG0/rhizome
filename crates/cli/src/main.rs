@@ -8,6 +8,8 @@ mod backup;
 mod caps;
 mod device;
 mod files;
+// v0.13.1: install/update the root module over adb (no daemon needed)
+mod installmodule;
 mod logs;
 mod manager;
 mod modules;
@@ -133,7 +135,8 @@ enum Cmd {
     /// Shell on the device (uid 2000, or --root): interactive, or `-c COMMAND` with its exit
     /// code. Advanced tier: off unless the daemon config enables the terminal (docs/TERMINAL.md).
     Shell(shell::ShellArgs),
-    /// The manager app: `manager advanced [status|on|off] [--caps ...]` (manager advanced mode).
+    /// The manager app: `manager advanced [status|on|off] [--caps ...]` (manager advanced mode),
+    /// `manager network [status|allow]` (its own network access).
     Manager {
         #[command(subcommand)]
         cmd: ManagerCmd,
@@ -198,6 +201,11 @@ enum Cmd {
     Users,
     /// `update check`: ask GitHub for the latest Rhizome release (only when you run it).
     Update(update::UpdateArgs),
+    /// Install or update the Rhizome root module on the phone through its root provider
+    /// (KernelSU / Magisk / APatch), over adb without the daemon; then offer to reboot. Default:
+    /// the newest release's zip, checked against SHA256SUMS.txt (docs/UPDATES.md). Not the
+    /// same as `modules`, which manages Rhizome's APK modules through the daemon.
+    InstallModule(installmodule::InstallModuleArgs),
     /// Call a root module operation `mod.<package>.<op>` (prints the result as UTF-8 or hex).
     Mod {
         /// The module's package, e.g. dev.rhizome.example
@@ -223,6 +231,13 @@ enum ManagerCmd {
         /// leaves the terminal and settings.advanced out).
         #[arg(long, value_delimiter = ',')]
         caps: Vec<String>,
+    },
+    /// The manager app's own network access: `status` (default) shows the ROM's per-app network
+    /// policy for it; `allow` removes that block for the manager only (LineageOS-style ROMs;
+    /// docs/MANAGER.md). Needs the root daemon.
+    Network {
+        #[arg(value_enum, default_value_t = manager::NetworkAction::Status)]
+        action: manager::NetworkAction,
     },
 }
 
@@ -677,6 +692,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
             }
             manager::advanced(cli, &adb, *action, caps, timeout, log.as_ref())
         }
+        Cmd::Manager { cmd: ManagerCmd::Network { action } } => manager::network(cli, &adb, *action, timeout, log.as_ref()),
         Cmd::Store(a) => store::run(cli, &adb, a, timeout, log.as_ref()),
         Cmd::Boot { previous, kmsg, max_bytes } => boot::run(cli, &adb, *previous, *kmsg, *max_bytes, timeout, log.as_ref()),
         Cmd::Noroot { cmd } => noroot::run(cli, &adb, cmd, timeout),
@@ -697,6 +713,7 @@ fn run(cli: &Cli) -> Result<(), ApiError> {
         }
         Cmd::Users => users::run(cli, &adb, timeout, log.as_ref()),
         Cmd::Update(a) => update::run(cli, a),
+        Cmd::InstallModule(a) => installmodule::run(cli, &adb, a),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
         Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
@@ -851,6 +868,9 @@ mod tests {
         assert!(c.json && matches!(&c.cmd, Cmd::Manager { cmd: ManagerCmd::Advanced { action: AdvancedAction::On, caps } } if caps.len() == 2));
         assert!(matches!(Cli::try_parse_from(["rhizome", "manager", "advanced", "off"]).unwrap().cmd, Cmd::Manager { cmd: ManagerCmd::Advanced { action: AdvancedAction::Off, .. } }));
         assert!(Cli::try_parse_from(["rhizome", "manager", "advanced", "maybe"]).is_err());
+        assert!(matches!(Cli::try_parse_from(["rhizome", "manager", "network"]).unwrap().cmd, Cmd::Manager { cmd: ManagerCmd::Network { action: super::manager::NetworkAction::Status } }));
+        assert!(matches!(Cli::try_parse_from(["rhizome", "manager", "network", "allow", "--json"]).unwrap().cmd, Cmd::Manager { cmd: ManagerCmd::Network { action: super::manager::NetworkAction::Allow } }));
+        assert!(Cli::try_parse_from(["rhizome", "manager", "network", "block"]).is_err());
     }
 
     #[test]

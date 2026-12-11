@@ -179,6 +179,11 @@ message Request {
     DaemonRestartRequest daemon_restart = 193;   // op "daemon.restart" (grants.manage; docs/SETTINGS.md)
     // 200-209: live settings (docs/SETTINGS.md "Applying changes").
     SettingsReloadRequest settings_reload = 200; // op "settings.reload" (grants.manage): re-read the config file, apply it
+    // 230-239: the manager's own network access (docs/MANAGER.md "Blocked network access").
+    ManagerNetworkGetRequest manager_network_get = 230;     // op "manager.network.get"   (grants.manage)
+    ManagerNetworkAllowRequest manager_network_allow = 231; // op "manager.network.allow" (grants.manage, audited)
+    // Internal: daemon -> framework helper only (operations "manager.network.query" / ".remove").
+    ManagerNetworkHelperRequest manager_network_helper = 232;
   }
 }
 
@@ -241,6 +246,7 @@ message Response {
     SettingsList settings = 190;          // answer to settings.get / settings.set
     UserList users = 191;                 // answer to users.list
     DaemonRestart daemon_restart = 192;   // answer to daemon.restart
+    ManagerNetwork manager_network = 230; // answer to manager.network.get / manager.network.allow (and the helper's internal answer)
   }
 }
 
@@ -1610,4 +1616,43 @@ message UserEntry {
 
 message UserList {
   repeated UserEntry users = 1;
+}
+
+// ---- The manager app's own network access (docs/MANAGER.md "Blocked network access").
+// Some ROMs (LineageOS and derivatives) add a per-app "Network access" switch implemented as
+// NetworkPolicyManager uid policy bits (POLICY_REJECT_ALL 0x40000, POLICY_REJECT_CELLULAR
+// 0x10000, POLICY_REJECT_WIFI 0x8000, POLICY_REJECT_VPN 0x20000). When one is set for the
+// manager, its update check and store fail with "Unable to resolve host". These operations
+// read that policy and remove ONLY those bits, ONLY for the manager's own uid (the daemon
+// resolves it from the pinned manager package; no uid is accepted from the client), through
+// INetworkPolicyManager in the framework helper. Stock Android has none of these constants:
+// manager.network.allow then answers UNSUPPORTED_OPERATION.
+
+message ManagerNetworkGetRequest {}
+
+message ManagerNetworkAllowRequest {}
+
+// Internal (daemon -> helper). remove_bits = 0: only read the policy.
+message ManagerNetworkHelperRequest {
+  uint32 uid = 1;
+  uint32 remove_bits = 2;
+}
+
+message PolicyConstant {
+  string name = 1;   // e.g. "POLICY_REJECT_ALL"
+  uint32 value = 2;
+}
+
+message ManagerNetwork {
+  string package = 1;              // dev.rhizome.manager
+  uint32 uid = 2;                  // the manager's uid (user 0)
+  uint32 policy = 3;               // NetworkPolicyManager.getUidPolicy(uid)
+  repeated string policy_flags = 4; // names of the set bits this framework defines (POLICY_* constants)
+  uint32 blocking_bits = 5;        // network-blocking bits set now (what allow removes)
+  bool blocked_by_policy = 6;      // blocking_bits != 0
+  bool supported = 7;              // the framework defines at least one network-blocking POLICY_REJECT_* constant
+  int32 networking_blocked = 8;    // NetworkPolicyManager.isUidNetworkingBlocked(uid, false): 1 / 0, -1 = unknown
+  repeated string removed = 9;     // allow: names of the bits removed (empty = nothing to do)
+  string note = 10;
+  repeated PolicyConstant constants = 11; // helper -> daemon: the POLICY_* constants this framework defines
 }

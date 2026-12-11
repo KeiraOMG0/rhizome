@@ -81,9 +81,94 @@ fn print(m: &v1::ManagerAdvanced, json: bool) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum NetworkAction {
+    /// Show the manager's network policy (default).
+    #[default]
+    Status,
+    /// Remove the ROM's per-app network block for the manager app (only that app, only the
+    /// network-blocking bits).
+    Allow,
+}
+
+/// `rhizome manager network [status|allow]` (docs/MANAGER.md "Blocked network access").
+pub fn network(cli: &Cli, adb: &AdbServer, action: NetworkAction, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
+    let devices = adb.devices()?;
+    let dev = select_device(&devices, cli.device.as_deref())?;
+    let mut c = connect(cli, adb, &dev.serial, &["grants.manage"], timeout.max(Duration::from_secs(20)))?;
+    let (op, body) = match action {
+        NetworkAction::Status => ("manager.network.get", v1::request::Body::ManagerNetworkGet(v1::ManagerNetworkGetRequest {})),
+        NetworkAction::Allow => ("manager.network.allow", v1::request::Body::ManagerNetworkAllow(v1::ManagerNetworkAllowRequest {})),
+    };
+    let n = match c.call(op, Some(body), log)? {
+        v1::response::Result::ManagerNetwork(n) => n,
+        _ => return Err(ApiError::new(rhizome_core::ErrorCode::Transport, op, "daemon answered with the wrong result type")),
+    };
+    print!("{}", network_text(&n, cli.json));
+    Ok(())
+}
+
+pub fn network_text(n: &v1::ManagerNetwork, json: bool) -> String {
+    if json {
+        return serde_json::json!({
+            "package": n.package, "uid": n.uid, "policy": n.policy, "policy_flags": n.policy_flags,
+            "blocking_bits": n.blocking_bits, "blocked_by_policy": n.blocked_by_policy, "supported": n.supported,
+            "networking_blocked": match n.networking_blocked { 1 => serde_json::json!(true), 0 => serde_json::json!(false), _ => serde_json::Value::Null },
+            "removed": n.removed, "note": n.note,
+        })
+        .to_string()
+            + "
+";
+    }
+    let mut o = format!("Manager app {} (uid {})
+", n.package, n.uid);
+    let flags = if n.policy_flags.is_empty() { "none".to_string() } else { n.policy_flags.join(", ") };
+    o += &format!("  Network policy: 0x{:x} ({flags})
+", n.policy);
+    if !n.supported {
+        o += "  This Android has no per-app network block in NetworkPolicyManager (stock behaviour).
+";
+    } else if n.blocked_by_policy {
+        o += "  Network access: BLOCKED by the ROM's per-app switch (`rhizome manager network allow` turns it off for the manager only)
+";
+    } else {
+        o += "  Network access: not blocked by the per-app switch
+";
+    }
+    match n.networking_blocked {
+        1 => o += "  Android reports the manager's networking as blocked right now (also the case while the app is not in the foreground)
+",
+        0 => o += "  Android reports the manager's networking as not blocked
+",
+        _ => {}
+    }
+    if !n.removed.is_empty() {
+        o += &format!("  Removed: {}
+", n.removed.join(", "));
+    }
+    if !n.note.is_empty() {
+        o += &format!("  Note: {}
+", n.note);
+    }
+    o
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_rendering() {
+        let n = v1::ManagerNetwork { package: "dev.rhizome.manager".into(), uid: 10300, policy: 0x40000, policy_flags: vec!["POLICY_REJECT_ALL".into()], blocking_bits: 0x40000, blocked_by_policy: true, supported: true, networking_blocked: 1, ..Default::default() };
+        let t = network_text(&n, false);
+        assert!(t.contains("0x40000 (POLICY_REJECT_ALL)") && t.contains("BLOCKED"), "{t}");
+        let j: serde_json::Value = serde_json::from_str(&network_text(&n, true)).unwrap();
+        assert_eq!(j["networking_blocked"], true);
+        assert_eq!(j["blocking_bits"], 0x40000);
+        let stock = v1::ManagerNetwork { networking_blocked: -1, ..Default::default() };
+        assert!(network_text(&stock, false).contains("no per-app network block"));
+        assert!(serde_json::from_str::<serde_json::Value>(&network_text(&stock, true)).unwrap()["networking_blocked"].is_null());
+    }
 
     #[test]
     fn requests() {
