@@ -194,6 +194,8 @@ def host_tests(proto_jar, gen):
     # Bug report redaction (docs/ONBOARDING.md): the same vectors as the CLI's redact.rs.
     run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.support.RedactTest", ROOT / "crates" / "cli" / "src" / "redact_vectors.txt"])
     run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.store.StoreTest"])
+    # Request rules the manager shares with the CLI (modes, chown, mkdir/push -p, grants; docs/MANAGER_PARITY_CORE.md).
+    run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), "dev.rhizome.manager.support.RequestsTest"])
 
 
 def shizuku_host_tests(proto_jar, gen):

@@ -22,6 +22,13 @@ New:
   and is reported; a corrupt config never enables anything.
 - CLI and manager say "applied" instead of asking for a restart; `rhizome daemon restart`,
   `--restart` and **Restart daemon now** remain for a v0.12 daemon (and `daemon.restart` itself stays).
+- **Manager parity (core screens)** ([MANAGER_PARITY_CORE](docs/MANAGER_PARITY_CORE.md)), verified
+  on an x86_64 emulator against a real daemon: Home shows `device.info` (manufacturer, codename,
+  security patch, kernel, build); Apps gets an Android-user picker (`--user`: list, detail, force
+  stop, backup); App access can grant an installed app that has not asked (`grants.set`), change
+  an app's capabilities, and allow only some of the requested capabilities (`grants.decide`);
+  Files new folder / upload take a mode and `a/b/name` (like `-p`); Perfetto traces take a buffer
+  size and a custom TraceConfig file (`--buffer-mb`, `--config`).
 
 Changed:
 - Turning `manager.allow_self_advanced` off now also turns manager advanced mode off when the
@@ -29,6 +36,14 @@ Changed:
 - The terminal capabilities are dynamic (offered and described while the live settings switch
   them on); protocol: `SettingsReloadRequest` (200), `SettingEntry.applies`, `SettingsList.live_apply`
   / `applied` / `watching` / `reload_pending`.
+
+Fixed:
+- Manager: a diagnostics source that does not serve a topic ("Ask one source") was reported as
+  "the module does not support diag.<topic> yet"; the daemon's reason is shown now.
+- Manager: Capabilities showed settings.advanced as "not given (needs advanced mode)" even when
+  advanced mode granted it; the version warning on Home ignored a leading "v" differently from
+  the setup check; Processes kept showing stale CPU % after Live was turned off; a hardware Enter
+  in the Files path bar listed the folder twice.
 
 ## v0.12.0 (2026-12-10)
 

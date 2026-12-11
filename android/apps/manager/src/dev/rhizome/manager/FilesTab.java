@@ -28,14 +28,17 @@ import java.util.Locale;
 
 import dev.rhizome.proto.Protocol.FileList;
 import dev.rhizome.proto.Protocol.FileStat;
+import dev.rhizome.manager.support.Requests;
 import dev.rhizome.proto.Protocol.FsPushRequest;
 
 /**
  * File browser over the daemon, like {@code rhizome fs}: fs.list / fs.stat (path bar, up,
  * sort, hidden files; mode, owner, size, time and SELinux context per entry), download (fs.pull
- * into a document the user creates), upload (a picked document via fs.push), new folder, rename,
- * delete (recursive for folders, confirmed twice) and chmod. The daemon's refusals (protected
- * paths, mount points, ...) are shown verbatim. Writes need files.write (see Daemon.need).
+ * into a document the user creates), upload (a picked document via fs.push, with --force,
+ * --mode and -p: a name like a/b/file creates the missing folders), new folder (-p and --mode
+ * the same way), rename, delete (recursive for folders, confirmed twice), chmod and chown. The
+ * daemon's refusals (protected paths, mount points, ...) are shown verbatim. Writes need
+ * files.write (see Daemon.need).
  */
 final class FilesTab extends MainActivity.Tab {
     private static final int BY_NAME = 0, BY_SIZE = 1, BY_TIME = 2;
@@ -66,6 +69,8 @@ final class FilesTab extends MainActivity.Tab {
         pathBar.setImeOptions(EditorInfo.IME_ACTION_GO);
         pathBar.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_URI);
         pathBar.setOnEditorActionListener((t, id, ev) -> {
+            // A hardware Enter reports key down and key up: act once (the IME's Go has no event).
+            if (ev != null && ev.getAction() == android.view.KeyEvent.ACTION_DOWN) return true;
             String p = pathBar.getText().toString().trim();
             if (!p.startsWith("/")) {
                 Ui.toast(a, "Paths are absolute, e.g. /data/local/tmp");
@@ -308,27 +313,42 @@ final class FilesTab extends MainActivity.Tab {
         String dir = path;
         a.openDocument(new String[]{"*/*"}, uri -> {
             String name = Files.displayName(a, uri, "upload.bin");
+            LinearLayout extra = Ui.vertical(a);
             CheckBox overwrite = Ui.check(a, "Replace an existing file (keeps its owner, mode and SELinux label)", false);
-            Ui.prompt(a, "Upload to " + dir, "File name on the device:", name, 0, overwrite, n -> {
-                if (n.isEmpty() || n.contains("/")) {
-                    Ui.toast(a, "Give a file name without “/”");
+            extra.addView(overwrite);
+            EditText mode = modeInput("Mode, e.g. 0644 (empty = the replaced file's, or 0644)");
+            extra.addView(mode);
+            Ui.prompt(a, "Upload to " + dir, "File name on the device (a/b/name creates the missing folders):", name, 0, extra, n -> {
+                FsPushRequest req;
+                try {
+                    req = Requests.push(dir, n, 0, overwrite.isChecked(), Requests.optionalMode(mode.getText().toString()));
+                } catch (IllegalArgumentException e) {
+                    Ui.toast(a, e.getMessage());
                     return;
                 }
-                push(uri, join(dir, n), overwrite.isChecked());
+                push(uri, req);
             });
         });
     }
 
-    private void push(Uri uri, String dest, boolean overwrite) {
+    /** An optional octal mode field (empty = the daemon's default). */
+    private EditText modeInput(String hint) {
+        EditText e = Ui.input(a, hint);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        return e;
+    }
+
+    private void push(Uri uri, FsPushRequest base) {
+        String dest = base.getPath();
         Daemon.Job[] job = new Daemon.Job[1];
         Ui.Progress p = new Ui.Progress(a, "Uploading", () -> job[0].cancel());
         p.update("Reading the file…", 0, 0);
         job[0] = a.job(Daemon.caps("files.write"), 120_000, c -> {
-            Daemon.need(c, "files.write", "fs.push", "rhizome fs push <file> " + dest + (overwrite ? " --force" : ""));
+            Daemon.need(c, "files.write", "fs.push", "rhizome fs push <file> " + dest + (base.getOverwrite() ? " --force" : ""));
             File f = Files.copyToCache(a, uri, dest.substring(dest.lastIndexOf('/') + 1));
             try (InputStream in = new FileInputStream(f)) {
                 long size = f.length();
-                FsPushRequest req = FsPushRequest.newBuilder().setPath(dest).setSize(size).setOverwrite(overwrite).build();
+                FsPushRequest req = base.toBuilder().setSize(size).build();
                 return Daemon.fsPush(c, req, in, n -> Daemon.post(() -> p.update(Ui.bytes(n) + " of " + Ui.bytes(size), n, size)));
             } finally {
                 if (!f.delete()) f.deleteOnExit();
@@ -346,12 +366,16 @@ final class FilesTab extends MainActivity.Tab {
 
     private void mkdir() {
         String dir = path;
-        Ui.prompt(a, "New folder in " + dir, null, "", 0, n -> {
-            if (n.isEmpty() || n.contains("/")) {
-                Ui.toast(a, "Give a folder name without “/”");
+        EditText mode = modeInput("Mode, e.g. 0700 (empty = 0755)");
+        Ui.prompt(a, "New folder in " + dir, "Name (a/b/c also creates the missing folders, like mkdir -p):", "", 0, mode, n -> {
+            dev.rhizome.proto.Protocol.FsMkdirRequest req;
+            try {
+                req = Requests.mkdir(dir, n, Requests.optionalMode(mode.getText().toString()));
+            } catch (IllegalArgumentException e) {
+                Ui.toast(a, e.getMessage());
                 return;
             }
-            write("Folder not created", c -> Daemon.fsMkdir(c, join(dir, n)));
+            write("Folder not created", c -> Daemon.fsMkdir(c, req));
         });
     }
 
@@ -397,11 +421,7 @@ final class FilesTab extends MainActivity.Tab {
 
     /** Same rules as the CLI's parse_mode: 1-4 octal digits, no setuid/setgid. */
     static Integer parseMode(String s) {
-        String d = s.startsWith("0o") ? s.substring(2) : s;
-        if (d.isEmpty() || d.length() > 4) return null;
-        for (char ch : d.toCharArray()) if (ch < '0' || ch > '7') return null;
-        int m = Integer.parseInt(d, 8);
-        return (m & 06000) != 0 ? null : m;
+        return Requests.parseMode(s);
     }
 
     private void delete(FileStat f, String full) {

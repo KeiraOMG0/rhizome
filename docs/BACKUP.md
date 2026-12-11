@@ -263,7 +263,9 @@ id (`user`, default 0; CLI `--user N`, at most 21474 = `UserHandle.MAX_SECONDARY
   a warning (app data is not user-specific, but an app may cache the user id).
 - **Old daemons** ignore the `user` field and would act on user 0, so the CLI sends `--user`
   only after checking that the daemon offers `users.list` (and refuses otherwise). The manager
-  shows a user picker on the Backup screen only when `users.list` returns more than one user.
+  shows a user picker on the Backup screen and on Apps only when `users.list` returns more than
+  one user (Apps: list, detail, force stop and Back up act for the picked user; the other
+  actions are offered for user 0 only).
 - Not per-user yet: `apps.install`, `apps.uninstall`, `apps.enable`/`disable` and permission
   changes act on user 0 (or all users, as PackageManager does). Rhizome's Shizuku server has its
   own multi-user handling ([SHIZUKU](SHIZUKU.md)).

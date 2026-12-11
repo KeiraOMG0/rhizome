@@ -17,6 +17,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
+import dev.rhizome.manager.support.Requests;
 import dev.rhizome.proto.Protocol.CpuCore;
 import dev.rhizome.proto.Protocol.CpuInfo;
 import dev.rhizome.proto.Protocol.DiskRate;
@@ -32,8 +33,8 @@ import dev.rhizome.proto.Protocol.ThermalZone;
  * Like {@code rhizome perf watch} and {@code rhizome perf trace}: a live full view from the
  * perf.stream download (one delimited PerfSnapshot per interval; the stream runs only while
  * this screen is shown, and closing the connection stops it), and Perfetto recording
- * (perf.trace: preset + duration, progress, saved through ACTION_CREATE_DOCUMENT, then opened
- * at ui.perfetto.dev).
+ * (perf.trace: preset or a custom TraceConfig text file (--config), duration, buffer size
+ * (--buffer-mb), progress, saved through ACTION_CREATE_DOCUMENT, then opened at ui.perfetto.dev).
  */
 final class PerfTab extends MainActivity.Tab {
     private static final int[] INTERVALS = {1000, 2000, 5000};
@@ -44,6 +45,11 @@ final class PerfTab extends MainActivity.Tab {
     private int interval = 1;
     private int preset = 0;
     private int duration = 1;
+    private int buffer = 0;
+    /** A custom Perfetto TraceConfig (text format) picked by the user, or null for the preset. */
+    private String config;
+    private String configName = "";
+    private TextView configInfo;
     private Daemon.Job stream;
     private LinearLayout body;
     private TextView status;
@@ -245,17 +251,63 @@ final class PerfTab extends MainActivity.Tab {
         r.addView(rec, Ui.wrap());
         c.addView(r, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         c.addView(Ui.muted(a, "default = scheduling, frequencies, memory counters · cpu · memory · power", 11));
+        LinearLayout r2 = Ui.horizontal(a);
+        String[] b = new String[Requests.BUFFER_MB.length];
+        for (int i = 0; i < b.length; i++) b[i] = Requests.BUFFER_MB[i] == 0 ? "buffer 32 MiB (default)" : "buffer " + Requests.BUFFER_MB[i] + " MiB";
+        r2.addView(Ui.spinner(a, b, buffer, i -> buffer = i), Ui.weight(1f));
+        Button cfg = Ui.flat(a, "Config file…");
+        cfg.setOnClickListener(v -> pickConfig());
+        r2.addView(cfg, Ui.wrap());
+        c.addView(r2, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        configInfo = Ui.muted(a, "", 11);
+        configInfo.setVisibility(View.GONE);
+        Ui.tappable(configInfo);
+        configInfo.setOnClickListener(v -> {
+            config = null;
+            configName = "";
+            configInfo.setVisibility(View.GONE);
+        });
+        c.addView(configInfo);
         return c;
+    }
+
+    /** A Perfetto TraceConfig in text format (.pbtxt, at most 64 KiB) instead of the preset, like --config. */
+    private void pickConfig() {
+        a.openDocument(new String[]{"text/plain", "application/octet-stream"}, uri -> Setup.background(() -> {
+            String name = Files.displayName(a, uri, "config.pbtxt");
+            try (java.io.InputStream in = a.getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new java.io.IOException("cannot open the document");
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    if (out.size() > 64 * 1024) throw new java.io.IOException("larger than 64 KiB (the daemon's limit)");
+                }
+                String text = Daemon.utf8(out.toByteArray());
+                if (text == null) throw new java.io.IOException("not UTF-8 text (a TraceConfig in text format, .pbtxt)");
+                Daemon.post(() -> {
+                    config = text;
+                    configName = name;
+                    configInfo.setText("Custom config: " + name + " (" + Ui.bytes(text.length()) + "; replaces the preset; the duration still caps it). Tap to remove.");
+                    configInfo.setVisibility(View.VISIBLE);
+                });
+            } catch (Exception e) {
+                Daemon.post(() -> Ui.info(a, "Cannot use " + name, String.valueOf(e.getMessage())));
+            }
+        }));
     }
 
     private void record() {
         String p = PRESETS[preset];
         int secs = DURATIONS[duration];
-        String name = "rhizome-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + "-" + p + ".perfetto-trace";
-        a.createDocument("application/octet-stream", name, uri -> trace(uri, p, secs));
+        String cfg = config;
+        int bufKb = Requests.bufferKb(Requests.BUFFER_MB[buffer]);
+        String name = "rhizome-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + "-" + (cfg != null ? "custom" : p) + ".perfetto-trace";
+        a.createDocument("application/octet-stream", name, uri -> trace(uri, p, secs, cfg, bufKb));
     }
 
-    private void trace(Uri uri, String p, int secs) {
+    private void trace(Uri uri, String p, int secs, String cfg, int bufKb) {
         Daemon.Job[] job = new Daemon.Job[1];
         Ui.Progress prog = new Ui.Progress(a, "Perfetto trace", () -> job[0].cancel());
         long t0 = SystemClock.elapsedRealtime();
@@ -272,7 +324,7 @@ final class PerfTab extends MainActivity.Tab {
         job[0] = a.job(Daemon.CAPS, Daemon.TIMEOUT_MS, c -> {
             try (OutputStream out = a.getContentResolver().openOutputStream(uri, "wt")) {
                 if (out == null) throw new java.io.IOException("cannot open the document");
-                return Daemon.perfTrace(c, secs * 1000, p, out, n -> Daemon.post(() -> {
+                return Daemon.perfTrace(c, secs * 1000, p, cfg, bufKb, out, n -> Daemon.post(() -> {
                     got[0] = n;
                     prog.update("Downloading… " + Ui.bytes(n), 0, 0);
                 }));
