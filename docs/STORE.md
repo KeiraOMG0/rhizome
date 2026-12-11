@@ -117,9 +117,10 @@ Every install, from either client:
    certificate (read from the APK Signing Block with the daemon's own `apksig.rs` logic) and its
    package name and version code against the signed index;
 4. installs through the existing path: the CLI `adb push`es to `/data/local/tmp` and calls
-   `apps.install` (`packages.manage`); the manager uses `fs.push` + `apps.install` (`files.write` +
-   `packages.manage`, `Daemon.installApk`, kept in the single method
-   `StoreInstall.pushAndInstall`), always with `allow_downgrade = false` and `delete_after`;
+   `apps.install` (`packages.manage`); the manager streams the APK with `apps.install` +
+   `upload` (`packages.manage` only; daemons older than the upload path: `fs.push` +
+   `apps.install`, which also needs `files.write`), `Daemon.installApk`, kept in the single
+   method `StoreInstall.pushAndInstall`, always with `allow_downgrade = false`;
 5. never enables the module. A root module shows the same "runs code as root" warning the
    Modules screen shows.
 
@@ -201,5 +202,5 @@ public key the command prints.
   once the user enables it with root ([MODULES § Security](MODULES.md#security)); trust the
   repository like the module authors.
 - No new daemon operation and no new capability: installs use `apps.install` with the existing
-  dangerous capabilities, so the manager still needs a session that holds `packages.manage` and
-  `files.write` (refused with "Copy command" until the advanced mode lets the manager hold them).
+  dangerous capabilities, so the manager still needs a session that holds `packages.manage`
+  (refused with "Copy command" until the advanced mode lets the manager hold it).

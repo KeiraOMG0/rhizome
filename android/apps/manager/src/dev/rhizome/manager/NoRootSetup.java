@@ -113,10 +113,11 @@ final class NoRootSetup extends MainActivity.Tab {
             if (!NoRootShizuku.awaitBinder(3000)) throw new IOException("no-root mode: Shizuku is not running (start it in the Shizuku app)");
             String[] f = daemonFiles(ctx);
             NoRootShizuku.Proc p = NoRootShizuku.start(f[0], "--relay", "--state-dir", STATE_DIR);
+            TimedInput in = new TimedInput(p.stdout, p::destroy, timeoutMs);
             return new DaemonClient.Transport() {
                 @Override
                 public InputStream input() {
-                    return p.stdout;
+                    return in;
                 }
 
                 @Override
@@ -126,7 +127,7 @@ final class NoRootSetup extends MainActivity.Tab {
 
                 @Override
                 public void setReadTimeout(int ms) {
-                    // Pipes have no read timeout; closing the transport ends a blocked call.
+                    in.timeoutMs = ms; // like SO_TIMEOUT on the socket: per read, 0 = none
                 }
 
                 @Override
@@ -135,6 +136,71 @@ final class NoRootSetup extends MainActivity.Tab {
                 }
             };
         };
+    }
+
+    private static final java.util.concurrent.ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "rhizome-noroot-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * A read timeout for the relay's pipe, which has none of its own: a read that blocks longer
+     * than {@code timeoutMs} ends the relay process, so the read fails with an IOException like
+     * a socket read past SO_TIMEOUT. Without it a relay that never answers held a manager
+     * thread forever (the short-call pool has three, so every screen then hung on "Loading").
+     */
+    static final class TimedInput extends java.io.FilterInputStream {
+        volatile int timeoutMs;
+        private final Runnable kill;
+        private volatile boolean timedOut;
+
+        TimedInput(InputStream in, Runnable kill, int timeoutMs) {
+            super(in);
+            this.kill = kill;
+            this.timeoutMs = timeoutMs;
+        }
+
+        private java.util.concurrent.ScheduledFuture<?> arm() {
+            int ms = timeoutMs;
+            if (ms <= 0) return null;
+            return WATCHDOG.schedule(() -> {
+                timedOut = true;
+                kill.run();
+            }, ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+
+        private IOException why(IOException e) {
+            return timedOut ? new java.net.SocketTimeoutException("no answer from the no-root daemon through Shizuku in " + timeoutMs + " ms") : e;
+        }
+
+        @Override
+        public int read() throws IOException {
+            java.util.concurrent.ScheduledFuture<?> w = arm();
+            try {
+                int b = super.read();
+                if (b < 0 && timedOut) throw why(new IOException("timed out"));
+                return b;
+            } catch (IOException e) {
+                throw why(e);
+            } finally {
+                if (w != null) w.cancel(false);
+            }
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            java.util.concurrent.ScheduledFuture<?> w = arm();
+            try {
+                int n = super.read(b, off, len);
+                if (n < 0 && timedOut) throw why(new IOException("timed out"));
+                return n;
+            } catch (IOException e) {
+                throw why(e);
+            } finally {
+                if (w != null) w.cancel(false);
+            }
+        }
     }
 
     /** One control command (`--detach` start, `--noroot-status`, `--noroot-stop`): its JSON report. */

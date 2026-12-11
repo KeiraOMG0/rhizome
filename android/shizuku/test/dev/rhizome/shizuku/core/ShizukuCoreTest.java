@@ -51,6 +51,9 @@ public final class ShizukuCoreTest {
         check(Codes.isShizukuManager("moe.shizuku.privileged.api", null), "the Shizuku app");
         check(Codes.isShizukuManager("com.fork", new String[] {"a", "moe.shizuku.manager.permission.MANAGER"}), "a fork holding the manager permission");
         check(!Codes.isShizukuManager("com.client", new String[] {Codes.CLIENT_PERMISSION}), "a client");
+        check(Codes.neverServed("dev.rhizome.manager", null), "Rhizome's manager is never a client of Rhizome's servers");
+        check(Codes.neverServed("moe.shizuku.privileged.api", null), "nor is the Shizuku app");
+        check(!Codes.neverServed("com.client", new String[] {Codes.CLIENT_PERMISSION}), "a client is served");
         check(Codes.replyVersion(-1) == 12 && Codes.replyVersion(13) == 13, "reply version");
         check(!Codes.transactCarriesFlags(12) && Codes.transactCarriesFlags(13) && !Codes.transactCarriesFlags(-1), "transact flags");
         check(Codes.name(Codes.NEW_PROCESS).equals("newProcess") && Codes.name(9999).equals("code 9999"), "names");

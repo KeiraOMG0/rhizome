@@ -53,13 +53,13 @@ restart the activity, so jobs keep running.
 | More › App access | `grants`, `revoke` (and the prompt answers `grant`) | `grants.list/revoke/decide` | grants.manage |
 | More › Shizuku: on / off, servers, per-app allow (shell / root ⚠) / deny / revoke; prompt with the level choice | `shizuku [status/apps/allow [--root --confirm]/deny/revoke/enable/disable]` | `shizuku.*` ([SHIZUKU](SHIZUKU.md)) | grants.manage |
 | More › Terminal: shell / root selector (root: confirmation + warning banner), VT100 subset view, extra keys (Esc, Tab, Ctrl, arrows, ^C, ^D), resize on rotation / keyboard | `shell [--root]` | `terminal.open`, `terminal.open.root` (duplex stream) | terminal ⚠ / terminal.root ⚠ (advanced tier, off by default; [TERMINAL](TERMINAL.md)) |
-| More › Advanced mode: master switch, per-capability toggles (described from `capabilities.describe`), device-credential check to turn on | `manager advanced [status\|on\|off] [--caps]` | `manager.advanced.get/set` | device.read; set: grants.manage |
-| More › Store: repositories (add by URL + key after a fingerprint confirmation, remove), browse / search, module detail (root warning, signer, versions, changelogs), install, updates, update all ([STORE](STORE.md)) | `store repos/add/remove/search/info/install/updates/update` | HTTPS fetch in the manager (INTERNET permission; the daemon stays offline), `modules.list`, `apps.info`, then `apps.install` with `upload` | grants.manage, packages.read; install: packages.manage ⚠ |
+| More › Advanced mode: master switch, per-capability toggles (described from `capabilities.describe`; the terminal and `settings.advanced` are never pre-ticked), device-credential check to turn on | `manager advanced [status\|on\|off] [--caps]` | `manager.advanced.get/set` | device.read; set: grants.manage |
+| More › Store: repositories (add by URL + key after a fingerprint confirmation, remove), browse / search, module detail (root warning, signer, versions, changelogs), install (newest, or a chosen older version), updates, update all ([STORE](STORE.md)) | `store repos/add/remove/search/info/install [--version-code]/updates/update` | HTTPS fetch in the manager (INTERNET permission; the daemon stays offline), `modules.list`, `apps.info`, then `apps.install` with `upload` | grants.manage, packages.read; install: packages.manage ⚠ |
 | More › Boot & rescue: timeline, boot reason, earlier boots' logs and last kernel log; disable all Rhizome modules, disable all root modules (lists them), undo last rescue, kill switch ([RESCUE](RESCUE.md)) | `boot [--previous N] [--kmsg]`, `rescue ...` | `boot.report`, `rescue.status`, `rescue.disable_modules/restore/killswitch` | boot.read; rescue ⚠ |
 | More › Settings: daemon settings (value, value in use, **Restart daemon now** while one differs; dangerous ones confirmed with the device credential, host-only ones shown read-only with the reason) and the opt-in update check ([SETTINGS](SETTINGS.md), [UPDATES](UPDATES.md)) | `settings [set <key> <value> [--confirm]]`, `update check` | `settings.get`, `settings.set`; update check: HTTPS fetch in the manager | device.read; set: grants.manage (+ settings.advanced ⚠ to turn on a dangerous key) |
 | More › No-root mode (also offered by the setup screen when there is no root): start, stop and check the daemon running as shell through Shizuku, and what works without root ([NOROOT](NOROOT.md)) | `noroot start [--from ZIP]` / `stop` / `status` (from a computer, over adb) | Shizuku `newProcess` starts the relay; then the normal handshake | none (Shizuku permission for the manager) |
 | More › Backup & restore: Android user picker (shown only when the device has more than one user; backup, app list and restore act in that user) | `users`, `backup --user N`, `restore --user N` | `users.list` ([BACKUP § Multi-user](BACKUP.md#multi-user)) | packages.read |
-| More › Backup & restore: pick user apps (search, multi-select), options (Android/data, obb, caches, no stop), folder (system folder picker), progress per app, cancel | `backup <pkg...> [-o dir] [--external] [--obb] [--include-cache] [--no-stop]` | `apps.list`; `backup.create` (download stream into a new document) | packages.read; backup ⚠ |
+| More › Backup & restore: pick user apps (search, multi-select, All), options (Android/data, obb, caches, no stop), folder (system folder picker), progress per app, cancel | `backup <pkg...>` / `--all-user` `[-o dir] [--external] [--obb] [--include-cache] [--no-stop]` | `apps.list`; `backup.create` (download stream into a new document) | packages.read; backup ⚠ |
 | More › Backup & restore: pick .rzb files, preview each manifest, options (data only / APKs only, reinstall, downgrade, other signer), restore | `restore <file...> [--data-only/--apk-only] [--reinstall] [--allow-downgrade] [--force] --confirm` | `backup.restore` (upload stream) | backup ⚠ |
 | Apps: detail › Back up | `backup <pkg>` | `backup.create` | backup ⚠ |
 
@@ -75,7 +75,7 @@ The daemon recognises the manager by package name **and** its pinned signing cer
 files.read, boot.read`.
 
 An action that needs a **dangerous** capability (⚠ above: `packages.manage`, `files.write`,
-`process.control`, `mod.<pkg>`) is confirmed in a dialog first (the confirm button ignores taps
+`process.control`, `mod.<pkg>`, `rescue`, `backup`, `terminal`, `terminal.root`) is confirmed in a dialog first (the confirm button ignores taps
 under overlays and is enabled after one second), then opens its own session that requests that
 capability by name, like the CLI does only for its write commands. Before sending anything the
 manager checks the daemon's `granted_capabilities`; if the capability is missing it shows why
@@ -85,7 +85,7 @@ manager checks the daemon's `granted_capabilities`; if the capability is missing
 The daemon grants the manager those dangerous capabilities only in **advanced mode** (off by
 default; [SECURITY](SECURITY.md#manager-advanced-mode)). While it is off the dangerous actions
 (force stop, enable/disable, uninstall, permission changes, APK install, file writes, chown,
-signals, root module calls) stop with an explanation, "Copy command" (the CLI equivalent) and
+signals, root module calls, rescue actions, backups and restores, the terminal) stop with an explanation, "Copy command" (the CLI equivalent) and
 **"Turn on advanced mode"**, which opens More › Advanced mode. `grants.set` still refuses the
 manager package: advanced mode is the only way, and it is a separate, audited switch.
 
@@ -140,4 +140,10 @@ the device: backup/restore, terminal, Shizuku with real apps, store.
 
 v0.11.0 (emulator, 2026-12-10): setup screen (daemon not running: steps, bundled module zip,
 GitHub, Share bug report), More › Settings (live values, dangerous keys marked) checked. Not yet
-checked anywhere: More › No-root mode through Shizuku, the multi-user picker in Backup.
+checked anywhere: the multi-user picker in Backup.
+
+v0.13 parity check (emulator, 2026-12-10): Modules, Store (local HTTPS test repository), Backup &
+restore, Terminal, Shizuku (prompt, coexistence), Boot & rescue, Advanced mode (PIN and typed
+confirmation), the grant prompt and daemon restart, operation by operation, with the fixes listed
+in [MANAGER_PARITY_EXT](MANAGER_PARITY_EXT.md). No-root mode through the Shizuku app: start, use,
+stop (after a relay fix).

@@ -11,6 +11,20 @@ New:
   ([UPDATES](docs/UPDATES.md#updating-the-cli)).
 - **One-line CLI installers:** `install.ps1` (Windows, adds itself to the user PATH) and `install.sh`
   (Linux, macOS), both checksum-verified ([README](README.md#install)).
+- Manager: Store installs a chosen older version (like `store install --version-code`); Backup &
+  restore has **All** (like `--all-user`) ([MANAGER_PARITY_EXT](docs/MANAGER_PARITY_EXT.md)).
+
+Fixed:
+- The manager's rescue, backup and restore actions were always refused: advanced mode can now
+  list `rescue` and `backup` (both part of "all") ([SECURITY](docs/SECURITY.md#manager-advanced-mode)).
+- Manager Terminal: the terminal view had no height, so nothing could be seen or typed.
+- No-root mode: manager sessions through Shizuku hung in the handshake (the relay's `splice`
+  copy was never woken); a relay that does not answer now times out instead of blocking every
+  screen.
+- Shizuku: the Rhizome manager is no longer listed as a client of Rhizome's servers or sent their
+  binder.
+- Manager texts: a module call refused because the module is not enabled says so; advanced mode
+  no longer pre-ticks `settings.advanced`; "unknown" root provider wording in Boot & rescue.
 
 ## v0.12.0 (2026-12-10)
 

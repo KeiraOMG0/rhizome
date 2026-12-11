@@ -173,6 +173,15 @@ public final class Codes {
         return false;
     }
 
+    /** Rhizome's own manager app: it declares {@code <pkg>.shizuku} only to receive the real
+     *  Shizuku app's binder for no-root mode (docs/NOROOT.md); Rhizome's servers never serve it. */
+    public static final String RHIZOME_MANAGER_PACKAGE = "dev.rhizome.manager";
+
+    /** Packages Rhizome's servers never treat as clients: a server's manager, or Rhizome's manager. */
+    public static boolean neverServed(String pkg, String[] requestedPermissions) {
+        return RHIZOME_MANAGER_PACKAGE.equals(pkg) || isShizukuManager(pkg, requestedPermissions);
+    }
+
     /** Version a client is told in bindApplication. */
     public static int replyVersion(int clientApiVersion) {
         return clientApiVersion == -1 ? LEGACY_SERVER_VERSION : SERVER_VERSION;

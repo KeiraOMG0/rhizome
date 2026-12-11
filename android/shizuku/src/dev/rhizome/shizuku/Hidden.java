@@ -135,7 +135,7 @@ final class Hidden {
             PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS | PackageManager.GET_PROVIDERS);
             if (pi.requestedPermissions != null) for (String p : pi.requestedPermissions) if (Codes.CLIENT_PERMISSION.equals(p)) perm = true;
             if (pi.providers != null) for (ProviderInfo p : pi.providers) if ((pkg + Codes.PROVIDER_SUFFIX).equals(p.authority)) provider = true;
-            manager = Codes.isShizukuManager(pkg, pi.requestedPermissions);
+            manager = Codes.neverServed(pkg, pi.requestedPermissions);
         } catch (Throwable ignored) {
             // not installed for this user
         }

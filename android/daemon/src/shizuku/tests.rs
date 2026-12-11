@@ -236,7 +236,14 @@ fn fake_server(uid: u32, mut from_daemon: PipeReader, to_daemon: Sender<Result<F
         lock(&seen).push(r.operation.clone());
         let Some(request::Body::ShizukuServer(m)) = r.body else { continue };
         let answer = match r.operation.as_str() {
-            "shizuku.server.status" | "shizuku.server.scan" => Msg { clients: vec![v1::ShizukuClientInfo { package: "com.example.app".into(), uid: 10100, pids: vec![1], has_provider: true, ..Default::default() }], ..Default::default() },
+            "shizuku.server.status" | "shizuku.server.scan" => {
+                let mut clients = vec![v1::ShizukuClientInfo { package: "com.example.app".into(), uid: 10100, pids: vec![1], has_provider: true, ..Default::default() }];
+                if r.operation == "shizuku.server.scan" {
+                    // an older server reporting Rhizome's manager (it declares the provider for no-root mode)
+                    clients.push(v1::ShizukuClientInfo { package: "dev.rhizome.manager".into(), uid: 10300, has_provider: true, ..Default::default() });
+                }
+                Msg { clients, ..Default::default() }
+            }
             "shizuku.server.decision" if m.policy.first().is_some_and(|p| p.package == "exit") => return,
             _ => Msg::default(),
         };
@@ -314,6 +321,7 @@ fn servers_start_report_and_receive_decisions() {
     let l = apps_of(s.handle(&req("shizuku.apps", Body::ShizukuApps(Default::default()))).unwrap());
     let a = app(&l, "com.example.app");
     assert!(a.discovered && a.state == "undecided" && a.attached == vec!["root".to_string()]);
+    assert!(!l.apps.iter().any(|x| x.package == "dev.rhizome.manager"), "the manager is never listed as a Shizuku client");
 
     // approving a level that cannot run here is refused
     assert_eq!(s.handle(&set("shizuku.allow", "com.example.app", "shell")).unwrap_err().code, ErrorCode::CapabilityUnavailable);

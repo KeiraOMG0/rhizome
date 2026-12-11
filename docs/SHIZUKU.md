@@ -87,7 +87,9 @@ Like the upstream server's `BinderSender`:
 - **Sweeps:** when the default level changes (a server starts, dies or turns out unavailable),
   the daemon asks the servers to deliver again to running clients not attached to them.
 - **What counts as a client app:** it requests `moe.shizuku.manager.permission.API_V23`, or
-  declares the `<pkg>.shizuku` provider. Delivery needs the provider.
+  declares the `<pkg>.shizuku` provider. Delivery needs the provider. The Rhizome manager is never
+  a client (it declares the provider only to receive the real Shizuku app's binder for no-root
+  mode), and neither is the Shizuku app itself; `shizuku.apps` does not list them.
 
 ### Processes
 

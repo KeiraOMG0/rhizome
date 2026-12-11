@@ -113,7 +113,7 @@ default)**. Standard: the manager, recognised by package name **and** its pinned
 certificate, holds the detected non-dangerous capabilities plus `grants.manage`. Advanced: it
 may additionally be granted the dangerous capabilities in a stored allowed list
 (`packages.manage`, `files.write`, `process.control`, `system.control`, `kernel.interface`,
-`terminal`, `terminal.root` (advanced tier: only by name, never in "all", and only while the
+`rescue`, `backup` (the manager's Boot & rescue and Backup & restore screens), `terminal`, `terminal.root` (advanced tier: only by name, never in "all", and only while the
 daemon config enables the terminal; [TERMINAL](TERMINAL.md)),
 `mod.*` = every enabled root module's `mod.<package>`, or one `mod.<package>`); never
 `grants.manage` widening or anything else. Code: `crates/core/src/advanced.rs` (rules),

@@ -161,7 +161,8 @@ pid.
 No grants.json, modules.json or shizuku.json are created: those are root features.
 Control commands print one JSON line (`rhizome_core::noroot::Report`):
 `--detach` (start), `--noroot-status`, `--noroot-stop`; `--relay` pipes stdin/stdout to the
-socket. `--stdio --shell-mode` serves one session on stdin/stdout (peer class shell), e.g. for
+socket with plain read/write (not `splice`: a splice waiting on the empty pipe that Shizuku's
+server fills later was not woken on Android 16). `--stdio --shell-mode` serves one session on stdin/stdout (peer class shell), e.g. for
 `rhizome --stdio-daemon`.
 
 ## Contract additions
@@ -180,8 +181,9 @@ socket. `--stdio --shell-mode` serves one session on stdin/stdout (peer class sh
 
 ## Known limits
 
-- The manager's no-root transport (pipes) has no read timeout: a hung call ends when the
-  screen cancels it (closing the transport destroys the relay process).
+- The manager's no-root transport is a pair of pipes. They have no read timeout of their own,
+  so the manager adds one: a read that waits longer than the session's timeout destroys the
+  relay process and fails like a socket timeout (`NoRootSetup.TimedInput`).
 - Without Shizuku the manager cannot use a daemon started from a computer (apps cannot connect
   to it). The no-root screen shows the `rhizome noroot start` command for the CLI.
 - The manager declares the Shizuku client permission and provider. On a rooted phone with
