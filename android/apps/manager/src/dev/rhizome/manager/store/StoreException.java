@@ -7,4 +7,9 @@ public final class StoreException extends Exception {
     public StoreException(String message) {
         super(message);
     }
+
+    /** A network failure: the cause is kept, so the manager can tell a blocked network (NetAccess). */
+    public StoreException(String message, Throwable cause) {
+        super(message, cause);
+    }
 }

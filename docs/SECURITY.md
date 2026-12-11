@@ -219,6 +219,32 @@ keeps the old binary on any failure. That trusts the GitHub release (and the acc
 publishes it); releases also carry build-provenance attestations (`gh attestation verify`). The
 install scripts follow the same rules. Nothing on the phone is updated this way.
 
+## Manager network access
+Some ROMs (LineageOS and derivatives) have a per-app "Network access" switch, implemented as
+NetworkPolicyManager uid policy bits (`POLICY_REJECT_ALL` 0x40000 and friends). With it off, the
+manager's update check and store fail. `manager.network.allow` lets the root daemon switch that
+block off, and it is kept narrow:
+- **Own uid only.** The daemon resolves the uid of the genuine manager (package
+  `dev.rhizome.manager` whose signing certificate matches the pinned `manager.cert`); the request
+  carries no uid, and the helper-internal body that does is accepted by no client operation.
+  Another app cannot be unblocked this way, not even by the host.
+- **Only network-blocking bits.** It removes only `POLICY_REJECT_ALL` / `_CELLULAR` / `_WIFI` /
+  `_VPN`, each only when this framework defines a constant of that name **and** value (read by
+  reflection), and only bits that are set. Other policy bits (e.g. Data Saver's background
+  rules) are never touched; on stock Android, which defines none of these, it answers
+  `UNSUPPORTED_OPERATION` and changes nothing.
+- **User-initiated and audited.** The manager asks only after a request the user started failed
+  to connect and Android reports the app's network as blocked ("Allow it?" with Allow / Not now,
+  the Allow button ignores taps under overlays); the CLI does it only with
+  `rhizome manager network allow`. `grants.manage` is required (host, root, the manager), the
+  call is audited and logged with the bits removed.
+- It only undoes a restriction the user (or the ROM) placed on Rhizome's own app, which the user
+  could also undo in App info; it grants nothing new.
+
+The manager holds `ACCESS_NETWORK_STATE` (normal, install-time) since v0.13.1, only to read
+whether its network is blocked (ConnectivityManager); with `INTERNET` and `QUERY_ALL_PACKAGES`
+these are its permissions.
+
 ## No-root mode
 Without root the daemon runs as shell (uid 2000), started over adb or through Shizuku, and
 listens on a random abstract socket name published in `/data/local/tmp/rhizome/state/run.json`.

@@ -54,7 +54,7 @@ public final class Fetch {
     }
 
     private static StoreException net(String u, IOException e) {
-        return new StoreException("Network error for " + u + ": " + e.getMessage());
+        return new StoreException("Network error for " + u + ": " + e.getMessage(), e);
     }
 
     /** GET into memory, at most {@code max} bytes. */

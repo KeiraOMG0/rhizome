@@ -39,9 +39,14 @@ hour per IP applies; a check is one request.
   button. Only `https://github.com/` links are opened (in the browser); anything else in the
   answer is ignored.
 
+If the check cannot connect because Android blocks the manager's network (a ROM's per-app
+"Network access" switch), the manager offers to allow it through the daemon, or explains where
+to turn it on ([MANAGER](MANAGER.md#blocked-network-access)); the PC CLI is not affected.
+
 The fetch uses the same code as the store (`store/Fetch.java`): HTTPS only (also after
 redirects), 15 s connect / 30 s read timeouts, at most 1 MiB, off the UI thread. The manager
-already holds `android.permission.INTERNET` for the store, so no new permission was added;
+already holds `android.permission.INTERNET` for the store (since v0.13.1 also
+`ACCESS_NETWORK_STATE`, to recognise a blocked network);
 nothing else is sent (no device or user data; the User-Agent is `rhizome-manager`).
 
 The version compared is the manager's own version (`Daemon.VERSION`, the same as the APK's `versionName`). The daemon and module are updated

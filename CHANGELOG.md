@@ -17,6 +17,18 @@ New:
   ([UPDATES](docs/UPDATES.md#updating-the-module-from-your-pc)).
 - `rhizome update check` and `rhizome update install` point at `rhizome install-module` for the
   phone side.
+- **Blocked network access in the manager:** on ROMs with a per-app "Network access" switch
+  (LineageOS-style uid policy `POLICY_REJECT_ALL`), the update check and store failed with
+  "Unable to resolve host". When a request you started cannot connect and Android reports the
+  app's network as blocked, the manager now asks "Allow it?" and switches that block off for the
+  manager only, through the new daemon op `manager.network.allow` (proto 230-232, `grants.manage`,
+  audited; removes only the network-blocking `POLICY_REJECT_*` bits the ROM defines, only for the
+  pinned manager's uid; `UNSUPPORTED_OPERATION` on stock Android), then retries. Without the
+  daemon it explains where to turn network access on. `manager.network.get` reports the policy.
+  CLI: `rhizome manager network [status|allow]`
+  ([MANAGER](docs/MANAGER.md#blocked-network-access), [SECURITY](docs/SECURITY.md#manager-network-access)).
+- The manager now holds `ACCESS_NETWORK_STATE` (normal permission) to tell a blocked network from
+  other failures.
 
 ## v0.13.0 (2026-12-11)
 

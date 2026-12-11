@@ -106,19 +106,24 @@ final class StoreTab extends MainActivity.Tab {
         List<StoreInstall.Repo> repos = StoreInstall.repos(a);
         NET.execute(() -> {
             List<Loaded> out = new ArrayList<>();
+            Exception netFailure = null;
             for (StoreInstall.Repo r : repos) {
                 try {
                     out.add(new Loaded(r, StoreInstall.fetchIndex(r.url, r.key), null));
                 } catch (StoreException | RuntimeException e) {
                     out.add(new Loaded(r, null, e.getMessage()));
+                    if (netFailure == null && NetAccess.connectFailure(e)) netFailure = e;
                 }
             }
+            Exception fnet = netFailure;
             Daemon.post(() -> {
                 if (g != gen || Ui.gone(a)) return;
                 loaded.clear();
                 loaded.addAll(out);
                 fetching = false;
                 render();
+                // Every repository failed to connect: maybe Android blocks this app's network.
+                if (fnet != null && out.stream().allMatch(x -> x.error != null)) NetAccess.handle(a, fnet, this::load, () -> { });
             });
         });
         // Installed modules (versions, signers) and the daemon version, for updates and detail.
@@ -445,19 +450,20 @@ final class StoreTab extends MainActivity.Tab {
         p.update("Fetching and verifying " + url + "…", 0, 0);
         NET.execute(() -> {
             StoreIndex ix = null;
-            String err = null;
+            Exception failure = null;
             try {
                 ix = StoreInstall.fetchIndex(url, key);
             } catch (StoreException | RuntimeException e) {
-                err = e.getMessage();
+                failure = e;
             }
             StoreIndex fix = ix;
-            String ferr = err;
+            Exception ffail = failure;
             Daemon.post(() -> {
                 p.dismiss();
                 if (Ui.gone(a)) return;
                 if (fix == null) {
-                    Ui.info(a, "Not added", ferr);
+                    // Blocked network (ROM per-app switch): offer to allow it, then try again.
+                    NetAccess.handle(a, ffail, () -> verifyAndAdd(url, key), () -> Ui.info(a, "Not added", ffail.getMessage()));
                     return;
                 }
                 String msg = "“" + fix.name + "”" + (fix.maintainer.isEmpty() ? "" : " by " + fix.maintainer) + ", " + fix.modules.size()

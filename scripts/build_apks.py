@@ -196,6 +196,8 @@ def host_tests(proto_jar, gen):
     run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.store.StoreTest"])
     # Request rules the manager shares with the CLI (modes, chown, mkdir/push -p, grants; docs/MANAGER_PARITY_CORE.md).
     run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), "dev.rhizome.manager.support.RequestsTest"])
+    # Blocked network access: which fetch failures can mean a blocked network (docs/MANAGER.md).
+    run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.support.NetErrorsTest"])
 
 
 def shizuku_host_tests(proto_jar, gen):

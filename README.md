@@ -160,6 +160,8 @@ Commands:
 - `manager advanced [status|on|off] [--caps packages.manage,files.write,...|all]`: manager
   advanced mode (off by default): lets the manager app do the dangerous actions too
   ([SECURITY](docs/SECURITY.md#manager-advanced-mode)).
+- `manager network [status|allow]`: the manager app's own network access; `allow` removes a
+  ROM's per-app network block for the manager only ([MANAGER](docs/MANAGER.md#blocked-network-access)).
 - `modules`, `modules enable <pkg> [--caps ...] [--allow-root] --confirm`, `modules disable <pkg>
   --confirm`, `mod <pkg> <op> [--payload TEXT]`: LSPosed-style modules ([MODULES](docs/MODULES.md)).
 - `shizuku [status|apps|allow <pkg> [--root --confirm]|deny <pkg>|revoke <pkg>|enable|disable]`: apps built

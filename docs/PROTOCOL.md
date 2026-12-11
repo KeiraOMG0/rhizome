@@ -65,6 +65,8 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `capabilities.describe` | *(none)* | `CapabilitiesDescribeRequest` → `CapabilityList` |
 | `terminal.open` | `terminal` | `TerminalOpenRequest{command, pty, rows, cols, term}` → `TerminalOpenInfo`, then a duplex stream ending in `TerminalExit` ([Duplex streams](#duplex-streams), [TERMINAL](TERMINAL.md)) |
 | `terminal.open.root` | `terminal.root` | same, as root |
+| `manager.network.get` | `grants.manage` | `ManagerNetworkGetRequest{}` or none → `ManagerNetwork{package, uid, policy, policy_flags, blocking_bits, blocked_by_policy, supported, networking_blocked, removed, note}`: the manager app's own NetworkPolicyManager uid policy (v0.13.1+, [MANAGER](MANAGER.md#blocked-network-access)) |
+| `manager.network.allow` | `grants.manage` | `ManagerNetworkAllowRequest{}` or none → `ManagerNetwork` with `removed`: removes only the network-blocking bits (`POLICY_REJECT_ALL` / `_CELLULAR` / `_WIFI` / `_VPN`, each only if this framework defines it with that value) for the manager's own uid (the pinned manager package, user 0; no uid is accepted). `UNSUPPORTED_OPERATION` on stock Android (no such constants); audited |
 | `manager.advanced.get` | `device.read` | `ManagerAdvancedGetRequest` (or none) → `ManagerAdvanced{enabled, capabilities, changed_at_ms, changed_by, self_enable_allowed, available}` |
 | `manager.advanced.set` | `grants.manage` | `ManagerAdvancedSetRequest{enabled, capabilities}` → `ManagerAdvanced`. Host/root always; the manager only if `manager.allow_self_advanced` (or to turn it off), else `PERMISSION_DENIED`. `capabilities` empty or `all` = every listable one; ignored when turning off (the list is kept). Unlisted/non-dangerous names → `INVALID_REQUEST` ([SECURITY](SECURITY.md#manager-advanced-mode)) |
 | `logs.read` | `logs.read` | `LogsReadRequest{log, include_backup}` → `LogsReadInfo{log, total_bytes, files}` + **download stream** |
@@ -401,6 +403,10 @@ the framework helper and always deletes it. Only `packages.manage` is needed. Ho
 request as a plain install of an empty path (`NOT_FOUND`, empty target) without `StreamReady`;
 the manager then falls back to `fs.push` + install from the path. Proto fields: request body
 150/151 (`manager_advanced_get/set`), result 150 (`manager_advanced`); 152-154 reserved.
+Manager network access (v0.13.1): request bodies 230/231 (`manager_network_get/allow`), 232
+(`manager_network_helper`, internal daemon → framework helper, accepted by no client operation;
+helper operations `manager.network.query` / `manager.network.remove`), result 230
+(`manager_network`); 233-239 reserved.
 
 ### `perf.snapshot` / `perf.stream` / `perf.trace` (M6)
 System-wide CPU (total and per core, frequencies, clusters, load), memory (meminfo, zram, PSI),

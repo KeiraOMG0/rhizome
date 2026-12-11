@@ -57,6 +57,7 @@ restart the activity, so jobs keep running.
 | More › Store: repositories (add by URL + key after a fingerprint confirmation, remove), browse / search, module detail (root warning, signer, versions, changelogs), install (newest, or a chosen older version), updates, update all ([STORE](STORE.md)) | `store repos/add/remove/search/info/install [--version-code]/updates/update` | HTTPS fetch in the manager (INTERNET permission; the daemon stays offline), `modules.list`, `apps.info`, then `apps.install` with `upload` | grants.manage, packages.read; install: packages.manage ⚠ |
 | More › Boot & rescue: timeline, boot reason, earlier boots' logs and last kernel log; disable all Rhizome modules, disable all root modules (lists them), undo last rescue, kill switch ([RESCUE](RESCUE.md)) | `boot [--previous N] [--kmsg]`, `rescue ...` | `boot.report`, `rescue.status`, `rescue.disable_modules/restore/killswitch` | boot.read; rescue ⚠ |
 | More › Settings: daemon settings (value, value in use; a change is **applied** when saved and its side effects are listed; **Apply the file now** while the file has hand edits not applied yet; **Restart daemon now** only for a v0.12 daemon; dangerous ones confirmed with the device credential, host-only ones shown read-only with the reason) and the opt-in update check ([SETTINGS](SETTINGS.md), [UPDATES](UPDATES.md)) | `settings [set <key> <value> [--confirm]]`, `settings reload`, `update check` | `settings.get`, `settings.set`, `settings.reload`; update check: HTTPS fetch in the manager | device.read; set/reload: grants.manage (+ settings.advanced ⚠ to turn on a dangerous key) |
+| Update check / Store failing because Android blocks this app's network: "Allow it?" dialog, then retry ([below](#blocked-network-access)) | `manager network [status\|allow]` | `manager.network.get`, `manager.network.allow` | grants.manage |
 | More › No-root mode (also offered by the setup screen when there is no root): start, stop and check the daemon running as shell through Shizuku, and what works without root ([NOROOT](NOROOT.md)) | `noroot start [--from ZIP]` / `stop` / `status` (from a computer, over adb) | Shizuku `newProcess` starts the relay; then the normal handshake | none (Shizuku permission for the manager) |
 | More › Backup & restore: Android user picker (shown only when the device has more than one user; backup, app list and restore act in that user) | `users`, `backup --user N`, `restore --user N` | `users.list` ([BACKUP § Multi-user](BACKUP.md#multi-user)) | packages.read |
 | More › Backup & restore: pick user apps (search, multi-select, All), options (Android/data, obb, caches, no stop), folder (system folder picker), progress per app, cancel | `backup <pkg...>` / `--all-user` `[-o dir] [--external] [--obb] [--include-cache] [--no-stop]` | `apps.list`; `backup.create` (download stream into a new document) | packages.read; backup ⚠ |
@@ -107,6 +108,40 @@ with the CLI (octal modes, chown specs, mkdir/push `-p`, app-grantable capabilit
 names) live in `support/Requests.java` and are host-tested (`RequestsTest`).
 Parity with the CLI and on-emulator verification of the core screens:
 [MANAGER_PARITY_CORE](MANAGER_PARITY_CORE.md).
+
+## Blocked network access
+
+The manager fetches over HTTPS itself (update check, store). A ROM can block that per app: on
+LineageOS-style ROMs (seen on Project Infinity X) the App info "Network access" switch sets the
+NetworkPolicyManager uid policy `POLICY_REJECT_ALL` (0x40000) for the app, and every request
+fails with "Unable to resolve host … No address associated with hostname" (`dumpsys netpolicy`
+shows `blocked_state=RESTRICTED_MODE|…`, `allowed=NONE` for the uid).
+
+When a user-started request (Settings › Updates › Check for updates, opening the Store,
+adding a repository) fails to connect (`UnknownHostException`, `ConnectException`,
+`NoRouteToHostException`, `EPERM`), `NetAccess.java`:
+
+1. checks locally whether Android blocks this app's network (`ACCESS_NETWORK_STATE`):
+   `ConnectivityManager.getActiveNetworkInfo()` in state `BLOCKED`, or no active network
+   (`getActiveNetwork()` is documented to return null "when the default network is blocked")
+   while a validated internet network exists;
+2. asks the daemon `manager.network.get` (the manager's own uid policy);
+3. if the daemon reports a network-blocking bit: **"Android is blocking network access for
+   Rhizome Manager. Allow it? Rhizome will switch the ROM's per-app network block off for this
+   app only."** [Allow] [Not now]. Allow calls `manager.network.allow` and then repeats the
+   request;
+4. if the daemon is unreachable, too old, or the block is something else (stock Android, Data
+   Saver, a firewall app) but Android still reports the app as blocked: the explanation "Android
+   is blocking network access for Rhizome Manager. Turn it on in App info › Mobile data & Wi‑Fi
+   (on some ROMs: 'Network access'), or check a firewall app. The PC CLI (`rhizome update check`)
+   is not affected.";
+5. otherwise the usual error.
+
+Never silent, never for another app. From a computer: `rhizome manager network` shows the policy,
+`rhizome manager network allow` removes the block. Daemon side, bit rules and why it is safe:
+[SECURITY](SECURITY.md#manager-network-access), `android/daemon/src/netpolicy.rs`; framework
+calls (`INetworkPolicyManager.getUidPolicy` / `removeUidPolicy` / `isUidNetworkingBlocked`, the
+`POLICY_*` constants by reflection) in the helper's `NetPolicy.java`.
 
 ## Java client
 
