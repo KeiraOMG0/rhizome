@@ -293,7 +293,7 @@ pub fn choose(pr: &Probe, forced: Option<Provider>) -> Result<(Provider, Vec<Str
             notes.push(format!("{} is installed but could not be confirmed as running", one.name()));
             Ok((*one, notes))
         }
-        ([], many) => Err(format!("found {} and none is clearly the one running; choose with --provider", names(many))),
+        ([], many) => Err(format!("found {}, but none is clearly the one running; choose with --provider", names(many))),
         (many, _) => Err(format!("{} all look active; choose with --provider", names(many))),
     }
 }
@@ -651,7 +651,7 @@ pub fn install(t: &dyn Target, ui: &mut dyn Ui, a: &InstallModuleArgs, pr: &Prob
     }
     match code {
         Some(0) => {}
-        Some(c) => return Err(err(ErrorCode::Internal, format!("{} failed (exit code {c}); see its output above. Nothing changes until a reboot; the module that was installed stays", provider.name()))),
+        Some(c) => return Err(err(ErrorCode::Internal, format!("{} failed (exit code {c}); see its output above. The running module is unchanged; check the module in your root manager before rebooting", provider.name()))),
         None => return Err(err(ErrorCode::Transport, format!("{} did not finish (no exit code); check the module in its app before rebooting", provider.name()))),
     }
     rep.insert("installed_ok".into(), json!(true));
