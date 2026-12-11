@@ -230,8 +230,14 @@ final class Daemon {
         return r;
     }
 
+    /**
+     * The daemon does not know the operation (an older module). Not every UNSUPPORTED_OPERATION
+     * means that: a diagnostics source that does not serve a topic (e.g. sysfs for display)
+     * answers it too, with its own reason, which is then shown as it is.
+     */
     static boolean unsupported(Exception e) {
-        return e instanceof DaemonClient.DaemonException && "UNSUPPORTED_OPERATION".equals(((DaemonClient.DaemonException) e).code);
+        return e instanceof DaemonClient.DaemonException && "UNSUPPORTED_OPERATION".equals(((DaemonClient.DaemonException) e).code)
+                && dev.rhizome.manager.support.Requests.unknownOperation(((DaemonClient.DaemonException) e).reason);
     }
 
     static String code(Exception e) {
@@ -920,9 +926,10 @@ final class Daemon {
                 return "The daemon does not trust this app: " + d.reason
                         + "\nIs this the build that matches the installed module?";
             }
-            if ("UNSUPPORTED_OPERATION".equals(d.code)) {
+            if (unsupported(e)) {
                 return "The installed Rhizome module does not support " + d.operation + " yet. Update the module.";
             }
+            if ("UNSUPPORTED_OPERATION".equals(d.code)) return "Not available: " + d.reason;
             if ("CAPABILITY_UNAVAILABLE".equals(d.code)) {
                 return "Not available on this device: " + d.reason;
             }

@@ -157,6 +157,17 @@ public final class Requests {
         return true;
     }
 
+    /**
+     * Whether an UNSUPPORTED_OPERATION reason means "this daemon does not have the operation"
+     * (session.rs: "this daemon does not implement the operation" / "this daemon has no ...
+     * backend"), as opposed to a part of it declining (a diagnostics source that does not serve
+     * a topic). An empty reason counts as unknown (older daemons).
+     */
+    public static boolean unknownOperation(String reason) {
+        String r = reason == null ? "" : reason.trim();
+        return r.isEmpty() || r.startsWith("this daemon ") || r.startsWith("unknown operation");
+    }
+
     /** The CLI's {@code --user N} (empty for the main user). */
     public static String userFlag(int user) {
         return user == 0 ? "" : " --user " + user;

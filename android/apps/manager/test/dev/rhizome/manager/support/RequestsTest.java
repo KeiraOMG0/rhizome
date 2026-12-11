@@ -102,6 +102,13 @@ public final class RequestsTest {
         refused(() -> Requests.bufferKb(257), "buffer cap");
         for (int mb : Requests.BUFFER_MB) Requests.bufferKb(mb);
 
+        // UNSUPPORTED_OPERATION: unknown operation (older module) vs. a source declining a topic
+        check(Requests.unknownOperation("this daemon does not implement the operation"), "unknown op");
+        check(Requests.unknownOperation("this daemon has no diagnostics backend"), "no backend");
+        check(Requests.unknownOperation(""), "empty reason = older daemon");
+        check(!Requests.unknownOperation("display information is not available from sysfs"), "source declined");
+        check(!Requests.unknownOperation("dumpsys does not serve this topic"), "source declined 2");
+
         System.out.println("RequestsTest: " + checks + " checks ok");
     }
 }
