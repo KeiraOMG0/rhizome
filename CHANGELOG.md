@@ -3,6 +3,22 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
+## Unreleased
+
+New:
+- **`scripts/emu.py`: emulator test rigs, one AVD per root provider** (stock, Magisk, KernelSU,
+  KernelSU Next, SukiSU; APatch marked not possible on x86_64): `list`, `create`, `start`,
+  `stop`, `status`, `shell`, `install-rhizome` (through `rhizome install-module`), `verify`,
+  `clean`. Patches a per-AVD copy of the ramdisk with each provider's own tools (Magisk's
+  `avd_patch.sh` steps, `ksud boot-patch --ramdisk`), never the shared system image; downloads
+  only from official GitHub releases, checked against GitHub's SHA-256 digests; adb only with
+  `-s emulator-<port>` (any other serial refused); one emulator at a time, 2 GB / 2 cores.
+  Verified with SELinux enforcing: Magisk 31.1, KernelSU 3.3.1, KernelSU Next 3.4.2 and SukiSU
+  3.0.0 all install the module through `install-module`, start the daemon and let adb and the
+  manager connect ([TESTING_EMULATOR](docs/TESTING_EMULATOR.md), [PROVIDERS](docs/PROVIDERS.md)).
+- `.gitignore`: emulator outputs (images, LKMs, logs, local APK/zip/screenshot drops), venvs,
+  editor and OS files.
+
 ## v0.13.1 (2026-12-11)
 
 New:

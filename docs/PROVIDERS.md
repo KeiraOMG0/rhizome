@@ -7,7 +7,7 @@ This page records each of those facts, where it comes from, and whether it has b
 
 | | KernelSU (and KernelSU Next) | Magisk | APatch |
 |---|---|---|---|
-| Status | **Verified** on the owner's Pixel 8 Pro, KernelSU Next 3.4.2, Android 16 | **Verified on the emulator** (2026-11-28: Magisk 31.1, Android 16 x86_64 AVD, SELinux enforcing; see below). Untested on real phones: reports welcome | **Untested** (from source). Reports welcome |
+| Status | **Verified** on the owner's Pixel 8 Pro, KernelSU Next 3.4.2, Android 16; on the emulator also KernelSU 3.3.1, KernelSU Next 3.4.2 and SukiSU 3.0.0 (LKM, 2026-12-12) | **Verified on the emulator** (2026-11-28 and 2026-12-12: Magisk 31.1, Android 16 x86_64 AVD, SELinux enforcing; see below). Untested on real phones: reports welcome | **Untested** (from source; can't run on the x86_64 emulator). Reports welcome |
 | Daemon domain (started from `service.sh`) | `u:r:ksu:s0` | `u:r:magisk:s0` | `u:r:magisk:s0` (APatch reuses Magisk's domain name) |
 | Socket + dir label | `u:object_r:ksu_file:s0` | `u:object_r:magisk_file:s0` | `u:object_r:magisk_file:s0` |
 | Module `sepolicy.rule` | not shipped (deleted by `customize.sh`) | needed: adds `adbd -> magisk connectto` | needed: adds all client rules |
@@ -200,7 +200,28 @@ with SELinux enforcing:
 Report with the "Magisk/APatch test report" issue template on GitHub
 (https://github.com/KeiraOMG0/rhizome/issues), or in the XDA thread.
 
-For an emulator test of the Magisk path see [TESTING_MAGISK_EMULATOR.md](TESTING_MAGISK_EMULATOR.md).
+For emulator tests of every provider see [TESTING_EMULATOR.md](TESTING_EMULATOR.md)
+(`scripts/emu.py`; the manual Magisk procedure is [TESTING_MAGISK_EMULATOR.md](TESTING_MAGISK_EMULATOR.md)).
+
+## Emulator results per provider (2026-12-12, v0.13.1, `scripts/emu.py`)
+
+Android 16 / API 36 `google_apis` x86_64 AVD, GKI `android15-6.6`, one rig per provider, SELinux
+**enforcing** throughout (no `setenforce 0`). The module (x86_64 test zip) was installed through
+each provider with `rhizome install-module`, then the rig rebooted; checks as in
+[TESTING_EMULATOR](TESTING_EMULATOR.md#results-2026-12-12-rhizome-v0131-android-16--api-36-x86_64).
+
+| Provider | `su` from adb shell | install-module | Daemon / socket label | Host via stock adbd | Manager | Result |
+|---|---|---|---|---|---|---|
+| Magisk 31.1 | `u:r:magisk:s0` | `magisk --install-module`, "Installing custom sepolicy rules" | up / `magisk_file`; `service.sh`: "sepolicy.rule applied to the live policy" | yes | Connected | works |
+| KernelSU 3.3.1 (LKM) | `u:r:ksu:s0` | `ksud module install` | up / `ksu_file` | yes | Connected | works |
+| KernelSU Next 3.4.2 (LKM) | `u:r:ksu:s0` | `ksud module install` | up / `ksu_file` | yes | Connected | works |
+| SukiSU Nova (ex Ultra) 3.0.0 (LKM) | `u:r:ksu:s0` | `ksud module install` | up / `ksu_file` | yes | Connected | works |
+| APatch 11307 | - | - | - | - | - | not testable on x86_64: the app's `apd`/`kpatch` are arm64-only |
+| none (stock) | debug `su` only | by hand | up / `device` | no (expected) | no | baseline |
+
+KernelSU-family rigs confirm on a second kernel (the emulator's GKI 6.6, besides the owner's
+phone) that the `ksu_file` socket needs no `sepolicy.rule`: stock `adbd` and `untrusted_app` reach
+it. `rhizome install-module` reports SukiSU and KernelSU Next as "KernelSU" (they share `ksud`).
 
 ## Emulator verification: Magisk (2026-11-28)
 

@@ -93,6 +93,13 @@ Other dev-only daemon flags:
 - `--probe --socket PATH`: run on the device as a client; prints the peer class the daemon assigned (e.g. `su 10123 au-daemon --probe` shows an app-uid rejection).
 
 ## Emulator test bed
+**Rooted rigs per root provider (Magisk, KernelSU, KernelSU Next, SukiSU) with SELinux enforcing:**
+`python scripts/emu.py` ([TESTING_EMULATOR](TESTING_EMULATOR.md)), e.g. `python scripts/emu.py
+create kernelsu`, `start kernelsu`, `install-rhizome kernelsu --build`, `verify kernelsu`. One
+emulator at a time (`-memory 2048 -cores 2`); tests: `python -m unittest scripts/test_emu.py`.
+
+The bare dev bed below runs the daemon by hand on the stock image (no provider):
+
 A throwaway AVD `au-test` (Android 16 / API 36 `google_apis` x86_64, userdebug, so `su` works):
 ```
 emulator -avd au-test -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -port 5580
