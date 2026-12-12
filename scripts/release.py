@@ -19,23 +19,30 @@ Assets (names stable across versions):
   rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz
   rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz
   rhizome-cli-macos-universal-vX.Y.Z.tar.gz    (if built: universal2-apple-darwin)
+  rhizome-desktop-windows-x64-vX.Y.Z.exe       Rhizome Desktop (docs/DESKTOP.md), raw .exe
+  rhizome-desktop-linux-x86_64-vX.Y.Z.tar.gz   glibc + WebKitGTK; rhizome-desktop-<platform>-vX.Y.Z/{rhizome-desktop,LICENSE}
+                                               (macOS: only inside the .pkg, as Rhizome.app)
   rhizome-X.Y.Z-x64.msi                        installers (scripts/build_installers.py, docs/INSTALL.md):
   rhizome-X.Y.Z.pkg                              Windows per-user MSI, macOS universal pkg,
   rhizome_X.Y.Z_amd64.deb, rhizome_X.Y.Z_arm64.deb   Debian/Ubuntu, Fedora/RHEL/openSUSE packages
   rhizome-X.Y.Z.x86_64.rpm, rhizome-X.Y.Z.aarch64.rpm
+  rhizome-desktop_X.Y.Z_amd64.deb, rhizome-desktop-X.Y.Z.x86_64.rpm   the desktop app's Linux packages
   SHA256SUMS.txt
 In a local release each CLI asset is included when its binary exists (at least one is required).
 CLI binaries are taken from dist/cli/<target triple>/rhizome(.exe) (scripts/build_cli.py writes
 them there). A local build makes the host CLI, plus the two Linux musl CLIs when cargo-zigbuild is
 installed; build others with `python scripts/build_cli.py --remap --target TRIPLE` first.
 Installers are included when found in dist/installers/ (scripts/build_installers.py writes them).
+Desktop binaries are included when found in dist/desktop/<target triple>/rhizome-desktop(.exe)
+(a local release does not build the app; `cargo build --release -p rhizome-desktop`).
 
 --collect-only DIR (the CI contract, docs/DEVELOPMENT.md "Releasing"): DIR (anywhere, e.g. outside
 the checkout) directly holds the built files under their final names: the module zip, manager APK
 and daemon as above, `rhizome-cli-windows-x64-vX.Y.Z.exe`, and the Unix CLIs as RAW binaries
 `rhizome-cli-{linux-x86_64,linux-aarch64,macos-x86_64,macos-aarch64}-vX.Y.Z` (no extension; they are
 packaged into the .tar.gz assets here, so a lost executable bit does not matter; a finished .tar.gz
-is accepted too), and the six installers under their final names. `rhizome-cli-macos-universal-vX.Y.Z`
+is accepted too), `rhizome-desktop-windows-x64-vX.Y.Z.exe` and the raw `rhizome-desktop-linux-x86_64-vX.Y.Z`
+(or its .tar.gz), and the eight installers under their final names. `rhizome-cli-macos-universal-vX.Y.Z`
 is optional, all others are required.
 This mode builds nothing and never calls gh (--draft/--publish are refused); it checks versions,
 fails on any missing file, runs the leak check, writes dist/release/vX.Y.Z/ (assets, SHA256SUMS.txt,
@@ -73,6 +80,11 @@ CLI_TARGETS = {
     "aarch64-apple-darwin": "macos-aarch64",
     "universal2-apple-darwin": "macos-universal",
 }
+# Rhizome Desktop: target triple -> platform part of the asset name (macOS: in the .pkg only)
+DESKTOP_TARGETS = {
+    "x86_64-pc-windows-msvc": "windows-x64",
+    "x86_64-unknown-linux-gnu": "linux-x86_64",
+}
 LINUX_CROSS = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
 GENERIC_USERS = {"runner", "runneradmin", "user", "admin", "root", "build", "builder", "ubuntu", "vagrant"}
 
@@ -108,6 +120,8 @@ def notes(v: str) -> str:
     return body + ("\n\nInstall: flash `rhizome-module-v{0}.zip` in KernelSU / Magisk / APatch and reboot; the module installs the matching manager after the reboot (or install `rhizome-manager-v{0}.apk` yourself). "
                    "The CLI for your computer: `rhizome-{0}-x64.msi` (Windows), `rhizome-{0}.pkg` (macOS), `rhizome_{0}_amd64.deb` / `rhizome-{0}.x86_64.rpm` "
                    "(Linux; arm64 / aarch64 too) or the plain `rhizome-cli-*` files ([INSTALL](https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md)). "
+                   "Rhizome Desktop, the same commands in a window: the optional feature of the MSI and the .pkg, `rhizome-desktop_{0}_amd64.deb` / `rhizome-desktop-{0}.x86_64.rpm`, "
+                   "or the plain `rhizome-desktop-*` files ([DESKTOP](https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md)). "
                    "Verify downloads with `SHA256SUMS.txt`.\n").format(v)
 
 
@@ -124,6 +138,11 @@ def cli_asset_name(triple: str, v: str) -> str:
     return f"rhizome-cli-{plat}-v{v}.exe" if "windows" in triple else f"rhizome-cli-{plat}-v{v}.tar.gz"
 
 
+def desktop_asset_name(triple: str, v: str) -> str:
+    plat = DESKTOP_TARGETS[triple]
+    return f"rhizome-desktop-{plat}-v{v}.exe" if "windows" in triple else f"rhizome-desktop-{plat}-v{v}.tar.gz"
+
+
 def source_epoch() -> int:
     """Fixed timestamp for archive entries: $SOURCE_DATE_EPOCH, else the commit time."""
     if os.environ.get("SOURCE_DATE_EPOCH", "").isdigit():
@@ -132,15 +151,15 @@ def source_epoch() -> int:
     return int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else 0
 
 
-def write_tar_gz(dest: pathlib.Path, top: str, binary: pathlib.Path, mtime: int) -> None:
-    """Reproducible tar.gz: top/rhizome (0755) and top/LICENSE (0644), owner 0:0, fixed mtime.
+def write_tar_gz(dest: pathlib.Path, top: str, binary: pathlib.Path, mtime: int, name: str = "rhizome") -> None:
+    """Reproducible tar.gz: top/<name> (0755) and top/LICENSE (0644), owner 0:0, fixed mtime.
     The mode is set here, so it does not matter that the input lost its executable bit (Windows
     checkouts, CI artifact downloads)."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
-        for name, data, mode in ((f"{top}/rhizome", binary.read_bytes(), 0o755),
+        for path, data, mode in ((f"{top}/{name}", binary.read_bytes(), 0o755),
                                  (f"{top}/LICENSE", (ROOT / "LICENSE").read_bytes(), 0o644)):
-            info = tarfile.TarInfo(name)
+            info = tarfile.TarInfo(path)
             info.size, info.mode, info.mtime = len(data), mode, mtime
             info.uid = info.gid = 0
             info.uname = info.gname = ""
@@ -149,17 +168,19 @@ def write_tar_gz(dest: pathlib.Path, top: str, binary: pathlib.Path, mtime: int)
         gz.write(buf.getvalue())
 
 
-def scan_collect_dir(d: pathlib.Path, fixed_names: list, v: str):
+def scan_collect_dir(d: pathlib.Path, fixed_names: list, v: str, desktop: bool = False):
     """--collect-only input: files directly in d under their final names. A Unix CLI may be the
     raw binary `rhizome-cli-<platform>-vX.Y.Z` (packaged here) or the finished .tar.gz.
     Returns ({src: asset name}, {triple: raw binary}, [missing names]); every asset but the
-    optional macOS universal binary is required."""
+    optional macOS universal binary is required. desktop=True scans the desktop app's binaries
+    (`rhizome-desktop-...`, DESKTOP_TARGETS) instead of the CLI's."""
     named, clis, missing = {}, {}, []
     for n in fixed_names:
         (named.__setitem__(d / n, n) if (d / n).is_file() else missing.append(n))
-    for t, plat in CLI_TARGETS.items():
-        final = cli_asset_name(t, v)
-        raw = d / f"rhizome-cli-{plat}-v{v}"
+    targets, prefix, asset = (DESKTOP_TARGETS, "rhizome-desktop", desktop_asset_name) if desktop else (CLI_TARGETS, "rhizome-cli", cli_asset_name)
+    for t, plat in targets.items():
+        final = asset(t, v)
+        raw = d / f"{prefix}-{plat}-v{v}"
         if "windows" in t:
             raw = None
         has_final, has_raw = (d / final).is_file(), raw is not None and raw.is_file()
@@ -222,6 +243,9 @@ def main() -> int:
         if a.draft or a.publish:
             sys.exit("--collect-only never calls gh; publish from the collected directory separately")
         named, clis, missing = scan_collect_dir(a.collect_only.resolve(), list(fixed.values()) + installer_names(v), v)
+        dnamed, desktops, dmissing = scan_collect_dir(a.collect_only.resolve(), [], v, desktop=True)
+        named.update(dnamed)
+        missing += dmissing
         if missing:
             sys.exit(f"missing in {a.collect_only}:\n  " + "\n  ".join(missing))
     else:
@@ -236,6 +260,8 @@ def main() -> int:
         clis = {t: p for t, p in clis.items() if p.is_file()}
         if not clis:
             sys.exit("no CLI binary in dist/cli/<triple>/ (run scripts/build_cli.py --remap)")
+        desktops = {t: DIST / "desktop" / t / ("rhizome-desktop.exe" if "windows" in t else "rhizome-desktop") for t in DESKTOP_TARGETS}
+        desktops = {t: p for t, p in desktops.items() if p.is_file()}
 
     out = DIST / "release" / f"v{v}"
     shutil.rmtree(out, ignore_errors=True)
@@ -252,9 +278,17 @@ def main() -> int:
         else:
             write_tar_gz(out / name, f"rhizome-cli-{CLI_TARGETS[t]}-v{v}", src, mtime)
         names.append(name)
+    for t, src in sorted(desktops.items()):
+        name = desktop_asset_name(t, v)
+        if name.endswith(".exe"):
+            shutil.copy2(src, out / name)
+        else:
+            write_tar_gz(out / name, f"rhizome-desktop-{DESKTOP_TARGETS[t]}-v{v}", src, mtime, "rhizome-desktop")
+        names.append(name)
     if not names:
         sys.exit("nothing to collect")
-    expected = set(fixed.values()) | set(installer_names(v)) | {cli_asset_name(t, v) for t in CLI_TARGETS if t != "universal2-apple-darwin"}
+    expected = (set(fixed.values()) | set(installer_names(v)) | {cli_asset_name(t, v) for t in CLI_TARGETS if t != "universal2-apple-darwin"}
+                | {desktop_asset_name(t, v) for t in DESKTOP_TARGETS})
     missing = sorted(expected - set(names))
     if missing:
         print("not included (not built / not found):\n  " + "\n  ".join(missing))

@@ -1,4 +1,5 @@
-# Continuous integration: host Rust (clippy + tests on Linux, Windows, macOS), the Android daemon
+# Continuous integration: host Rust (clippy + tests on Linux, Windows, macOS; with Rhizome Desktop,
+# whose Linux build needs WebKitGTK), the desktop page's type check, the Android daemon
 # (clippy + cargo-ndk build), the Java apps (unit tests + APKs, signed with a throwaway key made in
 # the job) and the module zip. No secrets are used, so pull requests from forks run it as-is.
 # Also called by release.yml (workflow_call) so a release only builds from a commit that passes.
@@ -61,6 +62,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: WebKitGTK for Rhizome Desktop (Linux)
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/install-webkitgtk.sh
       - name: Clippy (deny warnings)
         env:
           EXCLUDE: ${{ matrix.exclude }}
@@ -128,9 +132,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The CLI installers (docs/INSTALL.md), built from this commit's CLI and smoke-tested on the
-  # runner (scripts/smoke_installers.py: install, `rhizome --version`, `update install` refusing,
-  # uninstall, nothing left). Not published; release.yml packages the released CLIs.
+  # The installers (docs/INSTALL.md), built from this commit's CLI and Rhizome Desktop and
+  # smoke-tested on the runner (scripts/smoke_installers.py: install, `rhizome --version`,
+  # `rhizome-desktop --version`, `update install` refusing, markers, uninstall, nothing left).
+  # Not published; release.yml packages the released binaries.
   installers:
     name: Installers (${{ matrix.name }})
     strategy:
@@ -161,11 +166,12 @@ jobs:
         with:
           key: installers
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - name: musl toolchain (ring's C code) and nfpm
+      - name: musl toolchain (ring's C code), WebKitGTK and nfpm
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q musl-tools
+          bash .github/scripts/install-webkitgtk.sh
           bash .github/scripts/install-nfpm.sh
       - name: Build the CLI
         env:
@@ -174,26 +180,38 @@ jobs:
           for t in ${TARGETS//,/ }; do
             cargo build --release --locked -p rhizome-cli --target "$t"
           done
+      - name: Build Rhizome Desktop
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          # Linux: the glibc host build (WebKitGTK cannot be linked statically with musl).
+          case "$RUNNER_OS" in
+            Linux) cargo build --release --locked -p rhizome-desktop ;;
+            *) for t in ${TARGETS//,/ }; do cargo build --release --locked -p rhizome-desktop --target "$t"; done ;;
+          esac
       - name: Windows MSI (build, install, check, uninstall)
         if: runner.os == 'Windows'
         run: |
           v=$(sed -n 's/^RHIZOME_VERSION=//p' version.env)
-          python scripts/build_installers.py msi --cli target/x86_64-pc-windows-msvc/release/rhizome.exe
-          python scripts/smoke_installers.py msi "dist/installers/rhizome-${v}-x64.msi"
+          python scripts/build_installers.py msi --cli target/x86_64-pc-windows-msvc/release/rhizome.exe             --desktop target/x86_64-pc-windows-msvc/release/rhizome-desktop.exe
+          python scripts/smoke_installers.py msi "dist/installers/rhizome-${v}-x64.msi" --desktop
       - name: Linux .deb and .rpm (build; install, check, remove in this runner and a Fedora container)
         if: runner.os == 'Linux'
         run: |
           v=$(sed -n 's/^RHIZOME_VERSION=//p' version.env)
-          python3 scripts/build_installers.py linux --cli x86_64=target/x86_64-unknown-linux-musl/release/rhizome
+          python3 scripts/build_installers.py linux --cli x86_64=target/x86_64-unknown-linux-musl/release/rhizome             --desktop x86_64=target/release/rhizome-desktop
           python3 scripts/smoke_installers.py deb "dist/installers/rhizome_${v}_amd64.deb"
           python3 scripts/smoke_installers.py rpm "dist/installers/rhizome-${v}.x86_64.rpm"
+          python3 scripts/smoke_installers.py deb "dist/installers/rhizome-desktop_${v}_amd64.deb"
+          python3 scripts/smoke_installers.py rpm "dist/installers/rhizome-desktop-${v}.x86_64.rpm"
       - name: macOS .pkg (universal; build, inspect, install, check, uninstall)
         if: runner.os == 'macOS'
         run: |
           v=$(sed -n 's/^RHIZOME_VERSION=//p' version.env)
-          python3 scripts/build_installers.py pkg --cli target/aarch64-apple-darwin/release/rhizome --cli target/x86_64-apple-darwin/release/rhizome
+          python3 scripts/build_installers.py pkg --cli target/aarch64-apple-darwin/release/rhizome --cli target/x86_64-apple-darwin/release/rhizome             --desktop target/aarch64-apple-darwin/release/rhizome-desktop --desktop target/x86_64-apple-darwin/release/rhizome-desktop
           pkgutil --payload-files build/installers/pkg/packages/rhizome-cli.pkg
-          python3 scripts/smoke_installers.py pkg "dist/installers/rhizome-${v}.pkg"
+          pkgutil --payload-files build/installers/pkg/packages/rhizome-desktop.pkg
+          python3 scripts/smoke_installers.py pkg "dist/installers/rhizome-${v}.pkg" --desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-installers-${{ matrix.name }}
@@ -222,3 +240,6 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
       - name: Version in sync (version.env, Cargo.toml, Cargo.lock)
         run: python3 scripts/version.py --check
+      # The desktop page is plain JS with JSDoc types (no build step); tsc checks it (docs/DESKTOP.md).
+      - name: Desktop page type check (tsc --checkJs)
+        run: npx -y -p typescript@5.9.3 tsc -p crates/desktop/ui/jsconfig.json
