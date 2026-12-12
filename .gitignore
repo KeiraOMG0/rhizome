@@ -10,3 +10,31 @@
 # autonomous work log (local only)
 /rhizome-status.md
 __pycache__/
+
+# emulator testing (scripts/emu.py, docs/TESTING_EMULATOR.md): rigs, downloads and patched
+# ramdisks live in build/emu/ (covered by /build/); these cover what manual runs leave elsewhere
+/.emu/
+/magisk-src/
+/rootAVD/
+*.img
+*.img.magisk
+*.ko
+/*.apk
+/*.zip
+/*.png
+/*.xml
+emulator*.log
+logcat*.txt
+kernel.log
+*.log
+# local virtual environments
+/venv/
+/.venv*/
+# editors and OS files
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+.DS_Store
+Thumbs.db

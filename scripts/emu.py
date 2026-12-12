@@ -114,12 +114,11 @@ PROVIDERS = {p.key: p for p in [
     Provider("apatch", "APatch (KernelPatch) - experimental", "apatch", 5610, "bmax121/APatch", "11307",
              {"manager": r"APatch_[0-9]+_.*-release-signed\.apk"}, "me.bmax.apatch",
              experimental=(
-                 "APatch patches the kernel image itself (KernelPatch kptools + kpimg). KernelPatch's "
-                 "x86_64 port (kpimg-x86) is new and documented as verified only against a WSA 5.15 "
-                 "bzImage under plain QEMU; it has no KPM support, kptools has no Windows build "
-                 "except an msys2 .7z, and the APatch app ships its apd/kpatch userspace for arm64 "
-                 "only. `create apatch` downloads the pieces and checks them, then stops with the "
-                 "reason; it never boots a half-patched kernel."),
+                 "not possible on this x86_64 emulator: the APatch app ships apd/kpatch for arm64-v8a "
+                 "only, and APatch patches the kernel image (KernelPatch kptools + kpimg-x86, an x86-64 "
+                 "port documented as verified only on a WSA 5.15 bzImage under QEMU, no KPM). "
+                 "`create apatch` downloads and checks the pieces, then stops; nothing is booted. "
+                 "See docs/TESTING_EMULATOR.md#apatch."),
              extra={"kpimg": ("bmax121/KernelPatch", "0.14.0", r"kpimg-x86"),
                     "kptools": ("bmax121/KernelPatch", "0.14.0", r"kptools-linux")}),
 ]}
@@ -560,15 +559,6 @@ def push(p: Provider, local: pathlib.Path, remote: str) -> None:
 def create(p: Provider, args) -> None:
     if p.experimental:
         say(f"! {p.title}: {p.experimental}")
-    ensure_avd(p)
-    rd = rig_dir(p)
-    rd.mkdir(parents=True, exist_ok=True)
-    src = stock_ramdisk()
-    shutil.copyfile(src, rd / "ramdisk.stock.img")
-    save_state(p, stock_ramdisk_sha256=sha256_file(rd / "ramdisk.stock.img"), setup_done=False)
-    if p.kind == "stock":
-        say(f"- {p.avd} ready (stock ramdisk copy). Next: python scripts/emu.py start {p.key}")
-        return
     if p.kind == "apatch":
         apk = provider_file(p, "manager")
         provider_file(p, "kpimg")
@@ -578,6 +568,15 @@ def create(p: Provider, args) -> None:
         say(f"- APatch app native ABIs: {', '.join(abis) or 'none'}")
         raise SystemExit("! APatch rig not created: " + ("the APatch app has no x86_64 userspace (apd/kpatch); "
                          if "x86_64" not in abis else "") + "see `emu.py list` and docs/TESTING_EMULATOR.md#apatch")
+    ensure_avd(p)
+    rd = rig_dir(p)
+    rd.mkdir(parents=True, exist_ok=True)
+    src = stock_ramdisk()
+    shutil.copyfile(src, rd / "ramdisk.stock.img")
+    save_state(p, stock_ramdisk_sha256=sha256_file(rd / "ramdisk.stock.img"), setup_done=False)
+    if p.kind == "stock":
+        say(f"- {p.avd} ready (stock ramdisk copy). Next: python scripts/emu.py start {p.key}")
+        return
     if p.kind == "magisk":
         apk = provider_file(p, "manager")
     else:

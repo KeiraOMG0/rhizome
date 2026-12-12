@@ -205,7 +205,7 @@ daemon through Shizuku on an unrooted phone. An update check is available, off b
 ## Docs
 
 [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
-[CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) ·
+[CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) · [TESTING_EMULATOR](docs/TESTING_EMULATOR.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
 [MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) ([parity: core](docs/MANAGER_PARITY_CORE.md), [ext](docs/MANAGER_PARITY_EXT.md)) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [TERMINAL](docs/TERMINAL.md) · [SHIZUKU](docs/SHIZUKU.md) · [SETTINGS](docs/SETTINGS.md) · [UPDATES](docs/UPDATES.md) · [MODULE_AUTHORS](docs/MODULE_AUTHORS.md) · [NOROOT](docs/NOROOT.md) · [ONBOARDING](docs/ONBOARDING.md) · [CI](docs/CI.md) · [CHANGELOG](CHANGELOG.md)
 

@@ -2,7 +2,14 @@
 
 A procedure to root the Android emulator (AVD) with Magisk and test Rhizome's Magisk provider
 end to end: module install, `sepolicy.rule` loading, `service.sh` start at boot, socket label,
-host (adbd) and app connections. **Not executed yet**: written for a later test session.
+host (adbd) and app connections. Executed 2026-11-28 (method A; results in
+[PROVIDERS](PROVIDERS.md#emulator-verification-magisk-2026-11-28)).
+
+**Use `scripts/emu.py` instead** ([TESTING_EMULATOR.md](TESTING_EMULATOR.md)): `python
+scripts/emu.py create magisk` does steps 1-2a with the same patch steps as Magisk's
+`avd_patch.sh`, but on a per-AVD copy of the ramdisk (`emulator -ramdisk`) instead of overwriting
+the shared system image, and `start` / `install-rhizome` / `verify magisk` do steps 3-4. This page
+stays as the manual reference.
 
 Everything here targets the emulator, never the phone: always pass `-s emulator-5554` (or the
 serial `adb devices` shows for the emulator). The owner's phone is `127.0.0.1:15555`.
@@ -111,7 +118,10 @@ The first `su` raises a superuser prompt in the Magisk app for the Shell: grant 
 - The emulator's stock `adbd` runs as `u:r:adbd:s0` uid 2000, so the host peer is classified
   `host` exactly as on a real Magisk phone (unlike the owner's phone, whose bridge adbd runs as
   root in the ksu domain).
-- APatch can't be tested this way: it patches a real kernel image (KernelPatch), which the
-  emulator's prebuilt kernel flow doesn't support in a documented way.
+- APatch can't be tested this way: it patches the kernel image (KernelPatch), and its app ships
+  its userspace for arm64 only ([TESTING_EMULATOR](TESTING_EMULATOR.md#apatch)).
+- Instead of copying the patched ramdisk over the system image's `ramdisk.img` (steps 1 and 2a.4,
+  which change it for every AVD using that image), you can boot it for one AVD only:
+  `emulator -avd au-test -ramdisk ramdisk.magisk.img -feature -SystemAsRoot -no-snapshot`.
 - Sources: Magisk `scripts/avd_patch.sh`, `scripts/avd_setup.sh` and `build.py` (`patch`,
   `push_files`) at tag v31.1; rootAVD README.
