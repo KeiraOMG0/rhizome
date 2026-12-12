@@ -222,8 +222,8 @@ pub fn package_hint(installer: &str, version: Option<&str>) -> String {
     match installer {
         "deb" => format!("installed by the rhizome .deb package (apt/dpkg): update with `sudo apt install ./{file}` (download it from {RELEASES_PAGE})"),
         "rpm" => format!("installed by the rhizome .rpm package (dnf/rpm): update with `sudo dnf install ./{file}` or `sudo rpm -U {file}` (download it from {RELEASES_PAGE})"),
-        "pkg" => format!("installed by the Rhizome macOS installer (.pkg): update by opening the newer {file} from {RELEASES_PAGE}"),
-        "msi" => format!("installed by the Rhizome Windows installer (.msi): update by running the newer {file} from {RELEASES_PAGE} (it upgrades this install in place)"),
+        "pkg" => format!("installed by the Rhizome macOS installer (.pkg): update by opening {file} from {RELEASES_PAGE}"),
+        "msi" => format!("installed by the Rhizome Windows installer (.msi): update by running {file} from {RELEASES_PAGE} (it upgrades this install in place)"),
         other => format!("installed by a package ({other}): update it the way it was installed"),
     }
 }
@@ -255,10 +255,15 @@ fn confirm(question: &str) -> Result<bool, ApiError> {
 pub fn run(cli: &Cli, a: &InstallArgs) -> Result<(), ApiError> {
     // Unix: follows a symlink (e.g. ~/.local/bin/rhizome -> the real file) to replace the target.
     let exe = this_exe().map_err(|e| err(ErrorCode::Internal, format!("cannot find this program's path: {e}")))?;
-    let package = installed_by(&exe);
-    if package.is_none() {
-        cleanup(&exe);
+    if let Some(installer) = installed_by(&exe) {
+        // The package manager owns this file: replacing it would leave its records wrong (and
+        // under /usr it would fail on permissions anyway). Say how to update instead, before any
+        // download. `rhizome update check` names the newest version.
+        let v = a.version.as_deref().map(|t| t.trim_start_matches(['v', 'V']));
+        let marker = marker_path(&exe).map(|p| p.display().to_string()).unwrap_or_default();
+        return Err(err(ErrorCode::UnsupportedOperation, format!("{} is {}; nothing was changed", exe.display(), package_hint(&installer, v))).target(marker.as_str()));
     }
+    cleanup(&exe);
     let platform = PLATFORM.ok_or_else(|| err(ErrorCode::UnsupportedOperation, "no prebuilt CLI for this platform; build it from source (docs/DEVELOPMENT.md)"))?;
     let current = env!("CARGO_PKG_VERSION");
     let f = crate::fetch::Fetcher::new();
@@ -276,13 +281,6 @@ pub fn run(cli: &Cli, a: &InstallArgs) -> Result<(), ApiError> {
             println!("{msg}");
         }
         return Ok(());
-    }
-    if let Some(installer) = &package {
-        // The package manager owns this file: replacing it would leave its records wrong (and
-        // under /usr it would fail on permissions anyway). Say how to update instead.
-        let v = r.tag.trim_start_matches(['v', 'V']);
-        let marker = marker_path(&exe).map(|p| p.display().to_string()).unwrap_or_default();
-        return Err(err(ErrorCode::UnsupportedOperation, format!("{} is {}; nothing was changed", exe.display(), package_hint(installer, Some(v)))).target(marker.as_str()));
     }
     let name = asset_name(platform, &r.tag);
     let find = |n: &str| r.assets.iter().find(|(a, _)| a == n).map(|(_, u)| u.clone());

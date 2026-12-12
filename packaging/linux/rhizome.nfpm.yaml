@@ -1,6 +1,6 @@
 # The `rhizome` CLI as a .deb (Debian, Ubuntu, ...) and .rpm (Fedora, RHEL, openSUSE, ...),
 # built with nfpm (https://nfpm.goreleaser.com) by `python scripts/build_installers.py linux`,
-# which sets the ${...} variables below (nfpm expands environment variables in this file).
+# which fills in the RHIZOME_* placeholders below (nfpm would not expand them in contents).
 # Docs: docs/INSTALL.md.
 #
 # The CLI is a static musl binary, so the package depends on nothing; adb (which the CLI talks
@@ -17,7 +17,7 @@ vendor: Rhizome
 homepage: https://github.com/KeiraOMG0/rhizome
 license: GPL-3.0-or-later
 description: |-
-  Command-line tool for the Rhizome Android root framework.
+  Command-line tool for the Rhizome Android root framework
   Rhizome runs on top of KernelSU, Magisk or APatch on a rooted Android phone;
   this tool talks to it from the computer over adb (the adb server must be
   running): status, apps, files, logs, grants, modules, backups, updates.
@@ -31,6 +31,21 @@ overrides:
       - android-tools
 
 contents:
+  # Directories owned by the package, so removing it removes them too (rpm does not remove
+  # directories no package owns; dpkg removes empty ones anyway).
+  - dst: /usr/share/rhizome
+    type: dir
+    file_info:
+      mode: 0755
+  - dst: /usr/share/doc/rhizome
+    type: dir
+    file_info:
+      mode: 0755
+  - dst: /usr/share/licenses/rhizome
+    type: dir
+    packager: rpm
+    file_info:
+      mode: 0755
   - src: ${RHIZOME_CLI}
     dst: /usr/bin/rhizome
     file_info:
@@ -59,7 +74,6 @@ contents:
       mode: 0644
   - src: ${RHIZOME_README}
     dst: /usr/share/doc/rhizome/README.md
-    type: doc
     file_info:
       mode: 0644
 

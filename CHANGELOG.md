@@ -18,6 +18,28 @@ New:
   manager connect ([TESTING_EMULATOR](docs/TESTING_EMULATOR.md), [PROVIDERS](docs/PROVIDERS.md)).
 - `.gitignore`: emulator outputs (images, LKMs, logs, local APK/zip/screenshot drops), venvs,
   editor and OS files.
+- **Installers for the CLI** ([INSTALL](docs/INSTALL.md)), built and attached by the release
+  workflow and listed in SHA256SUMS.txt / the build attestation:
+  - Windows `rhizome-X.Y.Z-x64.msi` (WiX Toolset 5 as a local dotnet tool): per user, no admin,
+    `%LOCALAPPDATA%\Programs\Rhizome\bin\rhizome.exe`, adds `bin\` to the end of the user PATH
+    (optional feature, on by default) and removes exactly that entry on uninstall; upgrades in
+    place; no Start-menu entry. A "Rhizome Desktop" feature is prepared but only compiled in once
+    the desktop app exists.
+  - macOS `rhizome-X.Y.Z.pkg` (pkgbuild + productbuild, universal arm64 + x86_64):
+    `/usr/local/rhizome/` linked into `/usr/local/bin`, with `rhizome-uninstall` (removes the
+    files and forgets the receipt). Optional signing / notarization hooks, off.
+  - Linux `rhizome_X.Y.Z_amd64.deb` / `_arm64.deb` and `rhizome-X.Y.Z.x86_64.rpm` / `.aarch64.rpm`
+    (nfpm): `/usr/bin/rhizome`, no dependencies (static), adb recommended.
+  - All unsigned for now (SmartScreen / Gatekeeper steps documented).
+  - `scripts/build_installers.py` builds them, `scripts/smoke_installers.py` installs, checks and
+    uninstalls one; CI builds and smoke-tests all three kinds on every push (Windows runner, apt on
+    Ubuntu, dnf in a Fedora container, `installer` on macOS); `release.py` collects them.
+- **`rhizome update install` leaves packaged installs alone:** the installers put a marker
+  `<prefix>/share/rhizome/installed-by` next to the binary; the command then changes nothing,
+  downloads nothing and says how to update instead ("installed by the rhizome .deb package
+  (apt/dpkg): update with `sudo apt install ./rhizome_<version>_amd64.deb`", likewise dnf, the
+  .pkg and the .msi), instead of failing on permissions. The per-user MSI is treated the same way.
+  `rhizome update check` names the same command ([UPDATES](docs/UPDATES.md#packaged-installs)).
 
 ## v0.13.1 (2026-12-11)
 

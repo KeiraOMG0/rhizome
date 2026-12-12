@@ -93,6 +93,11 @@ class Contents(unittest.TestCase):
             self.assertIn("dst: /usr/bin/rhizome", cfg)
             self.assertIn("dst: /usr/share/rhizome/installed-by", cfg)
             self.assertNotRegex(cfg, r"(?m)^depends:", "the static CLI depends on nothing")
+            filled = bi.fill_template(cfg, env)
+            self.assertNotIn("${", filled)
+            self.assertIn(f"version: {V}\n", filled)
+            with self.assertRaises(KeyError):
+                bi.fill_template("${NOPE}", env)
         finally:
             shutil.rmtree(tmp)
 

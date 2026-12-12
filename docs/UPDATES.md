@@ -20,6 +20,11 @@ then put it in place; no admin or root needed. `RHIZOME_INSTALL_DIR` picks anoth
 `RHIZOME_NO_PATH=1` (Windows) leaves PATH alone. They warn when another `rhizome` comes first on
 PATH or adb is missing. Uninstall: delete the folder (and the PATH entry).
 
+Or use an installer from the release: `rhizome-X.Y.Z-x64.msi` (Windows, per user),
+`rhizome-X.Y.Z.pkg` (macOS), `.deb` / `.rpm` (Linux): [INSTALL](INSTALL.md). A CLI installed that
+way is updated with the next installer, not with `rhizome update install`
+([below](#packaged-installs)).
+
 Source: `GET https://api.github.com/repos/KeiraOMG0/rhizome/releases?per_page=5`, first non-draft entry (`/releases/latest` would skip pre-releases, and Rhizome publishes pre-releases)
 (GitHub REST API, "Get the latest release": the newest published release that is neither a draft
 nor a pre-release; https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
@@ -85,6 +90,31 @@ swap it in. Linux/macOS: an atomic rename (a symlinked install updates the targe
 running `.exe` cannot be overwritten, so it is renamed to `rhizome.old.exe` and removed by the next
 update. Any failure leaves the old binary in place. A CLI installed in a folder you cannot write
 (e.g. Program Files) reports that and changes nothing; reinstall it with the script above.
+
+#### Packaged installs
+
+The MSI, the macOS .pkg, the .deb and the .rpm each install a marker file
+`<prefix>/share/rhizome/installed-by` next to `<prefix>/bin/rhizome` (`installer=msi`, `pkg`, `deb`
+or `rpm`; e.g. `/usr/share/rhizome/installed-by` for `/usr/bin/rhizome`). `rhizome update install`
+looks for it first (after resolving symlinks, so `/usr/local/bin/rhizome` from the .pkg finds
+`/usr/local/rhizome/share/rhizome/installed-by`) and, when it is there, changes nothing,
+downloads nothing and exits with `UNSUPPORTED_OPERATION` and how to update instead:
+
+| Installer | Message: installed by ... update with |
+|---|---|
+| `msi` | the Rhizome Windows installer (.msi): run `rhizome-<version>-x64.msi` (it upgrades in place) |
+| `pkg` | the Rhizome macOS installer (.pkg): open `rhizome-<version>.pkg` |
+| `deb` | the rhizome .deb package (apt/dpkg): `sudo apt install ./rhizome_<version>_<arch>.deb` |
+| `rpm` | the rhizome .rpm package (dnf/rpm): `sudo dnf install ./rhizome-<version>.<arch>.rpm` or `sudo rpm -U ...` |
+
+(`--version vX.Y.Z` fills in the version; `rhizome update check` shows the same line with the
+newest version.) Why not just replace the file: the package manager records every file it
+installed; a binary swapped behind its back makes `apt`/`dnf`/Windows Installer repair, upgrade or
+remove the wrong version, and under `/usr` the swap would fail on permissions anyway. The
+per-user MSI's folder would be writable, but it is treated the same way so that every installer
+behaves alike and Windows Installer stays the owner of what it installed; the next MSI upgrades in
+place. To get `rhizome update install` back, uninstall the package and use the install script.
+A marker with an unknown or unreadable `installer=` value still counts ("installed by a package").
 
 Not updated by this command: the phone side. Use `rhizome install-module` (next section), or flash
 the release's module zip in the root manager, and reboot; the module then updates the manager app

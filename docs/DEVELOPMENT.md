@@ -146,10 +146,19 @@ small modules, docs updated with architecture changes.
 | `rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz` | |
 | `rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz` | |
 | `rhizome-cli-macos-universal-vX.Y.Z.tar.gz` | optional (macOS host, `universal2-apple-darwin`) |
+| `rhizome-X.Y.Z-x64.msi` | `scripts/build_installers.py msi` (Windows, WiX 5) |
+| `rhizome-X.Y.Z.pkg` | `scripts/build_installers.py pkg` (macOS, universal) |
+| `rhizome_X.Y.Z_amd64.deb`, `rhizome_X.Y.Z_arm64.deb`, `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm` | `scripts/build_installers.py linux` (nfpm, any OS) |
 | `SHA256SUMS.txt` | release.py |
 
 Each tar.gz holds `rhizome-cli-<platform>-vX.Y.Z/rhizome` (mode 0755) and `.../LICENSE`; entries
 are owned by 0:0 with the commit time (or `$SOURCE_DATE_EPOCH`), so they are reproducible.
+
+The installers package the CLI binaries from `dist/cli/` into `dist/installers/`; a local
+`release.py` run includes the ones it finds there, `--collect-only` requires all six. How to build
+them, the tools (WiX 5 as a local dotnet tool, nfpm, pkgbuild/productbuild) and why: [INSTALL](INSTALL.md#building-the-installers).
+`python scripts/smoke_installers.py KIND FILE` installs, checks and uninstalls one on the current
+machine (CI does this; it really installs, so use a VM, container or CI runner).
 
 ### CI contract (GitHub Actions)
 
@@ -190,7 +199,8 @@ any `--leak-name NAME` must not appear in any asset (tar.gz checked decompressed
 paths (`/home/<n>`, `/Users/<n>`, `\Users\<n>`) of those names and of the CI runner users
 `runner` / `runneradmin` must not either.
 
-Script tests: `python scripts/test_release.py` (asset names, tar.gz layout, --collect-only rules).
+Script tests: `python scripts/test_release.py` (asset names, tar.gz layout, --collect-only rules),
+`python scripts/test_build_installers.py` (installer names, marker, WiX/nfpm/Distribution.xml invariants).
 
 The signing keys in keys/ are never uploaded; releases are signed with the same key as local builds,
 so the manager certificate pinned in the module matches.

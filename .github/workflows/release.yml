@@ -1,4 +1,5 @@
-# Release: on a `v*` tag, run CI, build every asset, sign the apps with the REAL release key
+# Release: on a `v*` tag, run CI, build every asset (also the MSI / pkg / deb / rpm installers,
+# smoke-tested), sign the apps with the REAL release key
 # (from GitHub encrypted secrets; never in the repo), collect with
 # `python scripts/release.py --collect-only DIR` (SHA256SUMS.txt + NOTES.md), attest build
 # provenance and create a DRAFT pre-release. The owner reviews and publishes it on GitHub.
@@ -228,9 +229,75 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  # The installers (docs/INSTALL.md) package exactly the CLI binaries built above, then are
+  # smoke-tested on the runner (install, --version, `update install` refusing, uninstall).
+  installers:
+    name: Installers (${{ matrix.name }})
+    needs: [prepare, cli]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: windows-msi
+            os: windows-latest
+            clis: windows-x64
+          - name: linux-deb-rpm
+            os: ubuntu-latest
+            clis: linux-x86_64,linux-aarch64
+          - name: macos-pkg
+            os: macos-latest
+            clis: macos-aarch64,macos-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-cli-*
+          path: ${{ runner.temp }}/cli
+          merge-multiple: true
+      - name: nfpm
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/install-nfpm.sh
+      - name: Build
+        env:
+          CLI: ${{ runner.temp }}/cli
+          OUT: ${{ runner.temp }}/installers
+        run: |
+          ls -l "$CLI"
+          case "$RUNNER_OS" in
+            Windows) python scripts/build_installers.py msi --out "$OUT" --cli "$CLI/rhizome-cli-windows-x64-v$VERSION.exe" ;;
+            Linux) python3 scripts/build_installers.py linux --out "$OUT" \
+                     --cli "x86_64=$CLI/rhizome-cli-linux-x86_64-v$VERSION" --cli "aarch64=$CLI/rhizome-cli-linux-aarch64-v$VERSION" ;;
+            macOS) python3 scripts/build_installers.py pkg --out "$OUT" \
+                     --cli "$CLI/rhizome-cli-macos-aarch64-v$VERSION" --cli "$CLI/rhizome-cli-macos-x86_64-v$VERSION" ;;
+          esac
+          ls -l "$OUT"
+      - name: Smoke test (install, check, uninstall)
+        env:
+          OUT: ${{ runner.temp }}/installers
+        run: |
+          case "$RUNNER_OS" in
+            Windows) python scripts/smoke_installers.py msi "$OUT/rhizome-$VERSION-x64.msi" ;;
+            Linux) python3 scripts/smoke_installers.py deb "$OUT/rhizome_${VERSION}_amd64.deb"
+                   python3 scripts/smoke_installers.py rpm "$OUT/rhizome-$VERSION.x86_64.rpm" ;;
+            macOS) pkgutil --payload-files build/installers/pkg/packages/rhizome-cli.pkg
+                   python3 scripts/smoke_installers.py pkg "$OUT/rhizome-$VERSION.pkg" ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-installers-${{ matrix.name }}
+          path: ${{ runner.temp }}/installers/
+          if-no-files-found: error
+          retention-days: 5
+
   publish:
     name: Collect, attest, publish release
-    needs: [prepare, android, cli]
+    needs: [prepare, android, cli, installers]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -262,11 +329,14 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/release/v${{ needs.prepare.outputs.version }}/rhizome-*
+          # rhizome_* : the .deb files (Debian's name_version_arch.deb convention)
+          subject-path: |
+            dist/release/v${{ needs.prepare.outputs.version }}/rhizome-*
+            dist/release/v${{ needs.prepare.outputs.version }}/rhizome_*
       - name: Create the DRAFT release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "dist/release/v$VERSION"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-            --title "Rhizome $GITHUB_REF_NAME" --notes-file NOTES.md rhizome-* SHA256SUMS.txt
+            --title "Rhizome $GITHUB_REF_NAME" --notes-file NOTES.md rhizome-* rhizome_* SHA256SUMS.txt

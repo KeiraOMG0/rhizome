@@ -36,6 +36,7 @@ Standard library only.
 import argparse
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -114,8 +115,18 @@ def distribution_xml(template: str, v: str) -> str:
     return template.replace("@VERSION@", v)
 
 
+def fill_template(text: str, values: dict) -> str:
+    """Replaces every ${NAME} in text (nfpm itself expands variables only in a few fields, not in
+    contents paths); an unknown name is an error."""
+    def sub(m):
+        if m.group(1) not in values:
+            raise KeyError(f"no value for ${{{m.group(1)}}}")
+        return values[m.group(1)]
+    return re.sub(r"\$\{(\w+)\}", sub, text)
+
+
 def nfpm_env(v: str, arch: str, cli: pathlib.Path, work: pathlib.Path) -> dict:
-    """The variables packaging/linux/rhizome.nfpm.yaml expands; writes the two markers to work."""
+    """The ${...} values of packaging/linux/rhizome.nfpm.yaml; writes the two markers to work."""
     markers = {}
     for kind in ("deb", "rpm"):
         p = work / f"installed-by.{kind}"
@@ -196,12 +207,12 @@ def build_linux(v: str, clis: dict, formats: list, out: pathlib.Path) -> list:
     made = []
     for arch, cli in sorted(clis.items()):
         with tempfile.TemporaryDirectory(prefix="rhizome-nfpm-") as tmp:
-            env = dict(os.environ)
-            env.update(nfpm_env(v, arch, cli, pathlib.Path(tmp)))
+            cfg = pathlib.Path(tmp) / "rhizome.nfpm.yaml"
+            text = (PACKAGING / "linux" / "rhizome.nfpm.yaml").read_text(encoding="utf-8")
+            cfg.write_text(fill_template(text, nfpm_env(v, arch, cli, pathlib.Path(tmp))), encoding="utf-8", newline="\n")
             for fmt in formats:
                 dest = out / (deb_name(v, arch) if fmt == "deb" else rpm_name(v, arch))
-                run([tool, "package", "--config", PACKAGING / "linux" / "rhizome.nfpm.yaml",
-                     "--packager", fmt, "--target", dest], cwd=ROOT, env=env)
+                run([tool, "package", "--config", cfg, "--packager", fmt, "--target", dest], cwd=ROOT)
                 made.append(dest)
     return made
 
