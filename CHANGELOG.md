@@ -40,6 +40,29 @@ New:
   (apt/dpkg): update with `sudo apt install ./rhizome_<version>_amd64.deb`", likewise dnf, the
   .pkg and the .msi), instead of failing on permissions. The per-user MSI is treated the same way.
   `rhizome update check` names the same command ([UPDATES](docs/UPDATES.md#packaged-installs)).
+- **Manager permissions audit** ([MANAGER](docs/MANAGER.md#android-permissions-and-the-prompts),
+  [SECURITY](docs/SECURITY.md#manager-android-permissions)). No permission is added or removed:
+  the manager keeps `INTERNET`, `ACCESS_NETWORK_STATE`, `QUERY_ALL_PACKAGES` and Shizuku's
+  `API_V23`, and needs no notification, overlay, installer, storage, foreground-service or
+  biometric permission. The docs say why for each. New host test `scripts/test_manager_perms.py`
+  pins the manifest (permissions, guarded components), checks that the docs list every
+  permission and the targetSdk, and compares every capability check in the manager with the
+  daemon's registry. Verified on the KernelSU Next and Magisk emulator rigs with SELinux
+  enforcing.
+
+Changed:
+- Manager: the backup folder is no longer kept with lasting (persisted) access. It is granted
+  for that backup only, and the grants that older versions persisted at every backup are
+  released once on the first start after the update.
+
+Fixed:
+- Manager: the app access prompt counted down a fixed 30 s and said the request would be
+  "denied automatically". It now counts down to the daemon's `grants.prompt_timeout` (5-120 s)
+  and says that an unanswered request stays in More › App access, which is what the daemon does.
+- Manager: "No network access" now has an **App info** button that opens the manager's system
+  settings page, where the network switches are.
+- Manager, No-root mode: when Shizuku denies access, the manager says so and offers **Open
+  Shizuku**. Before, the screen silently went back to "Allow in Shizuku".
 
 ## v0.13.1 (2026-12-11)
 

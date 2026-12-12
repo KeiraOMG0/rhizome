@@ -136,7 +136,7 @@ Not needed, so not requested (`scripts/test_manager_perms.py` fails if one appea
   they open over whatever app is in front, also with the manager in the background or
   force-stopped. With the screen off the prompt opens behind the lock screen. If nobody answers
   in `grants.prompt_timeout` seconds (5-120, default 30) the app's connection gets `TIMEOUT`,
-  the request stays pending, and Home ("waiting for approval") and More › App access offer it.
+  the request stays pending for 10 minutes, and Home ("waiting for approval") and More › App access offer it.
   The prompt's countdown follows that setting (`support/PromptTimer.java`, host-tested). Before
   v0.14 the countdown was a fixed 30 s that said "denied automatically".
 - `SYSTEM_ALERT_WINDOW`: not needed either, for the same reason (activities, not overlays).
@@ -188,8 +188,8 @@ Sources: [Android 16 behaviour changes](https://developer.android.com/about/vers
 [Android 15 behaviour changes](https://developer.android.com/about/versions/15/behavior-changes-15),
 [background activity starts](https://developer.android.com/guide/components/activities/background-starts).
 
-Verified on the KernelSU Next rig (Android 16 / API 36, SELinux enforcing, `scripts/emu.py`):
-see [the on-device checklist](#on-device-checklist).
+Verified on the emulator rigs (Android 16 / API 36, SELinux enforcing, `scripts/emu.py`): see
+[the on-device checklist](#on-device-checklist), "v0.14 permissions audit".
 
 ## Blocked network access
 
@@ -273,6 +273,29 @@ the device: backup/restore, terminal, Shizuku with real apps, store.
 v0.11.0 (emulator, 2026-12-10): setup screen (daemon not running: steps, bundled module zip,
 GitHub, Share bug report), More › Settings (live values, dangerous keys marked) checked. Not yet
 checked anywhere: the multi-user picker in Backup.
+
+v0.14 permissions audit (emulator rigs, Android 16 / API 36, SELinux enforcing, no `setenforce`,
+2026-12-12). KernelSU Next 3.4.2 rig (`rz-ksunext`): fresh install shows exactly the four
+permissions (three install-time permissions granted; `API_V23` only appears once Shizuku is
+installed); the
+app access prompt from the demo app opened over it with the manager in the background and with
+the manager force-stopped; with the screen off it opened behind the lock screen (PIN set) and
+showed the time left after unlocking; unanswered, it closed when the daemon's
+`grants.prompt_timeout` (set to 60 s) ran out and the request stayed in Home ("1 app is waiting")
+and App access; Deny (remembered) and Allow worked. Advanced mode: lock-screen PIN check shown,
+cancelling changed nothing, the PIN turned it on. Backup into a folder picked at that moment
+(Documents): the grant was not persisted (`dumpsys activity permissions`: `persisted=0x0`) and
+the backup was written; a folder grant persisted by the v0.13.1 manager was released on the first
+start of the new build. Apps › Install APK installed through the daemon (no system installer, no
+install permission). Network blocked with the firewall chain: "No network access" with **App
+info**, which opened the system App info page; unblocked, the update check worked. No-root
+mode with the Shizuku app 13.6 (started as shell, Rhizome daemon stopped): Shizuku's own prompt,
+Deny showed the new dialog, asking again worked, Allow led to the status card. A tour of every
+screen with advanced mode on gave no refusal in `daemon.log`, and logcat had no
+`SecurityException` or `avc: denied` for the manager. Magisk 31.1 rig (`rz-magisk`): the same
+four permissions; the app access prompt over the demo app with the manager in the background
+and force-stopped (Deny, then Allow after the 60 s deny cooldown); the Shizuku prompt (Rhizome's
+Shizuku servers, `dev.rhizome.shizukutest`) opened with the manager force-stopped.
 
 v0.13 parity check (emulator, 2026-12-10): Modules, Store (local HTTPS test repository), Backup &
 restore, Terminal, Shizuku (prompt, coexistence), Boot & rescue, Advanced mode (PIN and typed

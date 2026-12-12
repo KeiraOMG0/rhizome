@@ -21,7 +21,8 @@ Jobs:
   linked by NDK r29's clang 21) and `platforms;android-36` + `build-tools;36.0.0` via the runner's
   `sdkmanager`, cargo-ndk 4.1.2, then
   1. `cargo ndk -t arm64-v8a -P 29 clippy -p rhizome-daemon --release --all-targets --locked -- -D warnings`
-  2. `python3 scripts/test_build_module.py` (module zip layout tests)
+  2. `python3 scripts/test_build_module.py` (module zip layout tests) and
+     `python3 scripts/test_manager_perms.py` (manager permissions and capability checks)
   3. `python3 scripts/build_apks.py`: runs the pure-Java unit tests (FrameChannelTest,
      TerminalStreamTest, VtScreenTest, StoreTest, ShizukuCoreTest) and builds the APKs, helper.jar,
      shizuku-server.jar and `module/manager.cert`. A checkout has no `keys/`, so `keystore()` creates

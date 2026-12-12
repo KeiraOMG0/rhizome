@@ -200,7 +200,9 @@ paths (`/home/<n>`, `/Users/<n>`, `\Users\<n>`) of those names and of the CI run
 `runner` / `runneradmin` must not either.
 
 Script tests: `python scripts/test_release.py` (asset names, tar.gz layout, --collect-only rules),
-`python scripts/test_build_installers.py` (installer names, marker, WiX/nfpm/Distribution.xml invariants).
+`python scripts/test_build_installers.py` (installer names, marker, WiX/nfpm/Distribution.xml invariants),
+`python scripts/test_manager_perms.py` (the manager's manifest permissions and guards, and its capability
+checks against the registry; [MANAGER](MANAGER.md#android-permissions-and-the-prompts)).
 
 The signing keys in keys/ are never uploaded; releases are signed with the same key as local builds,
 so the manager certificate pinned in the module matches.
