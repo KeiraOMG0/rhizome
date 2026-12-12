@@ -805,16 +805,38 @@ def verify(p: Provider, args) -> dict:
     except (SystemExit, subprocess.TimeoutExpired) as e:
         res["cli_device_info"], res["cli_ok"] = str(e), False
     res["manager_installed"] = "dev.rhizome.manager" in sh(s, "pm list packages dev.rhizome.manager")
+    res["manager_connected"] = res["manager_installed"] and manager_connected(p)
     for k, v in res.items():
         val = json.dumps(v) if isinstance(v, dict) else str(v)
         say(f"  {k}: " + val.replace("\n", "\n    "))
-    ok = bool(res["daemon_pid"]) and res["cli_ok"] and res["selinux"] == "Enforcing"
+    ok = bool(res["daemon_pid"]) and res["cli_ok"] and res["manager_connected"] and res["selinux"] == "Enforcing"
     say(f"- {'PASS' if ok else 'NOT PASSING'}: daemon {'up' if res['daemon_pid'] else 'down'}, adb->socket "
-        f"{'ok' if res['cli_ok'] else 'failed'}, SELinux {res['selinux']}")
-    todo("open the Rhizome manager on the emulator and approve it: it should show Connected "
-         f"(`python scripts/emu.py start {p.key} --window` shows the screen).")
+        f"{'ok' if res['cli_ok'] else 'failed'}, manager {'connected' if res['manager_connected'] else 'not connected'}, "
+        f"SELinux {res['selinux']} (screenshot: {rig_dir(p) / 'manager.png'})")
+    if not res["manager_connected"]:
+        todo("open the Rhizome manager on the emulator (`python scripts/emu.py start "
+             f"{p.key} --window` shows the screen) and approve any prompt; Home should say Connected.")
     save_state(p, last_verify={k: v for k, v in res.items() if k != "cli_device_info"}, last_verify_ok=ok)
     return res
+
+
+def manager_connected(p: Provider) -> bool:
+    """Opens the manager, reads its Home screen through uiautomator and saves a screenshot."""
+    s = p.serial
+    sh(s, "monkey -p dev.rhizome.manager -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1")
+    xml = ""
+    for _ in range(6):
+        time.sleep(5)
+        xml = sh(s, "uiautomator dump /data/local/tmp/rz-ui.xml >/dev/null 2>&1; cat /data/local/tmp/rz-ui.xml; "
+                    "rm -f /data/local/tmp/rz-ui.xml")
+        if "connected as manager" in xml:
+            break
+    try:
+        r = subprocess.run([adb_bin(), "-s", check_serial(s), "exec-out", "screencap", "-p"], capture_output=True, timeout=60)
+        (rig_dir(p) / "manager.png").write_bytes(r.stdout)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "Connected" in xml and "connected as manager" in xml
 
 
 # ------------------------------------------------------------------ list / status / clean
