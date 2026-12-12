@@ -109,6 +109,7 @@ export function select(label, options, value) {
 export function show(/** @type {any} */ v) {
   if (v === null || v === undefined || v === "") return "-";
   if (typeof v === "boolean") return v ? "yes" : "no";
+  if (typeof v === "number" && !Number.isInteger(v)) return String(Math.round(v * 100) / 100);
   if (Array.isArray(v)) return v.every((x) => typeof x !== "object" || x === null) ? v.join(", ") : JSON.stringify(v);
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
@@ -155,7 +156,7 @@ export function table(rows, opts = {}) {
       "tr",
       { class: opts.onRow ? "clickable" : null, onclick: opts.onRow ? () => opts.onRow && opts.onRow(r) : null },
       cols.map((c) => h("td", null, show(r[c]))),
-      opts.actions ? h("td", { onclick: (/** @type {Event} */ e) => e.stopPropagation() }, opts.actions(r)) : null,
+      opts.actions ? h("td", { class: "actions", onclick: (/** @type {Event} */ e) => e.stopPropagation() }, opts.actions(r)) : null,
     ),
   );
   return h("table", { class: "data" }, h("thead", null, head), h("tbody", null, body));
