@@ -7,7 +7,7 @@ library only; works from PowerShell, Git Bash, Linux and macOS.
 
 Rig files (patched ramdisks, downloads, logs, screenshots) live in **`<rigs>`**, one per-user folder
 outside the checkout so every clone and worktree shares them and the AVDs keep working:
-`%LOCALAPPDATA%hizome\emu` on Windows, `~/.local/share/rhizome/emu` (or `$XDG_DATA_HOME`)
+`%LOCALAPPDATA%\rhizome\emu` on Windows, `~/.local/share/rhizome/emu` (or `$XDG_DATA_HOME`)
 elsewhere; set `RHIZOME_EMU_DIR` to use another folder. If `verify` reports the daemon down with
 Rhizome's kill switch set (quick test reboots can trip the boot-loop guard), it prints the command
 that clears it.
