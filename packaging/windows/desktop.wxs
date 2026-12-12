@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Rhizome Desktop for the Windows MSI: the optional "Rhizome Desktop" feature of rhizome.wxs.
+  `python scripts/build_installers.py msi --desktop rhizome-desktop.exe` adds this file and
+  defines DesktopWxs (which makes rhizome.wxs show the feature). Docs: docs/INSTALL.md,
+  docs/DESKTOP.md.
+
+  Installs next to the CLI (same per-user folder, no admin rights):
+    bin\rhizome-desktop.exe                  the app (needs the WebView2 runtime: part of Windows 11
+                                             and of current Windows 10; docs/DESKTOP.md)
+    share\rhizome-desktop\installed-by       "installer=msi": the app's own update then points to
+                                             the MSI instead of replacing the file (docs/UPDATES.md)
+    Start menu shortcut "Rhizome"
+  Preprocessor variables (from build_installers.py): DesktopExe, DesktopMarkerFile.
+  Every component keeps a stable GUID and an HKCU key path (per-user install, ICE38).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <DirectoryRef Id="SHAREDIR">
+      <Directory Id="SHAREDESKTOPDIR" Name="rhizome-desktop" />
+    </DirectoryRef>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="DesktopComponents">
+      <Component Id="DesktopExe" Directory="BINDIR" Guid="F595D347-36A7-4C3F-B6AE-8430587C0C44">
+        <File Id="RhizomeDesktopExe" Source="$(DesktopExe)" Name="rhizome-desktop.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Rhizome" Name="desktop" Type="string" Value="[BINDIR]rhizome-desktop.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DesktopMarker" Directory="SHAREDESKTOPDIR" Guid="43E883CD-D448-4CDB-8D55-766D3CDEF8F7">
+        <File Id="DesktopInstalledBy" Source="$(DesktopMarkerFile)" Name="installed-by" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Rhizome" Name="desktop_marker" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveShareDesktopDir" Directory="SHAREDESKTOPDIR" On="uninstall" />
+      </Component>
+      <Component Id="DesktopShortcut" Directory="ProgramMenuFolder" Guid="14CEB897-4E85-42A4-B699-E987EB2CCC2F">
+        <Shortcut Id="RhizomeDesktopShortcut" Name="Rhizome" Description="Rhizome Desktop: manage your rooted Android phone over adb"
+                  Target="[BINDIR]rhizome-desktop.exe" WorkingDirectory="BINDIR" />
+        <RegistryValue Root="HKCU" Key="Software\Rhizome" Name="desktop_shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

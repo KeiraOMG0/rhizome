@@ -14,8 +14,8 @@
     CliExe       the rhizome.exe to package
     LicenseFile  LICENSE;  LicenseRtf  the same text as RTF for the license dialog
     MarkerFile   the installed-by marker
-    DesktopWxs   optional, only when the desktop app exists: adds the "Rhizome Desktop" feature,
-                 whose components (ComponentGroup DesktopComponents) come from that extra .wxs.
+    DesktopWxs   set with `--desktop` (packaging/windows/desktop.wxs): adds the "Rhizome Desktop"
+                 feature, whose components (ComponentGroup DesktopComponents) come from that .wxs.
                  Without it the MSI has no desktop feature at all (nothing empty is shown).
 
   The UpgradeCode never changes: a newer MSI replaces the installed one in place (MajorUpgrade).
@@ -100,7 +100,7 @@
 <?ifdef DesktopWxs?>
     <Feature Id="Desktop"
              Title="Rhizome Desktop"
-             Description="The desktop app."
+             Description="The desktop app (Start menu: Rhizome): the same commands as rhizome in a window. Needs the WebView2 runtime (part of Windows 11 and current Windows 10)."
              Level="1"
              AllowAdvertise="no">
       <ComponentGroupRef Id="DesktopComponents" />
