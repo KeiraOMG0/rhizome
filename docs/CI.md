@@ -243,3 +243,8 @@ commit), replace the SHA and the comment, and run actionlint.
   and were not built locally.
 - The keystore round trip (base64 → decode → `keytool -exportcert -storepass:env` → SHA-256) gives the
   same hash as `build_apks.py`'s `keystore()`; PowerShell's base64 matches `base64 -w0`.
+- Installer jobs (2026-12-12): actionlint 1.7.12 (its Docker image, with shellcheck) reports
+  nothing on both workflows; `.github/scripts/install-nfpm.sh` and `packaging/macos/rhizome-uninstall`
+  pass shellcheck. The MSI, .deb and .rpm steps were run locally the same way
+  (`build_installers.py` + `smoke_installers.py`, [INSTALL](INSTALL.md#tested)); the macOS .pkg
+  job can only run on GitHub (not yet run when this was written).

@@ -11,7 +11,7 @@ Pick one way per computer:
 | Windows 10/11 x64 | `rhizome-X.Y.Z-x64.msi` (per user, no admin) | `%LOCALAPPDATA%\Programs\Rhizome\bin\rhizome.exe`, added to your user PATH | run the newer `.msi` (upgrades in place) | Settings › Apps › Rhizome, or `msiexec /x rhizome-X.Y.Z-x64.msi` |
 | macOS 10.12+ (Apple silicon and Intel) | `rhizome-X.Y.Z.pkg` (universal) | `/usr/local/rhizome/`, linked as `/usr/local/bin/rhizome` | open the newer `.pkg` | `sudo rhizome-uninstall` |
 | Debian, Ubuntu, Mint, ... (x86_64 / arm64) | `rhizome_X.Y.Z_amd64.deb`, `rhizome_X.Y.Z_arm64.deb` | `/usr/bin/rhizome` | `sudo apt install ./rhizome_<new>_amd64.deb` | `sudo apt remove rhizome` |
-| Fedora, RHEL, openSUSE, ... (x86_64 / aarch64) | `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm` | `/usr/bin/rhizome` | `sudo dnf install ./rhizome-<new>.x86_64.rpm` (openSUSE: `sudo zypper install ./...`) | `sudo dnf remove rhizome` |
+| Fedora, RHEL, openSUSE, ... (x86_64 / aarch64) | `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm` | `/usr/bin/rhizome` | `sudo dnf install ./rhizome-<new>.x86_64.rpm` (openSUSE: `sudo zypper install --allow-unsigned-rpm ./...`) | `sudo dnf remove rhizome` (`zypper remove`) |
 | Any (no admin/root) | the scripts: `install.ps1` / `install.sh` | Windows `%LOCALAPPDATA%\Programs\rhizome`, Linux/macOS `~/.local/bin` | `rhizome update install` | delete the file (and the PATH entry) |
 | Any | the plain binaries `rhizome-cli-<platform>-vX.Y.Z(.exe/.tar.gz)` | wherever you put them | `rhizome update install` (if the folder is yours) | delete the file |
 
@@ -100,7 +100,7 @@ Privacy & Security › Open Anyway**. From a terminal: `sudo installer -pkg rhiz
 ```
 sudo apt install ./rhizome_X.Y.Z_amd64.deb          # Debian, Ubuntu (arm64: _arm64.deb)
 sudo dnf install ./rhizome-X.Y.Z.x86_64.rpm         # Fedora, RHEL (aarch64: .aarch64.rpm)
-sudo zypper install ./rhizome-X.Y.Z.x86_64.rpm      # openSUSE
+sudo zypper install --allow-unsigned-rpm ./rhizome-X.Y.Z.x86_64.rpm   # openSUSE (zypper refuses unsigned files otherwise)
 ```
 
 The package `rhizome` installs `/usr/bin/rhizome` (static, so it depends on nothing),
@@ -189,12 +189,21 @@ runs on newer runtimes). Linux: `nfpm` on PATH or `$NFPM`. pkg: macOS with `lipo
 
 ### Tested
 
-- MSI: built with WiX 5.0.2 on Windows 11; installed per user on a real machine: `rhizome
-  --version` worked in a new shell through the user PATH, the existing PATH entries kept their
-  order, uninstall removed the files, folders and the PATH entry. CI installs and uninstalls it
-  on `windows-latest` too.
-- .deb / .rpm: built with nfpm 2.49.2; installed and removed in Ubuntu 24.04 (WSL) and in
-  Fedora / Debian containers (`rhizome --version`, files, the marker, `update install` refusing).
-- .pkg: built, inspected (`pkgutil --expand`, `pkgutil --payload-files`), installed with
-  `installer`, run and uninstalled with `rhizome-uninstall` on GitHub's macOS runner (CI only; no
-  Mac here).
+- **MSI** (2026-12-12, Windows 11, WiX 5.0.2): installed per user on a real machine (no UAC
+  prompt), `rhizome --version` worked from a newly started process with the registry's user PATH
+  (an existing `rhizome` earlier on PATH stayed first), the PATH entry was appended once and the
+  value and type of the user PATH were byte-identical after uninstall; an in-place upgrade over
+  the same version left one product and one PATH entry; `ADDLOCAL=Cli` installed without touching
+  PATH; uninstall removed the files, folders and `HKCU\Software\Rhizome`; `update install`
+  refused. ICE validation: only the expected ICE91 (per-user files) and ICE61 (same-version
+  upgrades allowed) warnings. A build with a stand-in `--desktop-wxs` showed the Desktop feature.
+- **.deb / .rpm** (nfpm 2.49.2, built in WSL Ubuntu 24.04): `scripts/smoke_installers.py` passed
+  in containers: amd64 .deb on `ubuntu:24.04`, arm64 .deb on `debian:stable` (arm64 under QEMU),
+  x86_64 .rpm on `fedora:latest` (dnf), aarch64 .rpm on `fedora:latest` (arm64 under QEMU); the
+  x86_64 .rpm also installed and removed with `zypper` on `opensuse/leap` (needs
+  `--allow-unsigned-rpm`). apt pulls in `adb` through Recommends.
+- **.pkg**: not built here (no Mac). The CI job builds it, checks the payload
+  (`pkgutil --payload-files`, `pkgutil --expand` + `lsbom`), installs it with `installer`, checks
+  the universal binary, the link, `update install`, then runs `rhizome-uninstall -y`.
+  `rhizome-uninstall` itself was exercised in a Linux container with a stub `pkgutil` (as root,
+  as a user through sudo, no terminal without `-y`, a foreign link left alone, not installed).
