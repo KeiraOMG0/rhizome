@@ -352,16 +352,35 @@ export const about = {
         set(upd, h("div", { class: "error" }, /** @type {any} */ (e).reason || String(e)), prog);
       }
     };
+    /**
+     * A button that shows a panel on the first click (running `load`) and hides it on the next.
+     * @param {string} label @param {HTMLElement} out @param {() => any} load
+     */
+    const toggle = (label, out, load) => {
+      const b = h("button", {}, label);
+      b.onclick = () => {
+        if (b.dataset.open) {
+          delete b.dataset.open;
+          set(out);
+          set(b, label);
+          return;
+        }
+        b.dataset.open = "1";
+        set(b, "Hide");
+        load();
+      };
+      return b;
+    };
     set(
       el,
       header("About & updates", "Rhizome Desktop runs the same code as the rhizome command (one version for both). It contacts the network only when you check for or install an update (GitHub's release API)."),
       me,
       h("h2", null, "This app"),
-      h("div", { class: "row" }, h("button", { onclick: check }, "Check for updates")),
+      h("div", { class: "row" }, toggle("Check for updates", upd, check)),
       upd,
       h("h2", null, "Latest Rhizome release"),
       h("p", { class: "muted" }, "The phone side updates separately: System › Install module (or the manager app)."),
-      h("div", { class: "row" }, h("button", { onclick: () => runInto(cliOut, ["update", "check"], { noDevice: true }) }, "Show the latest release")),
+      h("div", { class: "row" }, toggle("Show the latest release", cliOut, () => runInto(cliOut, ["update", "check"], { noDevice: true }))),
       cliOut,
     );
     invoke("about").then((v) => set(me, kv(v)));

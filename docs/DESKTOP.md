@@ -46,6 +46,8 @@ rhizome-desktop`, `sudo dnf remove rhizome-desktop`).
   (it must print `rhizome-desktop X.Y.Z`), swaps it in (Windows: the running file becomes `rhizome-desktop.old.exe`, removed by the
   next update) and offers to restart. Same code as the CLI's self-update
   (`crates/cli/src/selfupdate.rs`).
+- **Check for updates** and **Show the latest release** are toggles: the first click checks and
+  shows the result, the next click (the button now says **Hide**) hides it.
 - The app contacts the network only when you press one of these buttons, or a CLI command that
   does (`update check`, `install-module` from a release, the module store).
 
@@ -98,7 +100,7 @@ screen runs that command with its options and has been tried on the emulator rig
 | `backup inspect` | Backup & restore › Inspect | done |
 | `settings` / `settings set` / `settings reload` | Settings (editor per key; dangerous keys ask first) | done |
 | `daemon restart` | Settings › Restart daemon | done |
-| `shell` / `shell --root` | Terminal (xterm.js, a real pty; ends when you leave the screen) | done (not the `shell` command itself) |
+| `shell` / `shell --root` | Terminal (xterm.js, a real pty; ends when you leave the screen). The screen reads the daemon's running `terminal.enabled` / `terminal.root`: allowed sessions open without another prompt (switching the setting on was the consent), switched-off ones are greyed out with a pointer to Settings; if the settings can't be read, a root shell asks first | done (not the `shell` command itself) |
 | `shell -c COMMAND` | Terminal (type it) | covered by Terminal |
 | `shizuku status / apps / allow / deny / revoke / enable / disable / mode / prefer` | Shizuku | done |
 | `manager advanced [status/on/off] [--caps]` | Manager app › Advanced mode | done |

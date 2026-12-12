@@ -1,9 +1,29 @@
 // @ts-check
 // Management screens: apps, files, app access (grants), modules, store, backup & restore,
 // terminal, Shizuku. Changes ask first (the CLI's --confirm) and show the equivalent command.
-import { h, set, header, runInto, kv, table, tabs, field, checkbox, select, confirmArgs, dialog, pick, invoke, channel, state } from "./lib.js";
+import { h, set, header, runInto, kv, table, tabs, field, checkbox, select, confirmArgs, dialog, pick, invoke, channel, state, cli } from "./lib.js";
 
 /** @typedef {import("./main.js").Screen} Screen */
+
+/**
+ * What the daemon allows right now: the running values of terminal.enabled / terminal.root
+ * (`rhizome settings --json`). `null` when they can't be read (old daemon, no access): then the
+ * app asks before a root shell like the CLI's warning, and the daemon still decides.
+ * @returns {Promise<{shell: boolean, root: boolean} | null>}
+ */
+async function terminalAllowed() {
+  try {
+    const v = await cli(["settings"]);
+    /** @type {Record<string, string>} */
+    const run = {};
+    for (const s of (v && v.settings) || []) run[s.key] = String(s.running);
+    if (!("terminal.enabled" in run)) return null;
+    const shell = run["terminal.enabled"] === "true";
+    return { shell, root: shell && run["terminal.root"] === "true" };
+  } catch {
+    return null;
+  }
+}
 
 // ------------------------------------------------------------------ apps
 
@@ -519,8 +539,13 @@ export const terminal = {
     let term = null;
     /** @type {any} */
     let fit = null;
+    /** @type {{shell: boolean, root: boolean} | null} */
+    let allowed = null;
     const start = async (/** @type {boolean} */ root) => {
-      if (root && !(await dialog({ title: "Open a ROOT shell?", body: "Full control of the phone (uid 0). Needs terminal.root switched on in the daemon's settings.", confirm: "Open root shell", danger: true }))) return;
+      // Switching terminal.root on in the daemon's settings is the consent (it is a dangerous
+      // setting, confirmed when it was set), so an allowed root shell opens straight away. Only
+      // when the settings can't be read does the app ask first.
+      if (root && allowed === null && !(await dialog({ title: "Open a ROOT shell?", body: "Full control of the phone (uid 0). Needs terminal.root switched on in the daemon's settings.", confirm: "Open root shell", danger: true }))) return;
       await stop();
       set(msg);
       // @ts-ignore: xterm.js globals (vendor/xterm)
@@ -576,13 +601,34 @@ export const terminal = {
       }
     });
     watch.observe(document.getElementById("main") || document.body, { childList: true, subtree: true });
+    const shellBtn = h("button", { class: "primary", onclick: () => start(false) }, "Shell");
+    const rootBtn = h("button", { class: "danger", onclick: () => start(true) }, "Root shell");
+    const allow = h("div", { class: "muted" }, "checking what the daemon allows ...");
     set(
       el,
       header("Terminal", "A shell on the phone (uid 2000, or root) with a pty. Advanced tier: off until terminal.enabled is switched on (docs/TERMINAL.md). Leaving this screen ends the session.", "rhizome shell [--root]"),
-      h("div", { class: "row" }, h("button", { class: "primary", onclick: () => start(false) }, "Shell"), h("button", { class: "danger", onclick: () => start(true) }, "Root shell"), h("button", { onclick: stop }, "Disconnect"), info),
+      h("div", { class: "row" }, shellBtn, rootBtn, h("button", { onclick: stop }, "Disconnect"), info),
+      allow,
       msg,
       wrap,
     );
+    terminalAllowed().then((a) => {
+      allowed = a;
+      if (!a) {
+        set(allow, "Could not read the daemon's terminal settings; the daemon decides when a session opens.");
+        return;
+      }
+      shellBtn.toggleAttribute("disabled", !a.shell);
+      rootBtn.toggleAttribute("disabled", !a.root);
+      set(
+        allow,
+        a.root
+          ? "Shell and root shell are switched on in the daemon's settings: they open without asking."
+          : a.shell
+            ? "Shell is switched on. Root shell is off: switch terminal.root on in System › Settings (it applies at once)."
+            : "The terminal is off: switch terminal.enabled (and terminal.root for a root shell) on in System › Settings (it applies at once).",
+      );
+    });
   },
 };
 

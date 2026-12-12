@@ -6,6 +6,9 @@ module and the manager app of the same version.
 ## Unreleased
 
 New:
+- Desktop Terminal: reads what the daemon allows (`terminal.enabled` / `terminal.root`); an allowed
+  shell or root shell opens without an extra prompt, switched-off ones are greyed out with a pointer
+  to Settings. About: **Check for updates** / **Show the latest release** toggle (click again to hide).
 - **Rhizome Desktop** ([DESKTOP](docs/DESKTOP.md)): a desktop app (Tauri 2, `crates/desktop`)
   that runs the CLI's own code in a window, so it can do everything the CLI does: devices and
   device info, diagnostics topics, performance (snapshot, live, Perfetto trace), processes,
