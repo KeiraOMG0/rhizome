@@ -108,8 +108,9 @@ PROVIDERS = {p.key: p for p in [
              r"lkm-x86_64-{kmi}_kernelsu\.ko", r"KernelSU_v[0-9.]+_[0-9]+-release\.apk", "me.weishu.kernelsu"),
     ksu_fork("ksunext", "KernelSU Next (LKM)", 5606, "KernelSU-Next/KernelSU-Next", "v3.4.2",
              r"x86_64_{kmi}_kernelsu\.ko", r"KernelSU_Next_v[0-9.]+_[0-9]+-release\.apk", "com.rifsxd.ksunext"),
-    ksu_fork("sukisu", "SukiSU Ultra (LKM)", 5608, "SukiSU-Ultra/SukiSU-Ultra", "v3.0.0",
-             r"lkm-x86_64-{kmi}_kernelsu\.ko", r"SukiSU_\w+_v[0-9.]+_[0-9]+-x86_64-release\.apk", "com.sukisu.ultra"),
+    # SukiSU Ultra's repo is now SukiSU-Nova/SukiSU-Nova (GitHub redirects the old name)
+    ksu_fork("sukisu", "SukiSU Nova / Ultra (LKM)", 5608, "SukiSU-Nova/SukiSU-Nova", "v3.0.0",
+             r"lkm-x86_64-{kmi}_kernelsu\.ko", r"SukiSU_\w+_v[0-9.]+_[0-9]+-x86_64-release\.apk", "com.sukisu.nova"),
     Provider("apatch", "APatch (KernelPatch) - experimental", "apatch", 5610, "bmax121/APatch", "11307",
              {"manager": r"APatch_[0-9]+_.*-release-signed\.apk"}, "me.bmax.apatch",
              experimental=(
@@ -127,7 +128,7 @@ PROVIDERS = {p.key: p for p in [
 def get_provider(key: str) -> Provider:
     k = key.lower().replace("_", "").replace("-", "")
     aliases = {"ksu": "kernelsu", "kernelsunext": "ksunext", "next": "ksunext", "suki": "sukisu",
-               "sukisuultra": "sukisu", "none": "stock"}
+               "sukisuultra": "sukisu", "sukisunova": "sukisu", "nova": "sukisu", "none": "stock"}
     k = aliases.get(k, k)
     if k not in PROVIDERS:
         raise SystemExit(f"unknown provider {key!r}; one of: {', '.join(PROVIDERS)}")
@@ -967,3 +968,5 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         raise SystemExit(130)
+    except (ValueError, LookupError, RuntimeError, OSError, urllib.error.URLError) as e:
+        raise SystemExit(f"error: {e}")
