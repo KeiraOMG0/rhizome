@@ -14,7 +14,7 @@
     CliExe       the rhizome.exe to package
     LicenseFile  LICENSE;  LicenseRtf  the same text as RTF for the license dialog
     MarkerFile   the installed-by marker
-    DesktopWxs   set with `--desktop` (packaging/windows/desktop.wxs): adds the "Rhizome Desktop"
+    DesktopWxs   set by the desktop option (packaging/windows/desktop.wxs): adds the "Rhizome Desktop"
                  feature, whose components (ComponentGroup DesktopComponents) come from that .wxs.
                  Without it the MSI has no desktop feature at all (nothing empty is shown).
 

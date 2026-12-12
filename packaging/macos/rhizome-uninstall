@@ -1,8 +1,10 @@
 #!/bin/sh
 # Removes what the Rhizome macOS installer (rhizome-<version>.pkg) put on this Mac:
-# /usr/local/rhizome, the links /usr/local/bin/rhizome and /usr/local/bin/rhizome-uninstall, and
-# the installer's receipt (pkgutil --forget dev.rhizome.cli). macOS packages have no uninstaller
-# of their own; this is it (docs/INSTALL.md). Needs admin rights: asks sudo.
+# /usr/local/rhizome, the links /usr/local/bin/rhizome and /usr/local/bin/rhizome-uninstall, the
+# installer's receipt (pkgutil --forget dev.rhizome.cli) and, when the "Rhizome Desktop" choice was
+# installed (receipt dev.rhizome.desktop), /Applications/Rhizome.app and that receipt. macOS
+# packages have no uninstaller of their own; this is it (docs/INSTALL.md). Needs admin rights:
+# asks sudo.
 #
 #   rhizome-uninstall        asks first
 #   rhizome-uninstall -y     doesn't ask
@@ -12,6 +14,8 @@
 set -eu
 
 ID=dev.rhizome.cli
+DESKTOP_ID=dev.rhizome.desktop
+APP=/Applications/Rhizome.app
 PREFIX=/usr/local/rhizome
 LINKS="/usr/local/bin/rhizome /usr/local/bin/rhizome-uninstall"
 
@@ -22,7 +26,7 @@ case "${1:-}" in
     *) echo "usage: rhizome-uninstall [-y]" >&2; exit 2 ;;
 esac
 
-if [ ! -d "$PREFIX" ] && ! pkgutil --pkg-info "$ID" >/dev/null 2>&1; then
+if [ ! -d "$PREFIX" ] && ! pkgutil --pkg-info "$ID" >/dev/null 2>&1 && ! pkgutil --pkg-info "$DESKTOP_ID" >/dev/null 2>&1; then
     echo "Rhizome (the .pkg install) is not installed."
     exit 0
 fi
@@ -32,7 +36,7 @@ if [ "$yes" = 0 ]; then
         echo "not a terminal: run rhizome-uninstall -y to remove without asking" >&2
         exit 2
     fi
-    printf 'Remove %s and the rhizome commands in /usr/local/bin? [y/N] ' "$PREFIX"
+    printf 'Remove %s, the rhizome commands in /usr/local/bin and Rhizome.app (if the installer put it there)? [y/N] ' "$PREFIX"
     read -r answer
     case "$answer" in
         y|Y|yes|YES) ;;
@@ -62,5 +66,14 @@ fi
 if pkgutil --pkg-info "$ID" >/dev/null 2>&1; then
     pkgutil --forget "$ID" >/dev/null
     echo "forgot the installer receipt $ID"
+fi
+# The app only when this installer put it there (its receipt), not a copy someone dragged in.
+if pkgutil --pkg-info "$DESKTOP_ID" >/dev/null 2>&1; then
+    if [ -d "$APP" ]; then
+        rm -rf "$APP"
+        echo "removed $APP"
+    fi
+    pkgutil --forget "$DESKTOP_ID" >/dev/null
+    echo "forgot the installer receipt $DESKTOP_ID"
 fi
 echo "Rhizome removed."

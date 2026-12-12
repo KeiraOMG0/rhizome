@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Rhizome Desktop for the Windows MSI: the optional "Rhizome Desktop" feature of rhizome.wxs.
-  `python scripts/build_installers.py msi --desktop rhizome-desktop.exe` adds this file and
+  build_installers.py (msi with the desktop option, a rhizome-desktop.exe) adds this file and
   defines DesktopWxs (which makes rhizome.wxs show the feature). Docs: docs/INSTALL.md,
   docs/DESKTOP.md.
 
