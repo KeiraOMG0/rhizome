@@ -98,9 +98,15 @@ def smoke_msi(f: pathlib.Path, v: str) -> None:
         run(["msiexec", "/x", f.resolve(), "/qn"], check=False)
     expect(not base.exists(), f"{base} removed")
     restored = user_path()
+
+    def entries(v):
+        # Windows Installer rewrites the value without empty entries (a trailing ';' goes away,
+        # seen on the GitHub runner); the entries, their order, %VARS% and the type must not change.
+        return None if v is None else ([e for e in v[0].split(";") if e], v[1])
+
     if restored != before:
         print(f"user PATH before: {before!r}\nuser PATH after:  {restored!r}", flush=True)
-    expect(restored == before, "user PATH (value and type) exactly as before")
+    expect(entries(restored) == entries(before), "user PATH entries, order and type as before")
 
 
 def smoke_deb(f: pathlib.Path, v: str) -> None:
