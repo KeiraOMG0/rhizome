@@ -302,7 +302,10 @@ final class NoRootSetup extends MainActivity.Tab {
         }
         if (!s.permitted) {
             c.addView(Ui.text(a, "Allow Rhizome in Shizuku so it can start the no-root daemon as shell.", 15));
-            addButton(c, "Allow in Shizuku", () -> work(NoRootShizuku::requestPermission, ok -> refresh()));
+            addButton(c, "Allow in Shizuku", () -> work(NoRootShizuku::requestPermission, ok -> {
+                if (!ok) shizukuDenied();
+                refresh();
+            }));
             return;
         }
         if (s.error != null) c.addView(Ui.colored(a, s.error, 14, Ui.RED));
@@ -353,6 +356,28 @@ final class NoRootSetup extends MainActivity.Tab {
 
     interface Then<T> {
         void ok(T result);
+    }
+
+    /**
+     * Shizuku said no (or nobody answered within a minute). Shizuku stops asking after a denial,
+     * so asking again may do nothing: the way back is the Shizuku app's list of authorized apps.
+     */
+    private void shizukuDenied() {
+        android.content.Intent open = a.getPackageManager().getLaunchIntentForPackage(NoRootShizuku.SHIZUKU_PACKAGE);
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(a)
+                .setTitle("Shizuku did not allow Rhizome")
+                .setMessage("No-root mode needs Rhizome to be allowed in Shizuku. After a denial Shizuku may not "
+                        + "ask again: open the Shizuku app, go to its list of authorized apps and switch "
+                        + "Rhizome on, then come back here.")
+                .setPositiveButton("OK", null);
+        if (open != null) b.setNeutralButton("Open Shizuku", (x, w) -> {
+            try {
+                a.startActivity(open);
+            } catch (android.content.ActivityNotFoundException e) {
+                Ui.toast(a, "Cannot open the Shizuku app");
+            }
+        });
+        b.show();
     }
 
     private <T> void work(Work<T> w, Then<T> then) {
