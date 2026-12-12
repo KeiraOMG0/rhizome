@@ -198,6 +198,8 @@ def host_tests(proto_jar, gen):
     run([jdk("java"), "-cp", os.pathsep.join([str(classes), str(proto_jar)]), "dev.rhizome.manager.support.RequestsTest"])
     # Blocked network access: which fetch failures can mean a blocked network (docs/MANAGER.md).
     run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.support.NetErrorsTest"])
+    # Grant prompt countdown: follows the daemon's grants.prompt_timeout (docs/MANAGER.md).
+    run([jdk("java"), "-cp", str(classes), "dev.rhizome.manager.support.PromptTimerTest"])
 
 
 def shizuku_host_tests(proto_jar, gen):

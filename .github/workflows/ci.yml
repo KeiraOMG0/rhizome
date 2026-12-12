@@ -108,6 +108,8 @@ jobs:
         run: cargo ndk -t arm64-v8a -P 29 clippy -p rhizome-daemon --release --all-targets --locked -- -D warnings
       - name: Module packaging tests
         run: python3 scripts/test_build_module.py
+      - name: Manager permissions and capability checks
+        run: python3 scripts/test_manager_perms.py
       # keys/ does not exist in a checkout, so build_apks.py's keystore() makes a fresh random key
       # in this job: a throwaway key, never the release key (release.yml uses secrets for that).
       # It also runs the pure-Java unit tests (FrameChannelTest, TerminalStreamTest, VtScreenTest,

@@ -242,8 +242,26 @@ block off, and it is kept narrow:
   could also undo in App info; it grants nothing new.
 
 The manager holds `ACCESS_NETWORK_STATE` (normal, install-time) since v0.13.1, only to read
-whether its network is blocked (ConnectivityManager); with `INTERNET` and `QUERY_ALL_PACKAGES`
-these are its permissions.
+whether its network is blocked (ConnectivityManager). Its full permission list is in
+[Manager Android permissions](#manager-android-permissions).
+
+## Manager Android permissions
+Audited in v0.14 ([MANAGER](MANAGER.md#android-permissions-and-the-prompts)). The manager asks for
+`INTERNET`, `ACCESS_NETWORK_STATE`, `QUERY_ALL_PACKAGES` (install time) and Shizuku's `API_V23`
+(granted by the Shizuku app after its own prompt, for no-root mode). Its power comes from the
+daemon's capabilities, not from Android permissions:
+- **No overlay, no notification, no installer, no storage permission.** The access prompts are
+  activities that only the root daemon can start (`exported="false"`, `am start` as root, which
+  Android's background activity start limits do not apply to). The prompts ignore taps under
+  overlays and hide from screenshots (`FLAG_SECURE`). Installs go through `apps.install`, files
+  through `fs.*`, saving and picking through the Storage Access Framework.
+- **No lasting folder access.** The backup folder is granted for that run only. Grants persisted
+  by older versions are released once.
+- **Guarded components.** The Shizuku binder provider is exported but needs
+  `INTERACT_ACROSS_USERS_FULL`, which shell holds and apps don't. The file share provider is not
+  exported (per-Uri grants only). `allowBackup="false"`.
+- `scripts/test_manager_perms.py` fails if a permission is added without updating the list and
+  the docs, if one of the ruled-out permissions appears, or if a component loses its guard.
 
 ## No-root mode
 Without root the daemon runs as shell (uid 2000), started over adb or through Shizuku, and

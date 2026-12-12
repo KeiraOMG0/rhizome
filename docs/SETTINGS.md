@@ -106,7 +106,7 @@ yourself).
 | Key | Values | Class | Manager | Notes |
 |---|---|---|---|---|
 | `daemon.log_level` | `error`, `warn`, `info`, `debug` | standard | yes | |
-| `grants.prompt_timeout` | 5-120 (s) | standard | yes | how long an app waits for the access prompt |
+| `grants.prompt_timeout` | 5-120 (s) | standard | yes | how long an app waits for the access prompt (the manager's prompt counts down to it since v0.14) |
 | `daemon.max_connections` | 1-64 | standard | yes | |
 | `terminal.enabled` | bool | dangerous | on: advanced + credential | the advanced-tier terminal ([TERMINAL](TERMINAL.md)) |
 | `terminal.root` | bool | dangerous | on: advanced + credential | root terminal (needs `terminal.enabled`) |

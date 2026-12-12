@@ -2,12 +2,16 @@ package dev.rhizome.manager;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
 import android.content.DialogInterface;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
+import android.net.Uri;
+import android.provider.Settings;
 import android.widget.Button;
 
 /**
@@ -74,13 +78,33 @@ final class NetAccess {
         Daemon.run(Daemon::networkGet, Daemon.done((h, n) -> {
             if (Ui.gone(a)) return;
             if (n != null && n.getBlockedByPolicy()) ask(a, retry);
-            else if (local) Ui.info(a, "No network access", BLOCKED_TEXT);
+            else if (local) blocked(a, "No network access", BLOCKED_TEXT);
             else fallback.run();
         }, x -> {
             if (Ui.gone(a)) return;
-            if (local) Ui.info(a, "No network access", BLOCKED_TEXT);
+            if (local) blocked(a, "No network access", BLOCKED_TEXT);
             else fallback.run();
         }));
+    }
+
+    /**
+     * The explanation with a way out: "App info" opens this app's system settings page, where the
+     * network switches are (stock: Mobile data & Wi-Fi; some ROMs: Network access).
+     */
+    private static void blocked(Activity a, String title, String message) {
+        if (Ui.gone(a)) return;
+        new AlertDialog.Builder(a).setTitle(title).setMessage(message)
+                .setNeutralButton("App info", (x, w) -> openAppInfo(a))
+                .setPositiveButton("OK", null).show();
+    }
+
+    /** This app's App info page (no permission needed); a toast when the ROM has none. */
+    static void openAppInfo(Activity a) {
+        try {
+            a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.getPackageName())));
+        } catch (ActivityNotFoundException e) {
+            Ui.toast(a, "No App info screen on this device: open Settings › Apps › Rhizome");
+        }
     }
 
     private static void ask(Activity a, Runnable retry) {
@@ -101,14 +125,14 @@ final class NetAccess {
         Daemon.run(Daemon::networkAllow, Daemon.done((h, n) -> {
             if (Ui.gone(a)) return;
             if (n.getBlockedByPolicy()) {
-                Ui.info(a, "Still blocked", "The block could not be removed (" + n.getNote() + ").\n\n" + BLOCKED_TEXT);
+                blocked(a, "Still blocked", "The block could not be removed (" + n.getNote() + ").\n\n" + BLOCKED_TEXT);
                 return;
             }
             Ui.toast(a, "Network access allowed for Rhizome Manager");
             retry.run();
         }, x -> {
             if (Ui.gone(a)) return;
-            Ui.info(a, "No network access", BLOCKED_TEXT + "\n\n(Could not change it through the daemon: " + x.getMessage() + ")");
+            blocked(a, "No network access", BLOCKED_TEXT + "\n\n(Could not change it through the daemon: " + x.getMessage() + ")");
         }));
     }
 }

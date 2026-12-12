@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
         int tab = state != null ? state.getInt("tab", HOME) : HOME;
         select(tab >= 0 && tab < tabs.length ? tab : HOME, false); // onResume loads it
         if (state == null) Updates.autoCheck(this); // opt-in only (More › Settings), at most daily
+        if (state == null) releaseOldTreeGrants();
     }
 
     @Override
@@ -242,20 +243,39 @@ public final class MainActivity extends Activity {
         return true;
     }
 
-    /** ACTION_OPEN_DOCUMENT_TREE with persisted read/write access; {@code picked} gets the tree Uri. */
+    /**
+     * ACTION_OPEN_DOCUMENT_TREE; {@code picked} gets the tree Uri. The folder is asked for at each
+     * backup and used right away, so the access is not persisted (no takePersistableUriPermission):
+     * it ends with the app process, and the manager keeps no lasting access to a folder picked
+     * once (docs/MANAGER.md "Android permissions and the prompts").
+     */
     void openTree(Consumer<Uri> picked) {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        intent(i, data -> {
+        intent(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), data -> {
             Uri tree = data.getData();
-            if (tree == null) return;
-            try {
-                getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            } catch (SecurityException ignored) {
-                // access lasts until the app process ends
-            }
-            picked.accept(tree);
+            if (tree != null) picked.accept(tree);
         });
+    }
+
+    /**
+     * Releases the lasting folder access that v0.13 and older took at every backup (each picked
+     * folder was persisted and never released). Once per install, off the main thread.
+     */
+    private void releaseOldTreeGrants() {
+        android.content.SharedPreferences p = getSharedPreferences("perms", MODE_PRIVATE);
+        if (p.getBoolean("trees_released", false)) return;
+        android.content.ContentResolver cr = getContentResolver();
+        new Thread(() -> {
+            for (android.content.UriPermission u : cr.getPersistedUriPermissions()) {
+                int flags = (u.isReadPermission() ? Intent.FLAG_GRANT_READ_URI_PERMISSION : 0)
+                        | (u.isWritePermission() ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0);
+                try {
+                    cr.releasePersistableUriPermission(u.getUri(), flags);
+                } catch (SecurityException ignored) {
+                    // already gone
+                }
+            }
+            p.edit().putBoolean("trees_released", true).apply();
+        }, "release-tree-grants").start();
     }
 
     /** ACTION_OPEN_DOCUMENT allowing several files; {@code picked} gets their Uris. */

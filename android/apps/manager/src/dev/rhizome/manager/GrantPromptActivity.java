@@ -15,9 +15,13 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.rhizome.client.Capabilities;
+import dev.rhizome.client.DaemonClient;
+import dev.rhizome.manager.support.PromptTimer;
 import dev.rhizome.proto.Protocol.GrantList;
 import dev.rhizome.proto.Protocol.HelloResponse;
 import dev.rhizome.proto.Protocol.PendingRequest;
+import dev.rhizome.proto.Protocol.SettingEntry;
+import dev.rhizome.proto.Protocol.SettingsList;
 
 /**
  * The "app X wants to use Rhizome" prompt. Started by the root daemon only (not exported).
@@ -56,12 +60,14 @@ public final class GrantPromptActivity extends Activity {
             finish();
             return;
         }
-        Daemon.run(Daemon::list, new Daemon.Done<GrantList>() {
+        // The pending list and the daemon's grants.prompt_timeout (for the countdown), one session.
+        Daemon.run(c -> new Object[]{Daemon.list(c), promptTimeout(c)}, new Daemon.Done<Object[]>() {
             @Override
-            public void ok(HelloResponse h, GrantList l) {
+            public void ok(HelloResponse h, Object[] got) {
+                GrantList l = (GrantList) got[0];
                 for (PendingRequest r : l.getPendingList()) {
                     if (r.getId().equals(pendingId)) {
-                        show(r);
+                        show(r, (Integer) got[1]);
                         return;
                     }
                 }
@@ -75,7 +81,22 @@ public final class GrantPromptActivity extends Activity {
         });
     }
 
-    private void show(PendingRequest r) {
+    /** grants.prompt_timeout in use (settings.get, device.read); the default when unknown. */
+    private static int promptTimeout(DaemonClient c) {
+        try {
+            SettingsList s = SettingsTab.get(c);
+            if (s != null) {
+                for (SettingEntry e : s.getSettingsList()) {
+                    if (e.getKey().equals("grants.prompt_timeout")) return PromptTimer.timeoutSecs(e.getRunning());
+                }
+            }
+        } catch (Exception ignored) {
+            // an older daemon or a refusal: the countdown uses the default
+        }
+        return PromptTimer.DEFAULT_SECS;
+    }
+
+    private void show(PendingRequest r, int timeoutSecs) {
         box.removeAllViews();
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -126,15 +147,19 @@ public final class GrantPromptActivity extends Activity {
         allow.setOnClickListener(v -> answer(true));
         box.addView(buttons);
 
-        timer = new CountDownTimer(30_000, 1_000) {
+        // Count down to the daemon's own timeout: then the app gets TIMEOUT and the request stays
+        // pending in More › App access (it is not denied), so the prompt closes.
+        long left = PromptTimer.millisLeft(r.getRequestedAtMs(), timeoutSecs, System.currentTimeMillis());
+        countdown.setText(PromptTimer.countdownText(left));
+        timer = new CountDownTimer(left, 1_000) {
             @Override
-            public void onTick(long left) {
-                countdown.setText("The request is denied automatically in " + (left / 1000) + " s");
+            public void onTick(long ms) {
+                countdown.setText(PromptTimer.countdownText(ms));
             }
 
             @Override
             public void onFinish() {
-                finish(); // the daemon times the request out on its side
+                finish(); // the daemon stops waiting on its side; the request stays pending
             }
         }.start();
     }
