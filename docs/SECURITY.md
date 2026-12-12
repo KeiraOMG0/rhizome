@@ -291,6 +291,31 @@ The daemon is started in the non-blocking late_start stage, backgrounded, with a
 guard (5 crashes / 60 s → stop until next boot). The module never modifies `/system`. Disable
 via the root manager, `daemon.enabled = false`, or the provider's safe mode.
 
+## Rhizome Desktop
+
+The desktop app ([DESKTOP](DESKTOP.md)) adds no new access: it runs the CLI's code (the
+`rhizome_cli` library) as the same user, against the same adb server, and the daemon checks its
+requests exactly like the CLI's. What is new is a web page (Tauri 2's WebView) inside a native
+process, so the page is locked down:
+
+- **Tauri capabilities:** the window `main` may call only the app's own commands (`run`, `pick`,
+  `term_*`, `reboot`, `about`, `app_update_*`, `app_restart`); no core, file system, shell, HTTP,
+  event or dialog plugin permission is granted to JavaScript. File dialogs are opened by Rust and
+  only return a path. `cargo test -p rhizome-desktop` checks the page reaches those commands, is
+  refused plugin and core commands, and that any other window gets nothing.
+- **`run` is not a shell:** it accepts an argument list for a CLI command from a fixed list and
+  refuses `shell`, `update install`, `--stdio-daemon`, `-` (stdin/stdout), and setting `--json`
+  or the device itself. Dangerous commands still need the CLI's `--confirm` / `--yes`, which the
+  page only adds after a dialog that shows the command.
+- **CSP:** scripts only from the app bundle (no inline script, no eval), `connect-src` only the
+  IPC, no frames or objects, `freezePrototype`. The page loads nothing remote; network access
+  (update check, release download) happens in Rust with the CLI's fetcher (HTTPS, github.com
+  only, size caps, SHA256SUMS.txt).
+- **Self-update:** like `rhizome update install` (checksum, `--version` check of the new file,
+  atomic swap) and never for a package install (installed-by marker).
+- **Terminal:** the same advanced-tier `terminal` / `terminal.root` capabilities as `rhizome
+  shell` ([TERMINAL](TERMINAL.md)); sessions are closed when the screen is left or the app exits.
+
 ## Planned
 `rhizome trust / trusted-hosts / revoke`, and per-operation audit records for every
 dangerous operation (filesystem writes already have them, see above).

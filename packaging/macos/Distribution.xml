@@ -9,10 +9,11 @@
   LICENSE} and the links /usr/local/bin/rhizome and /usr/local/bin/rhizome-uninstall.
   One universal (arm64 + x86_64) CLI binary.
 
-  Choices: "Command-line tool" (always installed). A desktop app later adds its own component
-  package (e.g. dev.rhizome.desktop into /Applications) as a second, optional choice: a
-  <line choice="desktop"/> in choices-outline, a <choice id="desktop"> and its <pkg-ref>.
-  Nothing for it is listed until it exists.
+  Choices: "Command-line tool" (always installed) and, when the package is built with
+  the desktop option, "Rhizome Desktop" (optional, selected by default): the component package
+  rhizome-desktop.pkg (identifier dev.rhizome.desktop) installs /Applications/Rhizome.app.
+  build_installers.py replaces the two @DESKTOP_...@ comments with its <line>, <choice> and
+  <pkg-ref> then, and with nothing otherwise (no empty choice is shown).
 -->
 <installer-gui-script minSpecVersion="2">
     <title>Rhizome @VERSION@</title>
@@ -21,11 +22,12 @@
     <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
     <volume-check>
         <allowed-os-versions>
-            <os-version min="10.12"/>
+            <os-version min="10.15"/>
         </allowed-os-versions>
     </volume-check>
     <choices-outline>
         <line choice="cli"/>
+        <!--@DESKTOP_LINE@-->
     </choices-outline>
     <choice id="cli"
             title="Command-line tool (rhizome)"
@@ -35,4 +37,5 @@
         <pkg-ref id="dev.rhizome.cli"/>
     </choice>
     <pkg-ref id="dev.rhizome.cli" version="@VERSION@" onConclusion="none">rhizome-cli.pkg</pkg-ref>
+    <!--@DESKTOP_CHOICE@-->
 </installer-gui-script>

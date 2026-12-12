@@ -511,6 +511,12 @@ impl Target for Adb<'_> {
     }
 }
 
+/// Reboots the phone through adbd's `reboot:` service: what `--reboot` does after an install
+/// (the desktop app asks first and then calls this).
+pub fn reboot(adb: &AdbServer, serial: &str) -> Result<(), ApiError> {
+    Adb { adb, serial }.reboot()
+}
+
 // ------------------------------------------------------------------ the flow
 
 /// Where the zip comes from.

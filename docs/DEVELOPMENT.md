@@ -10,7 +10,13 @@
 ```
 cargo test                      # all host tests (protocol, core, daemon pure modules)
 cargo build -p rhizome-cli # target/debug/rhizome(.exe)
+cargo build -p rhizome-desktop  # target/debug/rhizome-desktop(.exe): Rhizome Desktop (docs/DESKTOP.md)
 ```
+`crates/cli` is a library (`rhizome_cli`) plus the thin `rhizome` binary; Rhizome Desktop
+(`crates/desktop`, Tauri 2) calls the same library. Building it on Linux needs the WebKitGTK 4.1
+and GTK 3 headers (`libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev`); Windows needs nothing extra
+(the WebView2 runtime at run time). The desktop page is plain JS: check its types with
+`npx -y -p typescript@5.9.3 tsc -p crates/desktop/ui/jsconfig.json` (per-user npm cache only).
 
 ## Build the daemon and module
 ```
@@ -149,13 +155,17 @@ small modules, docs updated with architecture changes.
 | `rhizome-X.Y.Z-x64.msi` | `scripts/build_installers.py msi` (Windows, WiX 5) |
 | `rhizome-X.Y.Z.pkg` | `scripts/build_installers.py pkg` (macOS, universal) |
 | `rhizome_X.Y.Z_amd64.deb`, `rhizome_X.Y.Z_arm64.deb`, `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm` | `scripts/build_installers.py linux` (nfpm, any OS) |
+| `rhizome-desktop-windows-x64-vX.Y.Z.exe` | `cargo build --release -p rhizome-desktop` (raw .exe; from `dist/desktop/<triple>/` locally) |
+| `rhizome-desktop-linux-x86_64-vX.Y.Z.tar.gz` | the same on Linux (glibc, WebKitGTK); tar.gz with `rhizome-desktop` + LICENSE |
+| `rhizome-desktop_X.Y.Z_amd64.deb`, `rhizome-desktop-X.Y.Z.x86_64.rpm` | `scripts/build_installers.py linux --desktop x86_64=PATH` |
 | `SHA256SUMS.txt` | release.py |
 
 Each tar.gz holds `rhizome-cli-<platform>-vX.Y.Z/rhizome` (mode 0755) and `.../LICENSE`; entries
 are owned by 0:0 with the commit time (or `$SOURCE_DATE_EPOCH`), so they are reproducible.
 
 The installers package the CLI binaries from `dist/cli/` into `dist/installers/`; a local
-`release.py` run includes the ones it finds there, `--collect-only` requires all six. How to build
+`release.py` run includes the ones it finds there, `--collect-only` requires all eight. With
+`--desktop` the MSI and the .pkg also carry Rhizome Desktop ([DESKTOP](DESKTOP.md)). How to build
 them, the tools (WiX 5 as a local dotnet tool, nfpm, pkgbuild/productbuild) and why: [INSTALL](INSTALL.md#building-the-installers).
 `python scripts/smoke_installers.py KIND FILE` installs, checks and uninstalls one on the current
 machine (CI does this; it really installs, so use a VM, container or CI runner).

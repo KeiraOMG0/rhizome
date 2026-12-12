@@ -1,0 +1,34 @@
+[package]
+name = "rhizome-desktop"
+description = "Rhizome Desktop: the desktop app (Tauri 2) over the same command code as the rhizome CLI"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+# Not published; the binary ships in the installers (docs/DESKTOP.md, docs/INSTALL.md).
+publish = false
+
+[[bin]]
+name = "rhizome-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.6", default-features = false, features = [] }
+
+[dependencies]
+# The CLI's command code (library rhizome_cli): the app runs the very same functions.
+rhizome-cli = { path = "../cli" }
+rhizome-core.workspace = true
+rhizome-protocol.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Tauri 2 without its default extras we do not use (tray, menus' extra features stay off).
+tauri = { version = "2.11", features = [] }
+# Native open/save/folder dialogs, called from Rust only (no dialog permission for the page).
+tauri-plugin-dialog = "2.7"
+
+[dev-dependencies]
+# tauri::test: the real config and capabilities on a mock runtime (no window) for the ACL tests.
+tauri = { version = "2.11", features = ["test"] }

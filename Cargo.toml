@@ -5,6 +5,7 @@ members = [
     "crates/core",
     "crates/cli",
     "crates/store",
+    "crates/desktop",
     "android/daemon",
 ]
 

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rhizome
+GenericName=Android root manager
+Comment=Manage your rooted Android phone over adb (Rhizome Desktop)
+Exec=rhizome-desktop
+Icon=rhizome-desktop
+Terminal=false
+Categories=Utility;System;
+Keywords=android;adb;root;kernelsu;magisk;
+StartupWMClass=rhizome-desktop

@@ -4,10 +4,11 @@ Two workflows in `.github/workflows/` plus one local composite action:
 
 | File | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | every branch push, every pull request, `workflow_dispatch`, and as a reusable workflow from `release.yml` | host clippy + tests (Linux, Windows, macOS), Android daemon clippy + build, Java unit tests + APKs (throwaway key), module zip, the CLI installers (MSI, deb/rpm, pkg; built and smoke-tested, not published), actionlint |
+| `ci.yml` | every branch push, every pull request, `workflow_dispatch`, and as a reusable workflow from `release.yml` | host clippy + tests (Linux, Windows, macOS; Rhizome Desktop included), Android daemon clippy + build, Java unit tests + APKs (throwaway key), module zip, the installers with the CLI and Rhizome Desktop (MSI, deb/rpm, pkg; built and smoke-tested, not published), actionlint, the desktop page's type check |
 | `release.yml` | a pushed tag `v*` | runs `ci.yml`, builds every asset, signs the apps with the release key from encrypted secrets, collects with `scripts/release.py --collect-only`, attests build provenance, publishes a pre-release |
 | `.github/actions/setup-protoc/` | used by both | downloads protoc 36.0 from the protobuf GitHub release, checks a pinned SHA-256, puts it on `PATH` and in `$PROTOC` |
 | `.github/scripts/install-nfpm.sh` | used by both (Linux installer jobs) | downloads nfpm 2.49.2 (Linux x86_64) from its GitHub release, checks a pinned SHA-256, puts it on `PATH` |
+| `.github/scripts/install-webkitgtk.sh` | used by both (Linux jobs that build Rhizome Desktop) | apt-installs the WebKitGTK 4.1 / GTK 3 headers Tauri needs ([DESKTOP](DESKTOP.md)) |
 
 ## ci.yml
 
@@ -17,6 +18,9 @@ Jobs:
   then `cargo test --workspace --locked`. On macOS the daemon is excluded (`--exclude rhizome-daemon`):
   it is Linux/Android-only code (`SO_PEERCRED`/`ucred`, `O_PATH`, `lgetxattr`, `prctl`, `setresuid`,
   `renameat2`, ...) and does not compile for macOS. protocol, core, store and the CLI are covered there.
+  The workspace includes Rhizome Desktop (`crates/desktop`, Tauri 2): on Linux the job installs the
+  WebKitGTK 4.1 headers first (`.github/scripts/install-webkitgtk.sh`); its ACL tests run with
+  Tauri's mock runtime, so no window or display is needed.
 - **Android**: NDK `29.0.14206865` (the NDK the owner's builds use: the shipped v0.10.0 daemon was
   linked by NDK r29's clang 21) and `platforms;android-36` + `build-tools;36.0.0` via the runner's
   `sdkmanager`, cargo-ndk 4.1.2, then
@@ -31,8 +35,8 @@ Jobs:
   5. Uploads `dist/*.apk` and `dist/*.zip` as the artifact `ci-test-build-throwaway-key` (kept 7 days).
      Those are signed with a key that exists only in that run: fine for an emulator test, useless for
      updating a real install, and the module pins that throwaway manager certificate.
-- **Installers (windows-msi / linux-deb-rpm / macos-pkg)**: builds the release CLI for the
-  runner's targets (`x86_64-pc-windows-msvc`; `x86_64-unknown-linux-musl` with musl-tools;
+- **Installers (windows-msi / linux-deb-rpm / macos-pkg)**: builds the release CLI and Rhizome
+  Desktop (Linux: the glibc host build; macOS: both arches) for the runner's targets (`x86_64-pc-windows-msvc`; `x86_64-unknown-linux-musl` with musl-tools;
   `aarch64-apple-darwin` + `x86_64-apple-darwin`), packages it with
   `scripts/build_installers.py` (WiX 5 from the repo's dotnet tool manifest; nfpm via
   `.github/scripts/install-nfpm.sh`; pkgbuild/productbuild with a lipo'd universal binary) and runs
@@ -40,12 +44,17 @@ Jobs:
   one entry and is restored exactly on uninstall), the .deb with apt on the runner, the .rpm with
   dnf in a `fedora:latest` container, the .pkg with `installer` on the macOS runner (after
   `pkgutil --payload-files` / `pkgutil --expand` + `lsbom` checks); each must print the version,
-  have the installed-by marker, make `rhizome update install` refuse, and uninstall cleanly.
+  have the installed-by marker, make `rhizome update install` refuse, and uninstall cleanly. With
+  the app: the MSI's Desktop feature and the .pkg's desktop choice (`--desktop`: the exe / universal
+  Rhizome.app, `rhizome-desktop --version`, its marker, the Start menu shortcut, removal), and the
+  separate `rhizome-desktop` .deb (apt on the runner) and .rpm (dnf in the container).
   The packages are uploaded as `ci-installers-<name>` (7 days). Only the x86_64 .deb/.rpm are
   built here; the release also builds the aarch64 ones (same config, nfpm packages any arch).
   Docs: [INSTALL](INSTALL.md).
 - **Lint workflows**: actionlint 1.7.12 (release binary, checksum-verified); on the runner it also runs
-  shellcheck on every `run:` script.
+  shellcheck on every `run:` script. The same job type-checks the desktop page:
+  `npx -y -p typescript@5.9.3 tsc -p crates/desktop/ui/jsconfig.json` (plain JS with JSDoc types,
+  `checkJs`; nothing is bundled or shipped from npm).
 
 Caching: `Swatinem/rust-cache` (registry, git deps, `target/`, `~/.cargo/bin` so cargo-ndk is not
 rebuilt every time). Caches are only saved from `master` and restored everywhere else, so pull
@@ -102,13 +111,26 @@ Trigger: pushing a tag `v*` (for example `git tag v0.11.0 && git push origin v0.
    | `rhizome-cli-windows-x64-vX.Y.Z.exe` | windows-latest | `x86_64-pc-windows-msvc` |
 
    Each native build runs `rhizome --version` as a smoke test (not the cross-built macOS x86_64 one).
-5. **Installers** (matrix windows-msi / linux-deb-rpm / macos-pkg): downloads the CLI artifacts
+5. **Desktop** (matrix, same path remapping, `cargo build --release --locked -p rhizome-desktop --target T`):
+
+   | Asset | Runner | Target |
+   |---|---|---|
+   | `rhizome-desktop-linux-x86_64-vX.Y.Z` (packaged as `.tar.gz` by release.py) | ubuntu-22.04 (glibc 2.35, WebKitGTK 4.1) | `x86_64-unknown-linux-gnu` |
+   | `rhizome-desktop-windows-x64-vX.Y.Z.exe` | windows-latest | `x86_64-pc-windows-msvc` |
+   | (in the .pkg only) `rhizome-desktop-macos-aarch64/x86_64-vX.Y.Z` | macos-latest | `aarch64-apple-darwin`, `x86_64-apple-darwin` |
+
+   Native builds must print `rhizome-desktop X.Y.Z` for `--version` (answered before any window
+   is created). The macOS binaries are uploaded as `pkg-desktop-*` artifacts, which the collect
+   step's `release-*` pattern does not pick up: on macOS the app is only shipped as Rhizome.app.
+6. **Installers** (matrix windows-msi / linux-deb-rpm / macos-pkg): downloads the CLI artifacts
    of step 4 and packages exactly those binaries with `scripts/build_installers.py`
    (`rhizome-X.Y.Z-x64.msi`; `rhizome_X.Y.Z_amd64.deb`, `_arm64.deb`, `rhizome-X.Y.Z.x86_64.rpm`,
-   `.aarch64.rpm`; `rhizome-X.Y.Z.pkg`, universal), then smoke-tests them like ci.yml (the arm64
+   `.aarch64.rpm`; `rhizome-X.Y.Z.pkg`, universal), with Rhizome Desktop from step 5 (`--desktop`:
+   the MSI feature, the .pkg choice, `rhizome-desktop_X.Y.Z_amd64.deb` and
+   `rhizome-desktop-X.Y.Z.x86_64.rpm`), then smoke-tests them like ci.yml (the arm64
    .deb/.rpm are only inspected by nfpm's build, not installed: no arm container in that job).
    Unsigned (docs/INSTALL.md: SmartScreen, Gatekeeper; the macOS signing hooks are off).
-6. **Collect, attest, publish release** (the only job with write permissions):
+7. **Collect, attest, publish release** (the only job with write permissions):
    `python3 scripts/release.py --collect-only $RUNNER_TEMP/staging`, `sha256sum -c SHA256SUMS.txt`,
    `actions/attest-build-provenance` over every `rhizome-*` and `rhizome_*` asset (the .deb files
    are named `rhizome_X.Y.Z_<arch>.deb`), then
@@ -126,9 +148,11 @@ The workflow depends on this mode; until it exists the collect step fails with
   `rhizome-module-vX.Y.Z.zip`, `rhizome-manager-vX.Y.Z.apk`, `rhizome-daemon-arm64-vX.Y.Z`,
   `rhizome-cli-linux-x86_64-vX.Y.Z`, `rhizome-cli-linux-aarch64-vX.Y.Z`,
   `rhizome-cli-macos-aarch64-vX.Y.Z`, `rhizome-cli-macos-x86_64-vX.Y.Z`,
-  `rhizome-cli-windows-x64-vX.Y.Z.exe`, and the installers `rhizome-X.Y.Z-x64.msi`,
-  `rhizome-X.Y.Z.pkg`, `rhizome_X.Y.Z_amd64.deb`, `rhizome_X.Y.Z_arm64.deb`,
-  `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm` (scripts/build_installers.py `asset_names`).
+  `rhizome-cli-windows-x64-vX.Y.Z.exe`, `rhizome-desktop-windows-x64-vX.Y.Z.exe`,
+  `rhizome-desktop-linux-x86_64-vX.Y.Z` (raw, or the `.tar.gz`), and the installers
+  `rhizome-X.Y.Z-x64.msi`, `rhizome-X.Y.Z.pkg`, `rhizome_X.Y.Z_amd64.deb`, `rhizome_X.Y.Z_arm64.deb`,
+  `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm`, `rhizome-desktop_X.Y.Z_amd64.deb`,
+  `rhizome-desktop-X.Y.Z.x86_64.rpm` (scripts/build_installers.py `asset_names`).
   (Upload/download through artifacts drops the executable bit; users `chmod +x` after download.)
 - It builds nothing and calls no `gh`; it reads the version as today (`build_apks.py` `VERSION`),
   runs `check_versions`, fails if an expected file is missing, runs the local-user-name leak check,

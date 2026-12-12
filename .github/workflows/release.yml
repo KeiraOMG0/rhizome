@@ -229,11 +229,88 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  # Rhizome Desktop (docs/DESKTOP.md). Windows and Linux binaries are release assets of their own
+  # (the app's self-update downloads them); the macOS ones only go into the .pkg (Rhizome.app),
+  # so their artifact is not named release-* and is not collected as an asset.
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    needs: [ci, prepare]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04  # oldest glibc / WebKitGTK 4.1 the package supports
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            artifact: release-desktop-linux-x86_64
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            artifact: release-desktop-windows-x64
+          - name: macos-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+            artifact: pkg-desktop-macos-aarch64
+          - name: macos-x86_64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            ext: ""
+            artifact: pkg-desktop-macos-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-protoc
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+      - name: WebKitGTK (Linux)
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/install-webkitgtk.sh
+      - name: Strip local paths from the binary
+        run: |
+          sep=$'\x1f'
+          home="${USERPROFILE:-$HOME}"
+          flags="--remap-path-prefix=$home=/home${sep}--remap-path-prefix=${CARGO_HOME:-$home/.cargo}=/cargo${sep}--remap-path-prefix=$GITHUB_WORKSPACE=/rhizome"
+          echo "CARGO_ENCODED_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --release --locked -p rhizome-desktop --target "$TARGET"
+      - name: Smoke test
+        if: matrix.name != 'macos-x86_64'
+        env:
+          EXT: ${{ matrix.ext }}
+        run: |
+          got=$("target/$TARGET/release/rhizome-desktop$EXT" --version)
+          echo "$got"
+          [ "$got" = "rhizome-desktop $VERSION" ] || { echo "::error::--version printed '$got'"; exit 1; }
+      - name: Stage
+        env:
+          EXT: ${{ matrix.ext }}
+          NAME: ${{ matrix.name }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          cp "target/$TARGET/release/rhizome-desktop$EXT" "$RUNNER_TEMP/assets/rhizome-desktop-$NAME-v$VERSION$EXT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          retention-days: 5
+
   # The installers (docs/INSTALL.md) package exactly the CLI binaries built above, then are
   # smoke-tested on the runner (install, --version, `update install` refusing, uninstall).
   installers:
     name: Installers (${{ matrix.name }})
-    needs: [prepare, cli]
+    needs: [prepare, cli, desktop]
     strategy:
       fail-fast: true
       matrix:
@@ -260,21 +337,30 @@ jobs:
           pattern: release-cli-*
           path: ${{ runner.temp }}/cli
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-desktop-*"
+          path: ${{ runner.temp }}/desktop
+          merge-multiple: true
       - name: nfpm
         if: runner.os == 'Linux'
         run: bash .github/scripts/install-nfpm.sh
       - name: Build
         env:
           CLI: ${{ runner.temp }}/cli
+          APP: ${{ runner.temp }}/desktop
           OUT: ${{ runner.temp }}/installers
         run: |
-          ls -l "$CLI"
+          ls -l "$CLI" "$APP"
           case "$RUNNER_OS" in
-            Windows) python scripts/build_installers.py msi --out "$OUT" --cli "$CLI/rhizome-cli-windows-x64-v$VERSION.exe" ;;
+            Windows) python scripts/build_installers.py msi --out "$OUT" --cli "$CLI/rhizome-cli-windows-x64-v$VERSION.exe" \
+                       --desktop "$APP/rhizome-desktop-windows-x64-v$VERSION.exe" ;;
             Linux) python3 scripts/build_installers.py linux --out "$OUT" \
-                     --cli "x86_64=$CLI/rhizome-cli-linux-x86_64-v$VERSION" --cli "aarch64=$CLI/rhizome-cli-linux-aarch64-v$VERSION" ;;
+                     --cli "x86_64=$CLI/rhizome-cli-linux-x86_64-v$VERSION" --cli "aarch64=$CLI/rhizome-cli-linux-aarch64-v$VERSION" \
+                     --desktop "x86_64=$APP/rhizome-desktop-linux-x86_64-v$VERSION" ;;
             macOS) python3 scripts/build_installers.py pkg --out "$OUT" \
-                     --cli "$CLI/rhizome-cli-macos-aarch64-v$VERSION" --cli "$CLI/rhizome-cli-macos-x86_64-v$VERSION" ;;
+                     --cli "$CLI/rhizome-cli-macos-aarch64-v$VERSION" --cli "$CLI/rhizome-cli-macos-x86_64-v$VERSION" \
+                     --desktop "$APP/rhizome-desktop-macos-aarch64-v$VERSION" --desktop "$APP/rhizome-desktop-macos-x86_64-v$VERSION" ;;
           esac
           ls -l "$OUT"
       - name: Smoke test (install, check, uninstall)
@@ -282,11 +368,14 @@ jobs:
           OUT: ${{ runner.temp }}/installers
         run: |
           case "$RUNNER_OS" in
-            Windows) python scripts/smoke_installers.py msi "$OUT/rhizome-$VERSION-x64.msi" ;;
+            Windows) python scripts/smoke_installers.py msi "$OUT/rhizome-$VERSION-x64.msi" --desktop ;;
             Linux) python3 scripts/smoke_installers.py deb "$OUT/rhizome_${VERSION}_amd64.deb"
-                   python3 scripts/smoke_installers.py rpm "$OUT/rhizome-$VERSION.x86_64.rpm" ;;
+                   python3 scripts/smoke_installers.py rpm "$OUT/rhizome-$VERSION.x86_64.rpm"
+                   python3 scripts/smoke_installers.py deb "$OUT/rhizome-desktop_${VERSION}_amd64.deb"
+                   python3 scripts/smoke_installers.py rpm "$OUT/rhizome-desktop-$VERSION.x86_64.rpm" ;;
             macOS) pkgutil --payload-files build/installers/pkg/packages/rhizome-cli.pkg
-                   python3 scripts/smoke_installers.py pkg "$OUT/rhizome-$VERSION.pkg" ;;
+                   pkgutil --payload-files build/installers/pkg/packages/rhizome-desktop.pkg
+                   python3 scripts/smoke_installers.py pkg "$OUT/rhizome-$VERSION.pkg" --desktop ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -297,7 +386,7 @@ jobs:
 
   publish:
     name: Collect, attest, publish release
-    needs: [prepare, android, cli, installers]
+    needs: [prepare, android, cli, desktop, installers]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

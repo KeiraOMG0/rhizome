@@ -83,6 +83,12 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 /// The CLI binary inside a downloaded asset: the .exe itself, or `<dir>/rhizome` from the tar.gz.
 pub fn extract(name: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    extract_named(name, data, "rhizome")
+}
+
+/// The file `binary` inside a downloaded asset: the .exe itself, or `<dir>/<binary>` from the
+/// tar.gz (the desktop app's assets use `rhizome-desktop`).
+pub fn extract_named(name: &str, data: &[u8], binary: &str) -> Result<Vec<u8>, String> {
     if name.ends_with(".exe") {
         return Ok(data.to_vec());
     }
@@ -92,27 +98,27 @@ pub fn extract(name: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     let mut tar = TarReader::new(flate2::read::GzDecoder::new(data));
     while let Some(e) = tar.next_entry().map_err(|e| format!("{name}: {e}"))? {
         let base = e.path.rsplit('/').next().unwrap_or_default();
-        if base == "rhizome" && matches!(e.kind, Kind::File) {
+        if base == binary && matches!(e.kind, Kind::File) {
             if e.size > MAX_ASSET {
-                return Err(format!("{name}: rhizome is {} bytes", e.size));
+                return Err(format!("{name}: {binary} is {} bytes", e.size));
             }
             let mut out = vec![0u8; e.size as usize];
             let mut got = 0;
             while got < out.len() {
                 let n = tar.read_data(&mut out[got..]).map_err(|e| format!("{name}: {e}"))?;
                 if n == 0 {
-                    return Err(format!("{name}: rhizome is truncated"));
+                    return Err(format!("{name}: {binary} is truncated"));
                 }
                 got += n;
             }
             return Ok(out);
         }
     }
-    Err(format!("{name} has no rhizome binary"))
+    Err(format!("{name} has no {binary} binary"))
 }
 
 /// `<dir>/<stem><suffix><ext>`: on Windows the extension must stay `.exe` to run it.
-fn sibling(exe: &Path, suffix: &str) -> PathBuf {
+pub fn sibling(exe: &Path, suffix: &str) -> PathBuf {
     let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("rhizome");
     let ext = exe.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
     exe.with_file_name(format!("{stem}{suffix}{ext}"))
@@ -141,7 +147,8 @@ pub fn replace(exe: &Path, new_path: &Path) -> std::io::Result<()> {
     }
 }
 
-fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
+/// Writes `data` to `path` (made executable on unix) and syncs it.
+pub fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut f = std::fs::File::create(path)?;
     f.write_all(data)?;
     f.sync_all()?;
@@ -155,9 +162,14 @@ fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 /// Runs `<new> --version` and checks it reports `rhizome <version>`.
 fn check_runs(path: &Path, version: &str) -> Result<(), String> {
+    check_runs_as(path, "rhizome", version)
+}
+
+/// Runs `<new> --version` and checks it reports `<program> <version>`.
+pub fn check_runs_as(path: &Path, program: &str, version: &str) -> Result<(), String> {
     let out = std::process::Command::new(path).arg("--version").output().map_err(|e| format!("the new binary does not start here: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout);
-    let want = format!("rhizome {version}");
+    let want = format!("{program} {version}");
     if !out.status.success() || text.trim() != want {
         return Err(format!("the new binary reports {:?}, expected {want:?}", text.trim()));
     }
@@ -188,8 +200,13 @@ pub fn parse_marker(text: &str) -> String {
 
 /// The installer that put `exe` there, when a package marker sits next to it.
 pub fn installed_by(exe: &Path) -> Option<String> {
+    read_marker(&marker_path(exe)?)
+}
+
+/// The `installer=` value of the marker file `path`, when it exists.
+pub fn read_marker(path: &Path) -> Option<String> {
     use std::io::Read;
-    let f = std::fs::File::open(marker_path(exe)?).ok()?;
+    let f = std::fs::File::open(path).ok()?;
     let mut text = String::new();
     let _ = f.take(MAX_MARKER).read_to_string(&mut text);
     Some(parse_marker(&text))
@@ -232,7 +249,7 @@ fn err(code: ErrorCode, reason: impl Into<String>) -> ApiError {
     ApiError::new(code, OP, reason)
 }
 
-pub(crate) fn fetch_release(f: &crate::fetch::Fetcher, tag: Option<&str>) -> Result<Release, ApiError> {
+pub fn fetch_release(f: &crate::fetch::Fetcher, tag: Option<&str>) -> Result<Release, ApiError> {
     let url = match tag {
         Some(t) => format!("{RELEASE_TAG_URL}{}", if t.starts_with('v') { t.to_string() } else { format!("v{t}") }),
         None => LATEST_URL.to_string(),

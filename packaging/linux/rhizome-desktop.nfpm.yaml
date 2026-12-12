@@ -1,0 +1,108 @@
+# Rhizome Desktop as a .deb and .rpm (package rhizome-desktop), built with nfpm by
+# `python scripts/build_installers.py linux --desktop x86_64=PATH`, which fills in the RHIZOME_*
+# placeholders. A separate package from the CLI (rhizome) so the CLI stays small and installable
+# on machines without a desktop; it recommends the CLI. Docs: docs/INSTALL.md, docs/DESKTOP.md.
+#
+# The app links against the system's WebKitGTK 4.1 and GTK 3 (Tauri 2), so unlike the static CLI
+# it has real dependencies. Package names: Debian/Ubuntu below; the .rpm uses Fedora's names
+# (openSUSE calls them libwebkit2gtk-4_1-0 / libgtk-3-0: install those, then the .rpm with
+# --nodeps, or use the plain rhizome-desktop-linux-x86_64 download).
+name: rhizome-desktop
+arch: ${RHIZOME_NFPM_ARCH}
+platform: linux
+version: ${RHIZOME_VERSION}
+section: utils
+priority: optional
+maintainer: KeiraOMG0 <KeiraOMG0@users.noreply.github.com>
+vendor: Rhizome
+homepage: https://github.com/KeiraOMG0/rhizome
+license: GPL-3.0-or-later
+description: |-
+  Desktop app for the Rhizome Android root framework
+  Rhizome runs on top of KernelSU, Magisk or APatch on a rooted Android phone;
+  this app talks to it from the computer over adb (the adb server must be
+  running), with the same commands as the rhizome CLI in a window.
+
+overrides:
+  deb:
+    depends:
+      - libwebkit2gtk-4.1-0
+      - libgtk-3-0
+    recommends:
+      - rhizome
+      - adb | android-tools-adb
+  rpm:
+    depends:
+      - webkit2gtk4.1
+      - gtk3
+    recommends:
+      - rhizome
+      - android-tools
+
+contents:
+  - dst: /usr/share/rhizome-desktop
+    type: dir
+    file_info:
+      mode: 0755
+  - dst: /usr/share/doc/rhizome-desktop
+    type: dir
+    file_info:
+      mode: 0755
+  - dst: /usr/share/licenses/rhizome-desktop
+    type: dir
+    packager: rpm
+    file_info:
+      mode: 0755
+  - src: ${RHIZOME_DESKTOP}
+    dst: /usr/bin/rhizome-desktop
+    file_info:
+      mode: 0755
+  # Read by the app's own update: a packaged app is updated by the package manager.
+  - src: ${RHIZOME_MARKER_DEB}
+    dst: /usr/share/rhizome-desktop/installed-by
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: ${RHIZOME_MARKER_RPM}
+    dst: /usr/share/rhizome-desktop/installed-by
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: ${RHIZOME_DESKTOP_ENTRY}
+    dst: /usr/share/applications/dev.rhizome.desktop.desktop
+    file_info:
+      mode: 0644
+  - src: ${RHIZOME_ICON_32}
+    dst: /usr/share/icons/hicolor/32x32/apps/rhizome-desktop.png
+    file_info:
+      mode: 0644
+  - src: ${RHIZOME_ICON_128}
+    dst: /usr/share/icons/hicolor/128x128/apps/rhizome-desktop.png
+    file_info:
+      mode: 0644
+  - src: ${RHIZOME_ICON_256}
+    dst: /usr/share/icons/hicolor/256x256/apps/rhizome-desktop.png
+    file_info:
+      mode: 0644
+  - src: ${RHIZOME_ICON_512}
+    dst: /usr/share/icons/hicolor/512x512/apps/rhizome-desktop.png
+    file_info:
+      mode: 0644
+  - src: ${RHIZOME_LICENSE}
+    dst: /usr/share/doc/rhizome-desktop/copyright
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: ${RHIZOME_LICENSE}
+    dst: /usr/share/licenses/rhizome-desktop/LICENSE
+    type: license
+    packager: rpm
+    file_info:
+      mode: 0644
+
+rpm:
+  group: Applications/System
+  summary: Desktop app for the Rhizome Android root framework
+  compression: xz
+deb:
+  compression: xz

@@ -1,0 +1,79 @@
+/* Rhizome Desktop: dark and plain, like the manager app (black, white text, grey labels, green). */
+:root {
+  --bg: #000;
+  --panel: #0d0f11;
+  --line: #24282c;
+  --text: #f1f3f4;
+  --muted: #9aa0a6;
+  --green: #2e9d4f;
+  --red: #d32f2f;
+  --amber: #e08a00;
+  --button: #3c4043;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  font-size: 14px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+body { display: grid; grid-template-columns: 210px 1fr; grid-template-rows: auto 1fr; height: 100vh; }
+#top { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+#top .brand { font-weight: 700; font-size: 18px; margin-right: 12px; }
+#top .device { color: var(--muted); display: flex; gap: 6px; align-items: center; }
+#nav { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px 0; }
+#nav .group { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 12px 16px 4px; }
+#nav a { display: block; padding: 6px 16px; color: var(--text); text-decoration: none; cursor: pointer; border-left: 3px solid transparent; }
+#nav a:hover { background: var(--panel); }
+#nav a.active { border-left-color: var(--green); background: var(--panel); font-weight: 600; }
+#main { overflow: auto; padding: 16px 20px 40px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 22px 0 8px; }
+p.lead, .muted { color: var(--muted); }
+p.lead { margin: 0 0 14px; max-width: 900px; }
+a.link { color: var(--green); cursor: pointer; }
+button, select, input, textarea {
+  font: inherit; color: var(--text); background: #16191c; border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px;
+}
+button { background: var(--button); border: none; padding: 6px 12px; cursor: pointer; font-weight: 600; }
+button:hover:not(:disabled) { filter: brightness(1.2); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--green); }
+button.danger { background: var(--red); }
+button.small { padding: 2px 8px; font-size: 12px; font-weight: 500; }
+input[type=checkbox] { width: auto; }
+textarea { width: 100%; min-height: 80px; font-family: ui-monospace, Consolas, monospace; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.row label { display: flex; gap: 5px; align-items: center; color: var(--muted); }
+.row label input:not([type=checkbox]), .row label select { min-width: 90px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin: 10px 0; }
+.status-ok { color: var(--green); font-weight: 600; }
+.status-bad { color: var(--red); font-weight: 600; }
+.status-warn { color: var(--amber); font-weight: 600; }
+table.data { border-collapse: collapse; width: 100%; margin: 6px 0; }
+table.data th { text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); padding: 5px 8px; position: sticky; top: 0; background: var(--bg); }
+table.data td { border-bottom: 1px solid #15181b; padding: 4px 8px; vertical-align: top; overflow-wrap: break-word; }
+table.data td.actions { white-space: nowrap; width: 1%; }
+table.data tr:hover td { background: var(--panel); }
+table.data tr.clickable { cursor: pointer; }
+table.kv td:first-child { color: var(--muted); white-space: nowrap; width: 1%; padding-right: 18px; }
+pre, code, .mono { font-family: ui-monospace, Consolas, "DejaVu Sans Mono", monospace; font-size: 12.5px; }
+pre { white-space: pre-wrap; word-break: break-word; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; max-height: 60vh; overflow: auto; margin: 6px 0; }
+.error { border: 1px solid var(--red); background: #1f0d0d; border-radius: 6px; padding: 10px 12px; margin: 10px 0; }
+.error b { color: #ff8a80; }
+.progress { color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
+.spinner { color: var(--muted); }
+.spinner::before { content: "\25CF"; color: var(--green); margin-right: 6px; animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+.tag { display: inline-block; padding: 0 6px; border-radius: 3px; background: var(--button); font-size: 12px; margin-right: 4px; }
+.tag.on { background: #1d4d2c; }
+.tag.off { background: #4a1f1f; }
+.tabs { display: flex; gap: 4px; margin: 8px 0 12px; flex-wrap: wrap; }
+.tabs button { background: transparent; border: 1px solid var(--line); font-weight: 500; }
+.tabs button.active { background: var(--panel); border-color: var(--green); }
+#modal-root .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: center; justify-content: center; z-index: 10; }
+#modal-root .modal { background: #111417; border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; width: min(620px, 92vw); max-height: 86vh; overflow: auto; }
+#modal-root .modal h3 { margin: 0 0 10px; }
+#modal-root .modal .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+#modal-root .modal .cmd { color: var(--muted); font-size: 12px; margin-top: 10px; }
+.term-wrap { height: calc(100vh - 210px); min-height: 280px; background: #000; border: 1px solid var(--line); border-radius: 4px; padding: 4px; }
+.breadcrumb { font-family: ui-monospace, Consolas, monospace; }
+.breadcrumb a { color: var(--green); cursor: pointer; }

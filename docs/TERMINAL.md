@@ -1,7 +1,8 @@
 # Terminal (advanced tier)
 
-A shell on the device through the daemon: `rhizome shell` on a computer, More › Terminal in
-the manager. Two capabilities, both **dangerous**, both tier **advanced**, both **off unless the
+A shell on the device through the daemon: `rhizome shell` on a computer, the Terminal screen of
+Rhizome Desktop (xterm.js over the same `shell::open` session code, [DESKTOP](DESKTOP.md)),
+More › Terminal in the manager. Two capabilities, both **dangerous**, both tier **advanced**, both **off unless the
 daemon config enables them**, and neither can ever be granted to an ordinary app (the manager
 gets them only through manager advanced mode, by name):
 
