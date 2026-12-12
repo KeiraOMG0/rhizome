@@ -5,6 +5,13 @@ rooted the way that provider roots a real phone, so Rhizome can be installed thr
 provider (`rhizome install-module`) and checked with SELinux **enforcing**. Python standard
 library only; works from PowerShell, Git Bash, Linux and macOS.
 
+Rig files (patched ramdisks, downloads, logs, screenshots) live in **`<rigs>`**, one per-user folder
+outside the checkout so every clone and worktree shares them and the AVDs keep working:
+`%LOCALAPPDATA%hizome\emu` on Windows, `~/.local/share/rhizome/emu` (or `$XDG_DATA_HOME`)
+elsewhere; set `RHIZOME_EMU_DIR` to use another folder. If `verify` reports the daemon down with
+Rhizome's kill switch set (quick test reboots can trip the boot-loop guard), it prints the command
+that clears it.
+
 ```
 python scripts/emu.py list                    # providers, versions, ports, what is set up
 python scripts/emu.py create magisk           # AVD + downloads + patched ramdisk
@@ -36,7 +43,7 @@ time (no `setenforce 0`); `/dev/rhizome` and `daemon.sock` carried the provider'
 `rhizome -s emulator-<port> device info` worked through the stock `adbd` (`u:r:adbd:s0`); the
 manager app (`untrusted_app`) opened on "Connected / connected as manager"; logcat had no
 `avc: denied` lines for Rhizome. `verify` checks all of that and saves a screenshot of the
-manager to `build/emu/<provider>/manager.png`.
+manager to `<rigs>/<provider>/manager.png`.
 
 ## What it does and the rules it keeps
 
@@ -45,8 +52,8 @@ manager to `build/emu/<provider>/manager.png`.
   (Android 16, userdebug, GKI kernel `6.6.66-android15`, i.e. KMI `android15-6.6`). The AVD files
   are written directly (`~/.android/avd/rz-*.ini` + `config.ini`; no avdmanager / Java needed).
 - **The shared system image is never written.** Each rig copies the stock `ramdisk.img` (or
-  `ramdisk.img.stock` if the two differ) to `build/emu/<provider>/ramdisk.stock.img`, patches a
-  copy to `build/emu/<provider>/ramdisk.img` and boots with `emulator -ramdisk <that file>`.
+  `ramdisk.img.stock` if the two differ) to `<rigs>/<provider>/ramdisk.stock.img`, patches a
+  copy to `<rigs>/<provider>/ramdisk.img` and boots with `emulator -ramdisk <that file>`.
 - **Emulators only.** Every adb call goes through one function that passes `-s emulator-<port>`
   and refuses any serial that isn't `emulator-<even port 5554..5800>` (so never the owner's phone
   `127.0.0.1:15555`, never a USB serial). `rhizome install-module` and `rhizome device info` are
@@ -60,9 +67,9 @@ manager to `build/emu/<provider>/manager.png`.
   `https://github.com/<owner>/<repo>/releases/download/<tag>/...`. Each file is checked against
   the **SHA-256 digest GitHub publishes for every release asset** (and a `SHA256SUMS` file, if a
   release has one; none of these projects publishes one). The digest is printed and written next
-  to the file (`build/emu/cache/<owner>__<repo>/<tag>/<asset>.sha256`). Cache: `build/emu/cache/`.
+  to the file (`<rigs>/cache/<owner>__<repo>/<tag>/<asset>.sha256`). Cache: `<rigs>/cache/`.
   Set `GITHUB_TOKEN` if the API rate limit (60 requests/hour) bites.
-- Logs: `build/emu/<provider>/emulator.log`; state: `build/emu/<provider>/state.json`.
+- Logs: `<rigs>/<provider>/emulator.log`; state: `<rigs>/<provider>/state.json`.
 
 ### How each provider is rooted
 
@@ -144,9 +151,9 @@ The script prints them as `>>> YOU:` lines. None is needed for `verify` to pass:
 
 - `another emulator is running`: stop it (`emu.py stop <provider>`, or
   `adb -s emulator-<port> emu kill` for one you started yourself) or pass `--allow-parallel`.
-- Boot timeout: read `build/emu/<provider>/emulator.log`; a cold boot with 2 cores takes about
+- Boot timeout: read `<rigs>/<provider>/emulator.log`; a cold boot with 2 cores takes about
   80 s the first time, 25-30 s after.
-- Start over: `emu.py clean <provider>` (deletes the AVD, its data and `build/emu/<provider>`),
+- Start over: `emu.py clean <provider>` (deletes the AVD, its data and `<rigs>/<provider>`),
   then `create` again. `clean --cache` also deletes the downloads.
 - Git Bash: the script passes paths itself, but for your own `adb shell` commands set
   `MSYS_NO_PATHCONV=1` (see [DEVELOPMENT](DEVELOPMENT.md#emulator-test-bed)).

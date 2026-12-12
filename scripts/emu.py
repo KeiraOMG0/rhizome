@@ -15,7 +15,7 @@ Usage: python scripts/emu.py <command> [provider] [options]
                                 manager APK; `--build` builds them first
   verify <provider>             the Rhizome checks (root, daemon, socket label, policy, adbd
                                 connection, denials) with SELinux enforcing
-  clean [<provider>] [--cache]  stop + delete the AVD and build/emu/<provider> (all: every rig)
+  clean [<provider>] [--cache]  stop + delete the AVD and <rigs>/<provider> (all: every rig)
 
 Providers: stock (no provider; `adb root` only), magisk, kernelsu, ksunext, sukisu,
 apatch (experimental, see `list`). Add a KernelSU fork by adding a Provider row to PROVIDERS.
@@ -25,10 +25,10 @@ Rules this script keeps (the owner's PC and phone):
   - one emulator at a time (refuses to start while another emulator runs; --allow-parallel),
     always `-memory 2048 -cores 2`;
   - downloads only from the official GitHub releases of each project, cached in
-    build/emu/cache/ and checked against the SHA-256 digest GitHub publishes for each release
+    <rigs>/cache/ and checked against the SHA-256 digest GitHub publishes for each release
     asset (plus a SHA256SUMS file when the release has one); the digest is printed;
   - the shared SDK system image is never written: each rig boots its own copy of the ramdisk
-    (build/emu/<provider>/) through `emulator -ramdisk`.
+    (<rigs>/<provider>/) through `emulator -ramdisk`.
 
 Python standard library only; Windows (PowerShell / Git Bash), Linux, macOS.
 """
@@ -53,7 +53,18 @@ import zipfile
 from dataclasses import dataclass, field
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BUILD = ROOT / "build" / "emu"
+# Rigs (patched ramdisks, downloads) live in one per-user folder, not in the checkout: the AVDs
+# in ~/.android/avd point at them by path at every start, so they must survive worktrees coming
+# and going. Override with RHIZOME_EMU_DIR.
+def _rig_home() -> pathlib.Path:
+    if os.environ.get("RHIZOME_EMU_DIR"):
+        return pathlib.Path(os.environ["RHIZOME_EMU_DIR"])
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        return pathlib.Path(os.environ["LOCALAPPDATA"]) / "rhizome" / "emu"
+    return pathlib.Path(os.environ.get("XDG_DATA_HOME", pathlib.Path.home() / ".local" / "share")) / "rhizome" / "emu"
+
+
+BUILD = _rig_home()
 CACHE = BUILD / "cache"
 DIST = ROOT / "dist"
 
@@ -802,6 +813,8 @@ def stock_install(p: Provider, zip_: pathlib.Path) -> None:
 def root_reads(rs, res: dict) -> None:
     res["module"] = rs("grep -E \"^(version|versionCode)=\" /data/adb/modules/rhizome/module.prop").strip()
     res["daemon_pid"] = rs("pidof rhizome-daemon").strip()
+    # Rhizome's boot-loop guard / kill switch (docs/RESCUE.md): quick test reboots can trip it.
+    res["kill_switch"] = rs("ls /data/adb/rhizome/disable 2>/dev/null").strip()
     res["socket"] = rs("ls -Zd /dev/rhizome /dev/rhizome/daemon.sock").strip()
     res["supervisor_log"] = rs("tail -n 5 /data/adb/rhizome/logs/supervisor.log").strip()
     res["avc"] = rs("logcat -d -b all | grep \"avc:  denied\" | grep -iE \"rhizome|magisk_file|ksu_file|daemon.sock\" "
@@ -836,6 +849,10 @@ def verify(p: Provider, args) -> dict:
     say(f"- {'PASS' if ok else 'NOT PASSING'}: daemon {'up' if res['daemon_pid'] else 'down'}, adb->socket "
         f"{'ok' if res['cli_ok'] else 'failed'}, manager {'connected' if res['manager_connected'] else 'not connected'}, "
         f"SELinux {res['selinux']} (screenshot: {rig_dir(p) / 'manager.png'})")
+    if res.get("kill_switch") and not res["daemon_pid"]:
+        todo("Rhizome's kill switch is set on this rig (/data/adb/rhizome/disable, often from the boot-loop "
+             "guard after quick test reboots): remove it with `python scripts/emu.py shell "
+             f"{p.key} -- su -c 'rm /data/adb/rhizome/disable'` and run `stop`/`start` again.")
     if not res["manager_connected"]:
         todo("open the Rhizome manager on the emulator (`python scripts/emu.py start "
              f"{p.key} --window` shows the screen) and approve any prompt; Home should say Connected.")
@@ -948,7 +965,7 @@ def main(argv=None) -> None:
     c.add_argument("--force", action="store_true", help="allow a downgrade (install-module --force)")
     c = sub.add_parser("clean")
     c.add_argument("provider", nargs="?")
-    c.add_argument("--cache", action="store_true", help="also delete build/emu/cache (downloads)")
+    c.add_argument("--cache", action="store_true", help="also delete <rigs>/cache (downloads)")
     a = ap.parse_args(argv)
     if a.cmd == "list":
         return cmd_list(a)
