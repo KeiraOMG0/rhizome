@@ -918,7 +918,8 @@ def cmd_clean(args) -> None:
 
 def cmd_shell(args) -> None:
     p = get_provider(args.provider)
-    cmd = [adb_bin(), "-s", check_serial(p.serial), "shell", *args.cmd]
+    rest = args.command[1:] if args.command[:1] == ["--"] else args.command
+    cmd = [adb_bin(), "-s", check_serial(p.serial), "shell", *rest]
     raise SystemExit(subprocess.call(cmd))
 
 
@@ -940,7 +941,7 @@ def main(argv=None) -> None:
     c.add_argument("provider", nargs="?")
     c = sub.add_parser("shell")
     c.add_argument("provider")
-    c.add_argument("cmd", nargs=argparse.REMAINDER)
+    c.add_argument("command", nargs=argparse.REMAINDER, help="command to run (after --); none: interactive")
     c = sub.add_parser("install-rhizome")
     c.add_argument("provider")
     c.add_argument("--build", action="store_true", help="build the x86_64 module zip + manager first")
