@@ -116,6 +116,19 @@ behaves alike and Windows Installer stays the owner of what it installed; the ne
 place. To get `rhizome update install` back, uninstall the package and use the install script.
 A marker with an unknown or unreadable `installer=` value still counts ("installed by a package").
 
+### Updating Rhizome Desktop
+
+The desktop app ([DESKTOP](DESKTOP.md#updates)) updates itself the same way, from **About &
+updates**, never on its own: it takes `rhizome-desktop-<platform>-v<version>.exe` (Windows x64) or
+`.tar.gz` (Linux x86_64), checks it against `SHA256SUMS.txt`, runs the new file's `--version`
+(`rhizome-desktop <version>`), swaps it in and offers a restart. Installed by a package it has its
+own marker, `<prefix>/share/rhizome-desktop/installed-by` (Rhizome.app:
+`Contents/Resources/installed-by`), and names the installer to download instead: the MSI and the
+.pkg as above (the app is a feature/choice of them), `sudo apt install
+./rhizome-desktop_<version>_amd64.deb`, `sudo dnf install ./rhizome-desktop-<version>.x86_64.rpm`.
+On macOS the app only comes in the .pkg. `rhizome update install` never touches the app and the
+app never touches the CLI.
+
 Not updated by this command: the phone side. Use `rhizome install-module` (next section), or flash
 the release's module zip in the root manager, and reboot; the module then updates the manager app
 ([ONBOARDING](ONBOARDING.md)).

@@ -1,6 +1,8 @@
-# Installing the Rhizome CLI
+# Installing the Rhizome CLI (and Rhizome Desktop)
 
-The `rhizome` command runs on your computer and talks to the phone over adb. The phone side
+The `rhizome` command runs on your computer and talks to the phone over adb. Rhizome Desktop, the
+same commands in a window, comes with the same installers: an optional feature of the MSI and
+the .pkg, and a separate `rhizome-desktop` package on Linux ([DESKTOP](DESKTOP.md)). The phone side
 (module + manager app) is installed separately: flash `rhizome-module-vX.Y.Z.zip` in your root
 manager, or use `rhizome install-module` once the CLI is installed ([UPDATES](UPDATES.md#updating-the-module-from-your-pc)).
 
@@ -32,17 +34,21 @@ rights. The setup shows the license and a feature list:
 - **Command-line tool (rhizome)**: always installed. You can change the folder there (Browse).
   - **Add rhizome to your PATH** (on by default): adds `...\Rhizome\bin\` to the end of your
     user PATH. Terminals opened afterwards find `rhizome`; already open ones don't.
+- **Rhizome Desktop** (on by default): the desktop app `bin\rhizome-desktop.exe`, its marker
+  `share\rhizome-desktop\installed-by` and a Start menu entry **Rhizome**. It needs the WebView2
+  runtime, which Windows 11 and current Windows 10 have ([DESKTOP](DESKTOP.md)).
 
 What it writes: `%LOCALAPPDATA%\Programs\Rhizome\bin\rhizome.exe`, `...\Rhizome\LICENSE.txt`,
 `...\Rhizome\share\rhizome\installed-by` (marker, see [Updates](#updates-and-packages)), the PATH
 entry, and a few values under `HKCU\Software\Rhizome` (Windows Installer's bookkeeping for a
-per-user install). Nothing in the Start menu: it is a command-line tool.
+per-user install); with Rhizome Desktop also the files above and the Start menu shortcut.
 
 Silent install / uninstall (e.g. for scripts):
 
 ```
 msiexec /i rhizome-X.Y.Z-x64.msi /qn            # all defaults (with PATH)
-msiexec /i rhizome-X.Y.Z-x64.msi /qn ADDLOCAL=Cli   # without the PATH entry
+msiexec /i rhizome-X.Y.Z-x64.msi /qn ADDLOCAL=Cli   # only the CLI: no PATH entry, no desktop app
+msiexec /i rhizome-X.Y.Z-x64.msi /qn ADDLOCAL=Cli,AddToPath   # the CLI with PATH, no desktop app
 msiexec /x rhizome-X.Y.Z-x64.msi /qn            # uninstall (or the product code)
 ```
 
@@ -78,6 +84,10 @@ What it writes:
 `/usr/local/bin` is on the default PATH of macOS shells. A receipt `dev.rhizome.cli` is recorded
 (`pkgutil --pkg-info dev.rhizome.cli`, `pkgutil --files dev.rhizome.cli`).
 
+The installer's **Customize** button lists a second, optional choice, **Rhizome Desktop** (on by
+default): `/Applications/Rhizome.app` (universal; marker `Contents/Resources/installed-by`),
+receipt `dev.rhizome.desktop` ([DESKTOP](DESKTOP.md)).
+
 **Uninstall:** macOS installer packages have no uninstall of their own, so the package brings one:
 
 ```
@@ -86,7 +96,9 @@ rhizome-uninstall -y     # no question
 ```
 
 It removes the two links (only if they still point into `/usr/local/rhizome`), the
-`/usr/local/rhizome` folder and the receipt (`pkgutil --forget dev.rhizome.cli`). By hand, the
+`/usr/local/rhizome` folder and the receipt (`pkgutil --forget dev.rhizome.cli`), and, when the
+installer put Rhizome Desktop there (receipt `dev.rhizome.desktop`), `/Applications/Rhizome.app`
+and that receipt. By hand, the
 same thing: `sudo rm -rf /usr/local/rhizome /usr/local/bin/rhizome /usr/local/bin/rhizome-uninstall && sudo pkgutil --forget dev.rhizome.cli`.
 
 **Gatekeeper:** the package is not signed or notarized (yet). For a downloaded `.pkg` macOS says
@@ -109,12 +121,16 @@ The package `rhizome` installs `/usr/bin/rhizome` (static, so it depends on noth
 adb is a *Recommends* (installed by default, `--no-install-recommends` / `--setopt=install_weak_deps=False`
 skip it). Remove with `sudo apt remove rhizome` / `sudo dnf remove rhizome`.
 
+**Rhizome Desktop** is its own package, so the CLI package stays small and usable without a
+desktop: `sudo apt install ./rhizome-desktop_X.Y.Z_amd64.deb` / `sudo dnf install
+./rhizome-desktop-X.Y.Z.x86_64.rpm` (x86_64 only). It installs `/usr/bin/rhizome-desktop`,
+`/usr/share/rhizome-desktop/installed-by`, a menu entry (`dev.rhizome.desktop.desktop`) and icons,
+depends on WebKitGTK 4.1 and GTK 3 (Ubuntu 22.04+, Debian 12+, current Fedora) and recommends
+`rhizome` and adb. Remove with `sudo apt remove rhizome-desktop` / `sudo dnf remove rhizome-desktop`.
+
 The packages are not GPG-signed and there is no apt/dnf repository (yet): you install the
 downloaded file, and updates come from the next release's file. Check it against `SHA256SUMS.txt`
 (`sha256sum -c SHA256SUMS.txt --ignore-missing`).
-
-A desktop app, when it exists, will be a separate package (`rhizome-desktop`), so the CLI package
-stays small and usable on machines without a desktop.
 
 ## Updates and packages
 
@@ -137,6 +153,10 @@ Installer's back would make a repair or uninstall restore or remove the wrong ve
 next MSI upgrades in place anyway. If you would rather have `rhizome update install`, uninstall the
 package and use `install.ps1` / `install.sh` instead. Details: [UPDATES](UPDATES.md#updating-the-cli).
 
+Rhizome Desktop follows the same rule with its own marker (`<prefix>/share/rhizome-desktop/installed-by`,
+in Rhizome.app `Contents/Resources/installed-by`): installed by a package it names the installer
+instead of replacing itself ([DESKTOP](DESKTOP.md#updates)).
+
 ## Building the installers
 
 `scripts/build_installers.py` (standard library only) packages an already-built CLI
@@ -150,7 +170,10 @@ python scripts/build_installers.py names     # the asset names for version.env's
 ```
 
 `--cli PATH` packages another binary (`linux`: `--cli x86_64=PATH --cli aarch64=PATH`), `--out DIR`
-writes elsewhere. The version comes from `version.env`. Tests: `python scripts/test_build_installers.py`.
+writes elsewhere. `--desktop PATH` adds Rhizome Desktop (`cargo build --release -p rhizome-desktop`):
+`msi --desktop rhizome-desktop.exe` (the Desktop feature), `pkg --desktop A --desktop B`
+(Rhizome.app, lipo-joined, as the optional choice), `linux --desktop x86_64=PATH` (the separate
+`rhizome-desktop` .deb/.rpm). The version comes from `version.env`. Tests: `python scripts/test_build_installers.py`.
 
 | Installer | Tool | Why this one | Source |
 |---|---|---|---|
@@ -162,18 +185,18 @@ Needs: MSI: Windows with the .NET SDK (6 or later; `DOTNET_ROLL_FORWARD=Major` i
 runs on newer runtimes). Linux: `nfpm` on PATH or `$NFPM`. pkg: macOS with `lipo`, `pkgbuild`,
 `productbuild`.
 
-### Adding the desktop app later
+### Rhizome Desktop in the installers
 
-- **MSI:** write `packaging/windows/desktop.wxs` with a `ComponentGroup Id="DesktopComponents"`
-  (its files, a Start-menu shortcut, HKCU key paths like the CLI components) and build with
-  `--desktop-wxs packaging/windows/desktop.wxs`: that defines `DesktopWxs`, and only then the
-  optional feature **Rhizome Desktop** appears next to the CLI. Without it the MSI has no desktop
-  feature at all.
-- **pkg:** a second component package (e.g. `dev.rhizome.desktop`, `Rhizome.app` into
-  `/Applications`) plus a `<choice id="desktop">` and its `<pkg-ref>` in `Distribution.xml`; the
-  uninstall script then also removes the app and forgets that receipt.
-- **Linux:** a separate `packaging/linux/rhizome-desktop.nfpm.yaml` (package `rhizome-desktop`,
-  its own files; it may `Recommends: rhizome`).
+- **MSI:** `packaging/windows/desktop.wxs` (`ComponentGroup DesktopComponents`: the exe, its
+  marker, the Start menu shortcut, HKCU key paths like the CLI components). `--desktop` adds it
+  and defines `DesktopWxs`; only then the optional feature **Rhizome Desktop** appears.
+  `--desktop-wxs FILE` uses another fragment. Without `--desktop` the MSI has no desktop feature.
+- **pkg:** a second component package `rhizome-desktop.pkg` (`dev.rhizome.desktop`, Rhizome.app
+  into `/Applications`, not relocatable) and the choice `desktop` in `Distribution.xml` (the
+  script fills its `@DESKTOP_...@` placeholders; empty without `--desktop`). `rhizome-uninstall`
+  removes the app and forgets the receipt.
+- **Linux:** `packaging/linux/rhizome-desktop.nfpm.yaml` (package `rhizome-desktop`, with
+  `dev.rhizome.desktop.desktop` and the icons from `crates/desktop/icons/`).
 
 ### Signing (off by default)
 
@@ -196,7 +219,9 @@ runs on newer runtimes). Linux: `nfpm` on PATH or `$NFPM`. pkg: macOS with `lipo
   the same version left one product and one PATH entry; `ADDLOCAL=Cli` installed without touching
   PATH; uninstall removed the files, folders and `HKCU\Software\Rhizome`; `update install`
   refused. ICE validation: only the expected ICE91 (per-user files) and ICE61 (same-version
-  upgrades allowed) warnings. A build with a stand-in `--desktop-wxs` showed the Desktop feature.
+  upgrades allowed) warnings. A build with a stand-in `--desktop-wxs` showed the Desktop feature; with the real app
+  (`--desktop`, v0.14 development) the MSI builds locally; installing it is left to the CI smoke
+  test (`smoke_installers.py msi ... --desktop`).
 - **.deb / .rpm** (nfpm 2.49.2, built in WSL Ubuntu 24.04): `scripts/smoke_installers.py` passed
   in containers: amd64 .deb on `ubuntu:24.04`, arm64 .deb on `debian:stable` (arm64 under QEMU),
   x86_64 .rpm on `fedora:latest` (dnf), aarch64 .rpm on `fedora:latest` (arm64 under QEMU); the

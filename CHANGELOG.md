@@ -6,6 +6,29 @@ module and the manager app of the same version.
 ## Unreleased
 
 New:
+- **Rhizome Desktop** ([DESKTOP](docs/DESKTOP.md)): a desktop app (Tauri 2, `crates/desktop`)
+  that runs the CLI's own code in a window, so it can do everything the CLI does: devices and
+  device info, diagnostics topics, performance (snapshot, live, Perfetto trace), processes,
+  apps, files, logs, app access (grants), modules, store, backup / restore, settings, terminal
+  (xterm.js), Shizuku, no-root mode, rescue and boot report, manager advanced mode and network,
+  capabilities, bug report, `install-module` with the reboot question, and the update check. The
+  parity table (CLI command -> screen) is in DESKTOP.md. Dangerous actions ask first, then pass
+  the CLI's `--confirm` / `--yes`.
+  - `crates/cli` is now a library (`rhizome_cli`) and a thin `rhizome` binary; the CLI's output,
+    behaviour and tests are unchanged (its `println!` goes to a per-thread buffer only inside
+    the app).
+  - Locked down: the page can call only the app's commands (Tauri capabilities, tested), no
+    plugin or core access from JavaScript, a strict CSP, nothing loaded from the network.
+  - Updates itself like `rhizome update install` (release asset + SHA256SUMS.txt + `--version`
+    check), except when an installer put it there (its own installed-by marker).
+  - Installers: the MSI's optional feature "Rhizome Desktop" (Start menu entry, WebView2 needed),
+    the .pkg's optional choice (`/Applications/Rhizome.app`, removed by `rhizome-uninstall`), and
+    on Linux the separate `rhizome-desktop` .deb / .rpm (WebKitGTK 4.1). Plain assets
+    `rhizome-desktop-windows-x64-vX.Y.Z.exe` and `rhizome-desktop-linux-x86_64-vX.Y.Z.tar.gz`.
+    No AppImage and no Tauri bundles (one installer per platform).
+  - CI builds and tests it on Linux, Windows and macOS (WebKitGTK on Linux), smoke-tests the
+    installers with it, type-checks the page (`tsc --checkJs`); the release workflow builds it
+    for windows-x64, linux-x86_64 and macOS (both arches, in the .pkg).
 - **`scripts/emu.py`: emulator test rigs, one AVD per root provider** (stock, Magisk, KernelSU,
   KernelSU Next, SukiSU; APatch marked not possible on x86_64): `list`, `create`, `start`,
   `stop`, `status`, `shell`, `install-rhizome` (through `rhizome install-module`), `verify`,
@@ -23,8 +46,7 @@ New:
   - Windows `rhizome-X.Y.Z-x64.msi` (WiX Toolset 5 as a local dotnet tool): per user, no admin,
     `%LOCALAPPDATA%\Programs\Rhizome\bin\rhizome.exe`, adds `bin\` to the end of the user PATH
     (optional feature, on by default) and removes exactly that entry on uninstall; upgrades in
-    place; no Start-menu entry. A "Rhizome Desktop" feature is prepared but only compiled in once
-    the desktop app exists.
+    place; no Start-menu entry for the CLI. Optional feature "Rhizome Desktop" (below).
   - macOS `rhizome-X.Y.Z.pkg` (pkgbuild + productbuild, universal arm64 + x86_64):
     `/usr/local/rhizome/` linked into `/usr/local/bin`, with `rhizome-uninstall` (removes the
     files and forgets the receipt). Optional signing / notarization hooks, off.

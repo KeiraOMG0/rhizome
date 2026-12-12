@@ -391,7 +391,8 @@ proto/rhizome/v1/protocol.proto   wire protocol (prost)
 crates/protocol   generated types + length-prefixed framing (u32 BE, 16 MiB cap)
 crates/core       capabilities, operation registry, structured errors, peer policy, session (daemon side),
                   client (host side), adb host-protocol client, device selection, op log
-crates/cli        rhizome binary (thin; also report, noroot, settings, update)
+crates/cli        rhizome_cli library + thin rhizome binary (also report, noroot, settings, update)
+crates/desktop    Rhizome Desktop (Tauri 2): runs rhizome_cli commands with --json in a window (docs/DESKTOP.md)
 crates/store      module store: signed repositories, selection, APK checks
 android/daemon    rhizome-daemon (Android; pure modules also build on host for tests; --shell-mode
                   for no-root mode)
