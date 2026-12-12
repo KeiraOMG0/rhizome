@@ -1,0 +1,66 @@
+#!/bin/sh
+# Removes what the Rhizome macOS installer (rhizome-<version>.pkg) put on this Mac:
+# /usr/local/rhizome, the links /usr/local/bin/rhizome and /usr/local/bin/rhizome-uninstall, and
+# the installer's receipt (pkgutil --forget dev.rhizome.cli). macOS packages have no uninstaller
+# of their own; this is it (docs/INSTALL.md). Needs admin rights: asks sudo.
+#
+#   rhizome-uninstall        asks first
+#   rhizome-uninstall -y     doesn't ask
+#
+# Your settings and logs (~/.config/rhizome, ~/.local/state/rhizome) and the phone side are not
+# touched.
+set -eu
+
+ID=dev.rhizome.cli
+PREFIX=/usr/local/rhizome
+LINKS="/usr/local/bin/rhizome /usr/local/bin/rhizome-uninstall"
+
+yes=0
+case "${1:-}" in
+    -y|--yes) yes=1 ;;
+    "") ;;
+    *) echo "usage: rhizome-uninstall [-y]" >&2; exit 2 ;;
+esac
+
+if [ ! -d "$PREFIX" ] && ! pkgutil --pkg-info "$ID" >/dev/null 2>&1; then
+    echo "Rhizome (the .pkg install) is not installed."
+    exit 0
+fi
+
+if [ "$yes" = 0 ]; then
+    if [ ! -t 0 ]; then
+        echo "not a terminal: run rhizome-uninstall -y to remove without asking" >&2
+        exit 2
+    fi
+    printf 'Remove %s and the rhizome commands in /usr/local/bin? [y/N] ' "$PREFIX"
+    read -r answer
+    case "$answer" in
+        y|Y|yes|YES) ;;
+        *) echo "Nothing removed."; exit 0 ;;
+    esac
+fi
+
+if [ "$(id -u)" != 0 ]; then
+    echo "Removing needs admin rights; asking sudo."
+    # The script is read from the copy in $PREFIX, which it deletes: keep it in memory instead.
+    script=$(cat "$0")
+    exec sudo /bin/sh -c "$script" rhizome-uninstall -y
+fi
+
+for link in $LINKS; do
+    if [ -L "$link" ]; then
+        case "$(readlink "$link")" in
+            ../rhizome/bin/*|"$PREFIX"/bin/*) rm -f "$link"; echo "removed $link" ;;
+            *) echo "left $link: it points somewhere else" ;;
+        esac
+    fi
+done
+if [ -d "$PREFIX" ]; then
+    rm -rf "$PREFIX"
+    echo "removed $PREFIX"
+fi
+if pkgutil --pkg-info "$ID" >/dev/null 2>&1; then
+    pkgutil --forget "$ID" >/dev/null
+    echo "forgot the installer receipt $ID"
+fi
+echo "Rhizome removed."

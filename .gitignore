@@ -27,6 +27,10 @@ emulator*.log
 logcat*.txt
 kernel.log
 *.log
+# installers (scripts/build_installers.py): outputs go to dist/installers/ and build/installers/
+# (covered above); the WiX extension cache and a stray WiX debug file
+/.wix/
+*.wixpdb
 # local virtual environments
 /venv/
 /.venv*/

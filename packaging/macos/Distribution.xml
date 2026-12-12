@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Rhizome for macOS: the product archive (rhizome-<version>.pkg) made by productbuild in
+  `python scripts/build_installers.py pkg`, which replaces @VERSION@ and puts the component
+  package rhizome-cli.pkg (pkgbuild, identifier dev.rhizome.cli) and LICENSE.txt next to it.
+  Docs: docs/INSTALL.md.
+
+  Installs /usr/local/rhizome/{bin/rhizome, bin/rhizome-uninstall, share/rhizome/installed-by,
+  LICENSE} and the links /usr/local/bin/rhizome and /usr/local/bin/rhizome-uninstall.
+  One universal (arm64 + x86_64) CLI binary.
+
+  Choices: "Command-line tool" (always installed). A desktop app later adds its own component
+  package (e.g. dev.rhizome.desktop into /Applications) as a second, optional choice: a
+  <line choice="desktop"/> in choices-outline, a <choice id="desktop"> and its <pkg-ref>.
+  Nothing for it is listed until it exists.
+-->
+<installer-gui-script minSpecVersion="2">
+    <title>Rhizome @VERSION@</title>
+    <license file="LICENSE.txt" mime-type="text/plain"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="10.12"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="cli"/>
+    </choices-outline>
+    <choice id="cli"
+            title="Command-line tool (rhizome)"
+            description="The rhizome command in /usr/local/bin (with rhizome-uninstall). It talks to the phone over adb (Android platform-tools, installed separately)."
+            selected="true"
+            enabled="false">
+        <pkg-ref id="dev.rhizome.cli"/>
+    </choice>
+    <pkg-ref id="dev.rhizome.cli" version="@VERSION@" onConclusion="none">rhizome-cli.pkg</pkg-ref>
+</installer-gui-script>

@@ -19,18 +19,24 @@ Assets (names stable across versions):
   rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz
   rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz
   rhizome-cli-macos-universal-vX.Y.Z.tar.gz    (if built: universal2-apple-darwin)
+  rhizome-X.Y.Z-x64.msi                        installers (scripts/build_installers.py, docs/INSTALL.md):
+  rhizome-X.Y.Z.pkg                              Windows per-user MSI, macOS universal pkg,
+  rhizome_X.Y.Z_amd64.deb, rhizome_X.Y.Z_arm64.deb   Debian/Ubuntu, Fedora/RHEL/openSUSE packages
+  rhizome-X.Y.Z.x86_64.rpm, rhizome-X.Y.Z.aarch64.rpm
   SHA256SUMS.txt
 In a local release each CLI asset is included when its binary exists (at least one is required).
 CLI binaries are taken from dist/cli/<target triple>/rhizome(.exe) (scripts/build_cli.py writes
 them there). A local build makes the host CLI, plus the two Linux musl CLIs when cargo-zigbuild is
 installed; build others with `python scripts/build_cli.py --remap --target TRIPLE` first.
+Installers are included when found in dist/installers/ (scripts/build_installers.py writes them).
 
 --collect-only DIR (the CI contract, docs/DEVELOPMENT.md "Releasing"): DIR (anywhere, e.g. outside
 the checkout) directly holds the built files under their final names: the module zip, manager APK
 and daemon as above, `rhizome-cli-windows-x64-vX.Y.Z.exe`, and the Unix CLIs as RAW binaries
 `rhizome-cli-{linux-x86_64,linux-aarch64,macos-x86_64,macos-aarch64}-vX.Y.Z` (no extension; they are
 packaged into the .tar.gz assets here, so a lost executable bit does not matter; a finished .tar.gz
-is accepted too). `rhizome-cli-macos-universal-vX.Y.Z` is optional, all others are required.
+is accepted too), and the six installers under their final names. `rhizome-cli-macos-universal-vX.Y.Z`
+is optional, all others are required.
 This mode builds nothing and never calls gh (--draft/--publish are refused); it checks versions,
 fails on any missing file, runs the leak check, writes dist/release/vX.Y.Z/ (assets, SHA256SUMS.txt,
 NOTES.md) and exits non-zero on any problem. --leak-name NAME adds a name to the leak check.
@@ -55,6 +61,8 @@ import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
+sys.path.insert(0, str(ROOT / "scripts"))
+from build_installers import asset_names as installer_names  # noqa: E402
 
 # target triple -> platform part of the asset name
 CLI_TARGETS = {
@@ -97,7 +105,10 @@ def notes(v: str) -> str:
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     m = re.search(rf"^## v{re.escape(v)}\b.*?\n(.*?)(?=^## v|\Z)", text, re.M | re.S)
     body = m.group(1).strip() if m else ""
-    return body + "\n\nInstall: flash `rhizome-module-v{0}.zip` in KernelSU / Magisk / APatch and reboot; the module installs the matching manager after the reboot (or install `rhizome-manager-v{0}.apk` yourself). Verify downloads with `SHA256SUMS.txt`.\n".format(v)
+    return body + ("\n\nInstall: flash `rhizome-module-v{0}.zip` in KernelSU / Magisk / APatch and reboot; the module installs the matching manager after the reboot (or install `rhizome-manager-v{0}.apk` yourself). "
+                   "The CLI for your computer: `rhizome-{0}-x64.msi` (Windows), `rhizome-{0}.pkg` (macOS), `rhizome_{0}_amd64.deb` / `rhizome-{0}.x86_64.rpm` "
+                   "(Linux; arm64 / aarch64 too) or the plain `rhizome-cli-*` files ([INSTALL](https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md)). "
+                   "Verify downloads with `SHA256SUMS.txt`.\n").format(v)
 
 
 def sha256(p: pathlib.Path) -> str:
@@ -210,7 +221,7 @@ def main() -> int:
             sys.exit(f"{a.collect_only} is not a directory")
         if a.draft or a.publish:
             sys.exit("--collect-only never calls gh; publish from the collected directory separately")
-        named, clis, missing = scan_collect_dir(a.collect_only.resolve(), list(fixed.values()), v)
+        named, clis, missing = scan_collect_dir(a.collect_only.resolve(), list(fixed.values()) + installer_names(v), v)
         if missing:
             sys.exit(f"missing in {a.collect_only}:\n  " + "\n  ".join(missing))
     else:
@@ -220,6 +231,7 @@ def main() -> int:
             if not src.is_file():
                 sys.exit(f"missing {src} (build it first)")
         named = dict(fixed)
+        named.update({DIST / "installers" / n: n for n in installer_names(v) if (DIST / "installers" / n).is_file()})
         clis = {t: DIST / "cli" / t / ("rhizome.exe" if "windows" in t else "rhizome") for t in CLI_TARGETS}
         clis = {t: p for t, p in clis.items() if p.is_file()}
         if not clis:
@@ -242,7 +254,7 @@ def main() -> int:
         names.append(name)
     if not names:
         sys.exit("nothing to collect")
-    expected = set(fixed.values()) | {cli_asset_name(t, v) for t in CLI_TARGETS if t != "universal2-apple-darwin"}
+    expected = set(fixed.values()) | set(installer_names(v)) | {cli_asset_name(t, v) for t in CLI_TARGETS if t != "universal2-apple-darwin"}
     missing = sorted(expected - set(names))
     if missing:
         print("not included (not built / not found):\n  " + "\n  ".join(missing))
