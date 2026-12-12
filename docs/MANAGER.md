@@ -109,6 +109,88 @@ names) live in `support/Requests.java` and are host-tested (`RequestsTest`).
 Parity with the CLI and on-emulator verification of the core screens:
 [MANAGER_PARITY_CORE](MANAGER_PARITY_CORE.md).
 
+Every `need(c, "<capability>", "<operation>")` check in the manager is compared with the
+capability the daemon's registry requires for that operation, and `Daemon.CAPS` is checked to
+hold no dangerous capability besides `grants.manage` (`scripts/test_manager_perms.py`).
+
+## Android permissions and the prompts
+
+Audit of v0.14 (manifest `android/apps/manager/AndroidManifest.xml`, the same for the slim
+manager the module installs; built with minSdk 29, targetSdk 34). The manager asks for four
+permissions. Three are install-time permissions. The fourth, Shizuku's, is granted by the
+Shizuku app after its own prompt. The manager never shows Android's runtime permission dialog,
+neither at startup nor later.
+
+| Permission | Kind | Used by | Why |
+|---|---|---|---|
+| `INTERNET` | normal (install time) | Store, Settings › Updates | HTTPS fetches happen in the manager; the daemon stays offline |
+| `ACCESS_NETWORK_STATE` | normal | [Blocked network access](#blocked-network-access) | reads whether Android blocks this app's network (ConnectivityManager) |
+| `QUERY_ALL_PACKAGES` | normal (restricted on Google Play; Rhizome is not distributed there) | grant and Shizuku prompts, App access, Apps, Modules, Processes, Performance, Backup, Setup | labels and icons of any app the daemon names, the installed root manager apps (Setup), the Shizuku app (No-root mode); without it Android 11+ hides most packages |
+| `API_V23` (`moe.shizuku.manager.permission.API_V23`) | runtime (`dangerous`), declared by the Shizuku app; Shizuku grants it itself | More › No-root mode | the manager is a Shizuku client. Shizuku asks with its own prompt when the user taps "Allow in Shizuku", never at startup. Without the Shizuku app installed the permission does not exist and nothing is granted |
+
+Not needed, so not requested (`scripts/test_manager_perms.py` fails if one appears):
+
+- `POST_NOTIFICATIONS`: the manager posts no notification. The app access prompt and the
+  Shizuku prompt are activities that the root daemon starts with `am start` (not exported, so no
+  other app can open them). Root is exempt from Android's background activity start limits, so
+  they open over whatever app is in front, also with the manager in the background or
+  force-stopped. With the screen off the prompt opens behind the lock screen. If nobody answers
+  in `grants.prompt_timeout` seconds (5-120, default 30) the app's connection gets `TIMEOUT`,
+  the request stays pending, and Home ("waiting for approval") and More › App access offer it.
+  The prompt's countdown follows that setting (`support/PromptTimer.java`, host-tested). Before
+  v0.14 the countdown was a fixed 30 s that said "denied automatically".
+- `SYSTEM_ALERT_WINDOW`: not needed either, for the same reason (activities, not overlays).
+- `REQUEST_INSTALL_PACKAGES`: APK installs (Apps › Install APK) and Store installs go through
+  the daemon (`apps.install` as root). The system package installer is never used. A manager
+  update opens the release page in the browser.
+- Storage and media permissions (`READ/WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`,
+  `READ_MEDIA_*`, photo picker): the file browser goes through the daemon (`fs.*`). Saving
+  (downloads, log exports, traces, bug reports, the module zip) and picking (uploads, APKs,
+  restores) use the Storage Access Framework (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`),
+  which needs no permission. The backup folder (`ACTION_OPEN_DOCUMENT_TREE`) is asked for at
+  each backup and no longer persisted (v0.14). The access ends when the manager closes. The
+  folder grants that v0.13 and older persisted at every backup are released once on the first
+  start after the update.
+- `FOREGROUND_SERVICE` (and its types): the manager has no service and no receiver. Long jobs
+  (uploads, backups, traces) run while the manager is open and end when it is closed.
+- `USE_BIOMETRIC` / `USE_FINGERPRINT`: advanced mode and dangerous settings use
+  `KeyguardManager.createConfirmDeviceCredentialIntent` (the lock screen's PIN, pattern or
+  password, with biometrics where the lock screen offers them). That needs no permission.
+  Without a secure lock screen the user types `ENABLE` instead.
+- Exact alarms, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`: nothing is scheduled. The module starts
+  the daemon at boot.
+
+When something is denied or blocked, there is always a way forward:
+
+| Situation | What the manager does |
+|---|---|
+| Android blocks the manager's network (update check, store) | "Allow it?" through the daemon where the ROM supports it. Otherwise an explanation with **App info**, which opens this app's system settings page |
+| Shizuku answers "Deny" (No-root mode) | says so. "Allow in Shizuku" asks again (Shizuku 13.6 does). If Shizuku stops asking, **Open Shizuku** opens the app, where its list of authorized apps is |
+| An app's access prompt is not answered | the request waits in Home and More › App access, where it can still be allowed or denied |
+| Lock-screen check cancelled (advanced mode, dangerous setting) | nothing changes |
+| Folder or file picker cancelled | nothing happens |
+| A dangerous Rhizome capability is not granted | the explanation, "Copy command" and "Turn on advanced mode" ([above](#capabilities-and-security)) |
+
+**targetSdk.** Android 15 and 16 phones run the manager with the targetSdk 34 behaviour, so
+none of the following applies yet. Raising the target needs these first:
+
+- 35: apps are edge-to-edge by default. The main screen fits system windows
+  (`setFitsSystemWindows`) but every screen and dialog needs checking against the insets.
+- 36: the edge-to-edge opt-out is ignored. Predictive back is on by default, so `onBackPressed`
+  is no longer called: MainActivity's back handling (detail view, then screen, then Home) and
+  the prompts' "Back = deny this time" must move to `OnBackInvokedCallback`. On screens of 600 dp
+  and wider, orientation and resizability requests are ignored (the manager sets none).
+- Foreground-service types (34+), runtime receiver export flags (34+), exact-alarm permissions
+  and partial media access don't affect the manager: it has no service, receiver, alarm or media
+  access.
+
+Sources: [Android 16 behaviour changes](https://developer.android.com/about/versions/16/behavior-changes-16),
+[Android 15 behaviour changes](https://developer.android.com/about/versions/15/behavior-changes-15),
+[background activity starts](https://developer.android.com/guide/components/activities/background-starts).
+
+Verified on the KernelSU Next rig (Android 16 / API 36, SELinux enforcing, `scripts/emu.py`):
+see [the on-device checklist](#on-device-checklist).
+
 ## Blocked network access
 
 The manager fetches over HTTPS itself (update check, store). A ROM can block that per app: on
