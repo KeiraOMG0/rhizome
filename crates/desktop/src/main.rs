@@ -147,12 +147,19 @@ fn main() {
         println!("{} {}", selfupdate::PROGRAM, selfupdate::current());
         return;
     }
-    let app = builder::<tauri::Wry>().build(tauri::generate_context!()).expect("Rhizome Desktop failed to start");
+    let app = builder::<tauri::Wry>().build(context()).expect("Rhizome Desktop failed to start");
     app.run(|handle, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {
             handle.state::<term::Terminals>().close_all();
         }
     });
+}
+
+/// The app context, expanded once: `generate_context!` embeds the macOS Info.plist under a fixed
+/// symbol, so a second expansion (for the tests) fails to link on macOS
+/// ("symbol `_EMBED_INFO_PLIST` is already defined").
+fn context<R: tauri::Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
 }
 
 #[cfg(test)]
@@ -177,7 +184,7 @@ mod tests {
 
     /// The real context (tauri.conf.json, capabilities/main.json) on the mock runtime: no window.
     fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
-        let app = super::builder::<MockRuntime>().build(tauri::generate_context!()).unwrap();
+        let app = super::builder::<MockRuntime>().build(super::context()).unwrap();
         let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
         (app, w)
     }
