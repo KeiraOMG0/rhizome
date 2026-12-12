@@ -1,7 +1,7 @@
 // @ts-check
 // Device screens: overview, device facts (diagnostics topics + sources), performance, processes,
 // logs, capabilities, users. Each one runs the CLI command named in its heading.
-import { h, set, header, runInto, kv, table, tabs, field, checkbox, select, every, confirmArgs, pick } from "./lib.js";
+import { h, set, header, runInto, kv, table, tabs, field, checkbox, select, every, confirmArgs, pick, bytes } from "./lib.js";
 
 /** @typedef {import("./main.js").Screen} Screen */
 
@@ -137,19 +137,34 @@ export const perf = {
   },
 };
 
-/** perf JSON: a few known sections as tables, the rest as key/values. */
+/** One perf sample (`perf watch --json` line): summary cards, then tables. */
 function renderPerf(/** @type {any} */ v) {
   const s = Array.isArray(v) ? v[v.length - 1] : v;
-  if (!s || typeof s !== "object") return kv(s);
-  const parts = [];
-  const rest = { ...s };
-  for (const k of ["top", "processes", "top_processes", "cpus", "cores", "disks", "networks", "interfaces", "thermal", "zones"]) {
-    if (Array.isArray(rest[k])) {
-      parts.push(h("h2", null, k.replace(/_/g, " ")), table(rest[k]));
-      delete rest[k];
-    }
-  }
-  return [kv(rest), ...parts];
+  if (!s || typeof s !== "object" || !s.cpu) return kv(s);
+  const pct = (/** @type {number} */ x) => (typeof x === "number" ? `${x.toFixed(1)} %` : "-");
+  const m = s.memory || {};
+  const used = m.total_kb && m.available_kb !== undefined ? m.total_kb - m.available_kb : undefined;
+  const p = s.power || {};
+  const cards = h(
+    "div",
+    { class: "card" },
+    kv({
+      cpu: `${pct(s.cpu.usage_percent)} (user ${pct(s.cpu.user_percent)}, system ${pct(s.cpu.system_percent)}, iowait ${pct(s.cpu.iowait_percent)}) · load ${[s.cpu.load1, s.cpu.load5, s.cpu.load15].map((x) => (typeof x === "number" ? x.toFixed(2) : "-")).join(" ")} · ${s.cpu.total_tasks} tasks`,
+      memory: used !== undefined ? `${bytes(used * 1024)} used of ${bytes(m.total_kb * 1024)} (available ${bytes(m.available_kb * 1024)}; swap ${bytes((m.swap_total_kb - m.swap_free_kb) * 1024)} of ${bytes(m.swap_total_kb * 1024)}; PSI some ${m.psi_some_avg10})` : "-",
+      gpu: s.gpu && s.gpu.name ? `${s.gpu.name} ${pct(s.gpu.busy_percent)} at ${s.gpu.freq_mhz} MHz` : "-",
+      power: p.level_percent !== undefined ? `${p.level_percent} % · ${(p.current_ua / 1000).toFixed(0)} mA · ${p.voltage_mv} mV · ${p.power_mw} mW · ${(p.temperature_decicelsius / 10).toFixed(1)} °C` : "-",
+      sampled_over: `${s.window_ms} ms`,
+    }),
+  );
+  const sec = (/** @type {string} */ name, /** @type {any[]} */ rows, /** @type {string[]} */ cols) => (Array.isArray(rows) && rows.length ? [h("h2", null, name), table(rows, { cols })] : null);
+  return [
+    cards,
+    sec("Busiest processes", s.top, ["pid", "name", "package", "uid", "cpu_percent", "rss_kb"]),
+    sec("CPU cores", s.cpu.cores, ["id", "cluster", "online", "usage_percent", "freq_khz", "governor"]),
+    sec("Disks", s.disks, ["device", "busy_percent", "read_bytes_per_s", "write_bytes_per_s"]),
+    sec("Network", s.network, ["interface", "rx_bytes_per_s", "tx_bytes_per_s"]),
+    sec("Thermal", s.thermal, ["name", "kind", "temperature_millicelsius"]),
+  ];
 }
 
 function trace(/** @type {HTMLElement} */ b) {
@@ -185,6 +200,8 @@ function trace(/** @type {HTMLElement} */ b) {
   );
 }
 
+const PCOLS = ["pid", "ppid", "name", "package", "uid", "state", "rss_kb", "threads", "cpu_ms", "selinux_context"];
+
 /** @type {Screen} */
 export const processes = {
   id: "processes",
@@ -204,12 +221,12 @@ export const processes = {
       const a = ["process", "list", "--sort", sort.input.value];
       if (filter.input.value.trim()) a.push("--filter", filter.input.value.trim());
       if (noKernel.input.checked) a.push("--no-kernel");
-      return runInto(out, a, { render: (v) => table(v, { actions }) });
+      return runInto(out, a, { render: (v) => [h("p", { class: "muted" }, `${v.length} processes`), table(v, { actions, cols: PCOLS })] });
     };
     const mon = every(out, 100, async () => {
       const a = ["process", "monitor", "--count", "1", "--interval", "1", "--top", "40"];
       if (filter.input.value.trim()) a.push("--filter", filter.input.value.trim());
-      await runInto(out, a, { render: (v) => table(Array.isArray(v) && Array.isArray(v[0]) ? v[v.length - 1] : v, { actions }) });
+      await runInto(out, a, { render: (v) => table(Array.isArray(v) && Array.isArray(v[0]) ? v[v.length - 1] : v, { actions, cols: ["cpu_percent", ...PCOLS] }) });
     });
     live.input.addEventListener("change", () => (live.input.checked ? mon.start() : (mon.stop(), list())));
     async function info(/** @type {number} */ pid) {

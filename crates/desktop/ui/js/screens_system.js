@@ -31,8 +31,9 @@ export const settings = {
     };
     const editor = (/** @type {any} */ s) => {
       if (!s.settable) return h("span", { class: "muted" }, "read-only");
-      const allowed = Array.isArray(s.allowed) ? s.allowed : typeof s.allowed === "string" && s.allowed.includes("|") ? s.allowed.split("|") : null;
-      const input = allowed || s.kind === "bool" ? select("", allowed || ["true", "false"], String(s.value)).input : /** @type {HTMLInputElement} */ (h("input", { type: "text", value: s.value, size: 12 }));
+      // kind: bool, enum (allowed "a,b,c"), int (allowed "min-max"), string.
+      const choices = s.kind === "bool" ? ["true", "false"] : s.kind === "enum" && s.allowed ? String(s.allowed).split(",") : null;
+      const input = choices ? select("", choices, String(s.value)).input : /** @type {HTMLInputElement} */ (h("input", { type: "text", value: s.value, size: 12, title: s.allowed || "" }));
       return h("span", { class: "row", style: "margin:0" }, input, h("button", { class: "small", onclick: () => change(s, /** @type {any} */ (input).value) }, "Set"));
     };
     const draw = (/** @type {any} */ v) => {

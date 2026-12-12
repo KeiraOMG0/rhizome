@@ -10,6 +10,8 @@
 mod api;
 mod selfupdate;
 mod term;
+#[cfg(test)]
+mod device_tests;
 
 use serde_json::Value;
 use tauri::ipc::Channel;
