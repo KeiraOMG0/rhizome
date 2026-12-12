@@ -97,7 +97,10 @@ def smoke_msi(f: pathlib.Path, v: str) -> None:
     finally:
         run(["msiexec", "/x", f.resolve(), "/qn"], check=False)
     expect(not base.exists(), f"{base} removed")
-    expect(user_path() == before, "user PATH (value and type) exactly as before")
+    restored = user_path()
+    if restored != before:
+        print(f"user PATH before: {before!r}\nuser PATH after:  {restored!r}", flush=True)
+    expect(restored == before, "user PATH (value and type) exactly as before")
 
 
 def smoke_deb(f: pathlib.Path, v: str) -> None:
