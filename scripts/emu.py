@@ -35,6 +35,7 @@ Python standard library only; Windows (PowerShell / Git Bash), Linux, macOS.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -280,7 +281,7 @@ def parse_id(out: str) -> dict:
 
 # Root domains each provider gives `su`; the userdebug image's own /system/xbin/su runs as
 # u:r:su:s0, so that domain never counts as "root through the provider".
-PROVIDER_DOMAINS = {"magisk": ("u:r:magisk:s0",), "ksu": ("u:r:su:s0", "u:r:ksu:s0"),
+PROVIDER_DOMAINS = {"magisk": ("u:r:magisk:s0",), "ksu": ("u:r:ksu:s0",),
                     "apatch": ("u:r:su:s0", "u:r:magisk:s0")}
 
 
@@ -343,6 +344,11 @@ def say(msg: str) -> None:
     print(msg, flush=True)
 
 
+def say_block(out: str) -> None:
+    for line in out.strip().splitlines():
+        say("  " + line)
+
+
 def todo(msg: str) -> None:
     """A step that needs the owner's hands."""
     print(f"  >>> YOU: {msg}", flush=True)
@@ -395,6 +401,26 @@ def wait_offline(p: Provider, timeout=90) -> None:
     t0 = time.time()
     while time.time() - t0 < timeout and is_running(p):
         time.sleep(2)
+
+
+class adb_root:
+    """`adb root` for a bootstrap step on the userdebug image, `adb unroot` afterwards."""
+
+    def __init__(self, p: Provider):
+        self.s = p.serial
+
+    def _switch(self, cmd: str) -> None:
+        adb(self.s, cmd, check=False, timeout=60)
+        time.sleep(3)
+        adb(self.s, "wait-for-device", timeout=90)
+
+    def __enter__(self):
+        self._switch("root")
+        return self
+
+    def __exit__(self, *exc):
+        self._switch("unroot")
+        return False
 
 
 def reboot(p: Provider) -> None:
@@ -650,14 +676,19 @@ def setup(p: Provider) -> None:
         todo("open Magisk once if you want its UI; if it asks for 'Requires Additional Setup', "
              "tap OK and let it reboot (the script already did the same setup over adb).")
     elif p.kind == "ksu":
+        # The kernel side (kernelsu.ko, loaded by ksuinit) is up, but `su` and module support
+        # need the userspace /data/adb/ksud (KernelSU's su compat execs it). The manager app
+        # copies it there when opened; do the same with `ksud install`, as root through the
+        # userdebug image's `adb root` (bootstrap only; adbd is unrooted afterwards).
         ksud = provider_file(p, "ksud")
         sh(s, f"mkdir -p {REMOTE_DIR}")
         push(p, ksud, f"{REMOTE_DIR}/ksud")
-        out = sh(s, f"chmod 755 {REMOTE_DIR}/ksud; su -c '{REMOTE_DIR}/ksud install' 2>&1; "
-                    f"su -c 'ls -l /data/adb/ksud'; rm -rf {REMOTE_DIR}")
-        say("  " + out.strip().replace("\n", "\n  "))
-        todo(f"open the {p.title.split(' (')[0]} manager once: it should say 'Working' / LKM mode. "
-             "Shell root is pre-allowed (--allow-shell); grant other apps in its Superuser tab.")
+        with adb_root(p):
+            out = sh(s, f"chmod 755 {REMOTE_DIR}/ksud && {REMOTE_DIR}/ksud install 2>&1; ls -l /data/adb/ksud; "
+                        f"/data/adb/ksud debug version 2>&1; rm -rf {REMOTE_DIR}")
+        say_block(out)
+        todo(f"open the {p.title.split(' (')[0]} manager once if you want its UI (it should say Working, LKM). "
+             "Shell root is pre-allowed (boot-patch --allow-shell); grant other apps in its Superuser tab.")
         reboot(p)  # ksud's post-fs-data / service stages (module support) start from the next boot
     save_state(p, setup_done=True)
     show_root(p)
@@ -676,19 +707,14 @@ def magisk_setup(p: Provider, apk: pathlib.Path) -> None:
         for n in names:
             push(p, tdir / n, f"{REMOTE_DIR}/bin/{n}")
     say("- Magisk additional setup + shell superuser policy (adb root bootstrap, then adb unroot)")
-    adb(s, "root", check=False)
-    time.sleep(3)
-    adb(s, "wait-for-device", timeout=60)
     M = "/data/adb/magisk"
-    out = sh(s, f"rm -rf {M}; mkdir -p {M}; chmod 700 /data/adb; cp {REMOTE_DIR}/bin/* {M}/; chmod 755 {M}/*; "
-                f"chown -R 0:0 {M}; mkdir -p /data/adb/modules /data/adb/post-fs-data.d /data/adb/service.d; "
-                f"MB=$(command -v magisk || echo /debug_ramdisk/magisk); "
-                f"$MB --sqlite \"REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(2000,2,0,1,1)\"; "
-                f"echo sqlite=$?; rm -rf {REMOTE_DIR}")
-    say("  " + out.strip().replace("\n", "\n  "))
-    adb(s, "unroot", check=False)
-    time.sleep(3)
-    adb(s, "wait-for-device", timeout=60)
+    with adb_root(p):
+        out = sh(s, f"rm -rf {M}; mkdir -p {M}; chmod 700 /data/adb; cp {REMOTE_DIR}/bin/* {M}/; chmod 755 {M}/*; "
+                    f"chown -R 0:0 {M}; mkdir -p /data/adb/modules /data/adb/post-fs-data.d /data/adb/service.d; "
+                    f"MB=$(command -v magisk || echo /debug_ramdisk/magisk); "
+                    f"$MB --sqlite \"REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(2000,2,0,1,1)\"; "
+                    f"echo sqlite=$?; rm -rf {REMOTE_DIR}")
+    say_block(out)
     reboot(p)
 
 
@@ -762,17 +788,24 @@ def stock_install(p: Provider, zip_: pathlib.Path) -> None:
     the lead's rig. Without a provider nothing loads sepolicy.rule, so the socket stays out of
     reach for adbd/apps under enforcing SELinux: verify reports that (expected)."""
     s = p.serial
-    adb(s, "root", check=False)
-    time.sleep(3)
-    adb(s, "wait-for-device", timeout=60)
     sh(s, f"mkdir -p {REMOTE_DIR}")
     push(p, zip_, f"{REMOTE_DIR}/m.zip")
-    out = sh(s, f"rm -rf /data/adb/modules/rhizome; mkdir -p /data/adb/modules/rhizome && "
-                f"unzip -o -q {REMOTE_DIR}/m.zip -d /data/adb/modules/rhizome && rm -rf {REMOTE_DIR} && "
-                f"chmod 755 /data/adb/modules/rhizome/bin/* /data/adb/modules/rhizome/*.sh && "
-                f"(sh /data/adb/modules/rhizome/service.sh >/dev/null 2>&1 &) ; echo started", timeout=120)
-    say("  " + out.strip())
-    time.sleep(15)
+    with adb_root(p):
+        out = sh(s, f"rm -rf /data/adb/modules/rhizome; mkdir -p /data/adb/modules/rhizome && "
+                    f"unzip -o -q {REMOTE_DIR}/m.zip -d /data/adb/modules/rhizome && rm -rf {REMOTE_DIR} && "
+                    f"chmod 755 /data/adb/modules/rhizome/bin/* /data/adb/modules/rhizome/*.sh && "
+                    f"(setsid sh /data/adb/modules/rhizome/service.sh >/dev/null 2>&1 &) ; echo started", timeout=120)
+        say_block(out)
+        time.sleep(15)
+
+
+def root_reads(rs, res: dict) -> None:
+    res["module"] = rs("grep -E \"^(version|versionCode)=\" /data/adb/modules/rhizome/module.prop").strip()
+    res["daemon_pid"] = rs("pidof rhizome-daemon").strip()
+    res["socket"] = rs("ls -Zd /dev/rhizome /dev/rhizome/daemon.sock").strip()
+    res["supervisor_log"] = rs("tail -n 5 /data/adb/rhizome/logs/supervisor.log").strip()
+    res["avc"] = rs("logcat -d -b all | grep \"avc:  denied\" | grep -iE \"rhizome|magisk_file|ksu_file|daemon.sock\" "
+                    "| tail -n 8").strip()
 
 
 def verify(p: Provider, args) -> dict:
@@ -784,19 +817,9 @@ def verify(p: Provider, args) -> dict:
     root = show_root(p) if p.kind != "stock" else {"ok": None, "id": "(stock: no provider)"}
     res["root"] = root
     rs = (lambda c: sh(s, f"su -c '{c}' 2>&1")) if root.get("ok") else (lambda c: sh(s, c + " 2>&1"))
-    if p.kind == "stock":
-        adb(s, "root", check=False)
-        time.sleep(2)
-        adb(s, "wait-for-device", timeout=60)
-    res["module"] = rs("cat /data/adb/modules/rhizome/module.prop | grep -E \"^(version|versionCode)=\"").strip()
-    res["daemon_pid"] = rs("pidof rhizome-daemon").strip()
-    res["socket"] = rs("ls -Zd /dev/rhizome /dev/rhizome/daemon.sock").strip()
-    res["supervisor_log"] = rs("tail -n 5 /data/adb/rhizome/logs/supervisor.log").strip()
-    res["avc"] = rs("logcat -d -b all | grep \"avc:  denied\" | grep -iE \"rhizome|magisk_file|ksu_file|daemon.sock\" | tail -n 8").strip()
-    if p.kind == "stock":
-        adb(s, "unroot", check=False)
-        time.sleep(3)
-        adb(s, "wait-for-device", timeout=60)
+    ctx = adb_root(p) if p.kind == "stock" else contextlib.nullcontext()
+    with ctx:
+        root_reads(rs, res)
     try:
         cli = rhizome_cli()
         r = subprocess.run([cli, "-s", s, "device", "info"], capture_output=True, timeout=60, cwd=ROOT)
