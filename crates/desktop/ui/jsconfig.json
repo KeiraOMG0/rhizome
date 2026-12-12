@@ -1,0 +1,16 @@
+{
+  "//": "Type-checks the page's plain JavaScript (JSDoc types, no build step): npx -p typescript@5 tsc -p crates/desktop/ui (docs/DESKTOP.md).",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2022", "dom", "dom.iterable"]
+  },
+  "include": ["js/*.js"]
+}

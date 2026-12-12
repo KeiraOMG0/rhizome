@@ -1,1 +1,27 @@
-<!doctype html><html><body>placeholder</body></html>
+<!doctype html>
+<!-- Rhizome Desktop's page. Plain HTML/CSS/JS, no build step (docs/DESKTOP.md). Everything it
+     does goes through the app's commands (src/main.rs), which run the rhizome CLI's code. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Rhizome</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="vendor/xterm/xterm.css">
+  <script src="vendor/xterm/xterm.js"></script>
+  <script src="vendor/xterm/addon-fit.js"></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <header id="top">
+    <span class="brand">Rhizome</span>
+    <label class="device">Device
+      <select id="device"><option value="">(none)</option></select>
+    </label>
+    <button id="refresh-devices" title="Look for devices again">Refresh</button>
+    <span id="device-status" class="muted"></span>
+  </header>
+  <nav id="nav"></nav>
+  <main id="main"></main>
+  <div id="modal-root"></div>
+</body>
+</html>
