@@ -231,11 +231,40 @@ impl TerminalHelp {
     }
 }
 
-pub fn run(cli: &Cli, adb: &AdbServer, a: &ShellArgs, timeout: Duration, log: &dyn OperationLog) -> Result<i32, ApiError> {
+/// An open terminal session: where `rhizome shell` and the desktop app's terminal both start.
+/// The connection belongs to the terminal: read it with [`TerminalReader`] and write it with
+/// [`TerminalWriter`] over `try_clone`s of [`Session::stream`].
+pub struct Session {
+    pub serial: String,
+    /// The request id of `terminal.open*`.
+    pub id: String,
+    /// `terminal.open` or `terminal.open.root`.
+    pub op: &'static str,
+    pub info: v1::TerminalOpenInfo,
+    client: rhizome_core::client::Client<TcpStream>,
+}
+
+impl Session {
+    pub fn stream(&self) -> &TcpStream {
+        self.client.stream()
+    }
+}
+
+/// What [`open`] found.
+pub enum Opened {
+    Session(Box<Session>),
+    /// The terminal is switched off (text mode; with `--json` this is an error instead).
+    Off(TerminalHelp),
+}
+
+/// Connects, checks that the daemon granted the terminal and opens it. With `--json` a
+/// switched-off terminal is a CAPABILITY_UNAVAILABLE error carrying [`TerminalHelp::one_line`].
+#[allow(clippy::too_many_arguments)]
+pub fn open(cli: &Cli, adb: &AdbServer, root: bool, command: Option<&str>, pty: bool, size: (u16, u16), term: &str, timeout: Duration, log: &dyn OperationLog) -> Result<Opened, ApiError> {
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
-    let cap = if a.root { "terminal.root" } else { "terminal" };
-    let op = terminal::operation(a.root);
+    let cap = if root { "terminal.root" } else { "terminal" };
+    let op = terminal::operation(root);
     // device.read too: when the terminal is off, settings.get tells which switches are missing.
     let mut client = connect(cli, adb, &dev.serial, &[cap, "device.read"], timeout)?;
     if !client.hello().granted_capabilities.iter().any(|c| c == cap) {
@@ -249,30 +278,41 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &ShellArgs, timeout: Duration, log: &d
         let can_restart = ops.iter().any(|o| o == "daemon.restart");
         let live = ops.iter().any(|o| o == "settings.reload");
         let config = config_values(&mut client, log);
-        let help = TerminalHelp { root: a.root, config, can_restart, live, device: crate::settings::device_flag(cli) };
+        let help = TerminalHelp { root, config, can_restart, live, device: crate::settings::device_flag(cli) };
         if cli.json {
             return Err(ApiError::new(ErrorCode::CapabilityUnavailable, op, help.one_line()).capability(cap));
         }
-        eprintln!("{}", help.text());
-        return Ok(1);
+        return Ok(Opened::Off(help));
     }
+    let (id, info) = client.open_terminal(root, terminal::open_body(command, pty, size.0, size.1, term), log)?;
+    Ok(Opened::Session(Box::new(Session { serial: dev.serial.clone(), id, op, info, client })))
+}
+
+pub fn run(cli: &Cli, adb: &AdbServer, a: &ShellArgs, timeout: Duration, log: &dyn OperationLog) -> Result<i32, ApiError> {
     let stdin_console = console::stdin_is_console();
     let pty = wants_pty(a, stdin_console);
     let (rows, cols) = console::size().unwrap_or((terminal::DEFAULT_ROWS, terminal::DEFAULT_COLS));
     let term = std::env::var("TERM").ok().filter(|t| terminal::valid_term(t) && !t.is_empty() && t != "dumb").unwrap_or_else(|| terminal::DEFAULT_TERM.into());
-    let (id, info) = client.open_terminal(a.root, terminal::open_body(a.command.as_deref(), pty, rows, cols, &term), log)?;
-    let tcp = client.stream();
+    let s = match open(cli, adb, a.root, a.command.as_deref(), pty, (rows, cols), &term, timeout, log)? {
+        Opened::Session(s) => s,
+        Opened::Off(help) => {
+            eprintln!("{}", help.text());
+            return Ok(1);
+        }
+    };
+    let (id, op, info) = (&s.id, s.op, &s.info);
+    let tcp = s.stream();
     let transport = |e: io::Error| ApiError::new(ErrorCode::Transport, op, e.to_string());
     // The terminal has its own idle timeout on the device; no local read timeout.
     tcp.set_read_timeout(None).map_err(transport)?;
     let reader_stream = tcp.try_clone().map_err(transport)?;
-    let writer = Arc::new(Mutex::new(TerminalWriter::new(tcp.try_clone().map_err(transport)?, &id, op)));
+    let writer = Arc::new(Mutex::new(TerminalWriter::new(tcp.try_clone().map_err(transport)?, id, op)));
 
     if !cli.json && stdin_console {
         if info.uid == 0 {
-            eprintln!("rhizome: ROOT shell on {} (full control of the device). Disconnect: ~. at line start", dev.serial);
+            eprintln!("rhizome: ROOT shell on {} (full control of the device). Disconnect: ~. at line start", s.serial);
         } else if pty {
-            eprintln!("rhizome: shell (uid {}, {}) on {}. Disconnect: ~. at line start", info.uid, if info.selinux_context.is_empty() { "-" } else { &info.selinux_context }, dev.serial);
+            eprintln!("rhizome: shell (uid {}, {}) on {}. Disconnect: ~. at line start", info.uid, if info.selinux_context.is_empty() { "-" } else { &info.selinux_context }, s.serial);
         }
         if !info.note.is_empty() {
             eprintln!("rhizome: note: {}", info.note);
@@ -302,7 +342,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &ShellArgs, timeout: Duration, log: &d
         }
     }
 
-    let result = output_loop(reader_stream, &id, op, &writer, &done);
+    let result = output_loop(reader_stream, id, op, &writer, &done);
     done.store(true, Ordering::SeqCst);
     drop(raw); // restore the console before printing anything
     if disconnected.load(Ordering::SeqCst) {

@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "What the Rhizome Desktop page may call: the app's own commands, nothing else (no core, dialog, shell, file system or HTTP permissions; docs/DESKTOP.md#security).",
+  "windows": ["main"],
+  "permissions": [
+    "allow-run",
+    "allow-pick",
+    "allow-term-open",
+    "allow-term-input",
+    "allow-term-resize",
+    "allow-term-close",
+    "allow-reboot",
+    "allow-about",
+    "allow-app-update-check",
+    "allow-app-update-install",
+    "allow-app-restart"
+  ]
+}
