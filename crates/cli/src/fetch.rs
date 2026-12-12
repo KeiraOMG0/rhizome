@@ -75,3 +75,9 @@ impl Fetcher {
         Ok(out)
     }
 }
+
+impl Default for Fetcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
