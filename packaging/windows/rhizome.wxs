@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Rhizome for Windows: a per-user MSI (no admin rights). WiX v4 schema, built with WiX Toolset 5
+  (a local dotnet tool, .config/dotnet-tools.json) by `python scripts/build_installers.py msi`.
+  Docs: docs/INSTALL.md.
+
+  Installs into %LOCALAPPDATA%\Programs\Rhizome:
+    bin\rhizome.exe                 the CLI; bin\ goes on the user PATH (feature AddToPath)
+    LICENSE.txt
+    share\rhizome\installed-by      "installer=msi": `rhizome update install` reads it and points
+                                    to the MSI instead of replacing the file (docs/UPDATES.md)
+  Preprocessor variables (passed by build_installers.py with -d):
+    Version      X.Y.Z from version.env
+    CliExe       the rhizome.exe to package
+    LicenseFile  LICENSE;  LicenseRtf  the same text as RTF for the license dialog
+    MarkerFile   the installed-by marker
+    DesktopWxs   optional, only when the desktop app exists: adds the "Rhizome Desktop" feature,
+                 whose components (ComponentGroup DesktopComponents) come from that extra .wxs.
+                 Without it the MSI has no desktop feature at all (nothing empty is shown).
+
+  The UpgradeCode never changes: a newer MSI replaces the installed one in place (MajorUpgrade).
+  Every component keeps a stable GUID; a per-user component's key path is an HKCU value (ICE38).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Rhizome"
+           Manufacturer="Rhizome"
+           Version="$(Version)"
+           UpgradeCode="7CFA6F3B-3B94-4D31-A6BE-6FE569F5FE3A"
+           Scope="perUser"
+           Language="1033"
+           Compressed="yes">
+    <SummaryInformation Description="Rhizome $(Version): command-line tool for the Rhizome Android root framework" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Rhizome is already installed. Uninstall it first to go back to this one." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/KeiraOMG0/rhizome" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/KeiraOMG0/rhizome/releases" />
+    <Property Id="ARPCOMMENTS" Value="Command-line tool for the Rhizome Android root framework (talks to the phone over adb)." />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Rhizome">
+          <Directory Id="BINDIR" Name="bin" />
+          <Directory Id="SHAREDIR" Name="share">
+            <Directory Id="SHARERHIZOMEDIR" Name="rhizome" />
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="CliComponents">
+      <Component Id="CliExe" Directory="BINDIR" Guid="B51B0817-D12C-4BCB-BFFC-6E0F4BF080B5">
+        <File Id="RhizomeExe" Source="$(CliExe)" Name="rhizome.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Rhizome" Name="cli" Type="string" Value="[BINDIR]rhizome.exe" KeyPath="yes" />
+        <RemoveFolder Id="RemoveBinDir" Directory="BINDIR" On="uninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+      <Component Id="CliLicense" Directory="INSTALLFOLDER" Guid="58D5B73D-0DD4-4EB7-BDE3-6D6FE011F83A">
+        <File Id="LicenseTxt" Source="$(LicenseFile)" Name="LICENSE.txt" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Rhizome" Name="license" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="CliMarker" Directory="SHARERHIZOMEDIR" Guid="FFC0919D-C6DF-4D96-BB9E-CE9CE1E57C7D">
+        <File Id="InstalledBy" Source="$(MarkerFile)" Name="installed-by" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Rhizome" Name="marker" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveShareRhizomeDir" Directory="SHARERHIZOMEDIR" On="uninstall" />
+        <RemoveFolder Id="RemoveShareDir" Directory="SHAREDIR" On="uninstall" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Appends ...\Rhizome\bin\ to the user PATH; uninstall (or deselecting the feature) removes
+         exactly that entry and leaves the rest of PATH as it was. -->
+    <Component Id="UserPath" Directory="BINDIR" Guid="6A1624D4-8FDE-40A0-9795-46C5223DD86C">
+      <Environment Id="PathEntry" Name="PATH" Value="[BINDIR]" Part="last" Action="set" System="no" Permanent="no" />
+      <RegistryValue Root="HKCU" Key="Software\Rhizome" Name="path" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Cli"
+             Title="Command-line tool (rhizome)"
+             Description="The rhizome command. It talks to the phone over adb (Android platform-tools, installed separately)."
+             Level="1"
+             AllowAbsent="no"
+             AllowAdvertise="no"
+             Display="expand"
+             ConfigurableDirectory="INSTALLFOLDER">
+      <ComponentGroupRef Id="CliComponents" />
+      <Feature Id="AddToPath"
+               Title="Add rhizome to your PATH"
+               Description="Adds the bin folder to your user PATH so `rhizome` works in any new terminal. Removed again on uninstall."
+               Level="1"
+               AllowAdvertise="no">
+        <ComponentRef Id="UserPath" />
+      </Feature>
+    </Feature>
+
+<?ifdef DesktopWxs?>
+    <Feature Id="Desktop"
+             Title="Rhizome Desktop"
+             Description="The desktop app."
+             Level="1"
+             AllowAdvertise="no">
+      <ComponentGroupRef Id="DesktopComponents" />
+    </Feature>
+<?endif?>
+
+    <ui:WixUI Id="WixUI_FeatureTree" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(LicenseRtf)" />
+  </Package>
+</Wix>

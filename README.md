@@ -21,8 +21,19 @@ app, plugin modules (APKs that add operations, enabled per app like LSPosed modu
 
 ## Install
 
-The CLI on your computer, in one line (checks the download against the release's SHA256SUMS.txt;
-later updates: `rhizome update install`, [UPDATES](docs/UPDATES.md)):
+The CLI on your computer: an installer from the [Releases](../../releases) page, or one line
+in a terminal. Details, uninstalling and the unsigned-installer warnings: [INSTALL](docs/INSTALL.md).
+
+| OS | Installer |
+|---|---|
+| Windows x64 | `rhizome-X.Y.Z-x64.msi`: per user, no admin, adds `rhizome` to your PATH |
+| macOS (Apple silicon, Intel) | `rhizome-X.Y.Z.pkg`: `/usr/local/bin/rhizome`, `rhizome-uninstall` to remove |
+| Debian, Ubuntu | `sudo apt install ./rhizome_X.Y.Z_amd64.deb` (or `_arm64`) |
+| Fedora, RHEL, openSUSE | `sudo dnf install ./rhizome-X.Y.Z.x86_64.rpm` (or `.aarch64`) |
+
+Installed with an installer, the CLI is updated with the next installer
+([UPDATES](docs/UPDATES.md#packaged-installs)); the one-liners check the download against the
+release's SHA256SUMS.txt, need no admin and are updated with `rhizome update install`:
 
 ```
 # Windows (PowerShell)
@@ -43,6 +54,7 @@ Everything else from the [Releases](../../releases) page:
 | `rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz` | The CLI for Linux arm64 (static, any distro). |
 | `rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz` | The CLI for macOS on Apple silicon (not yet tested on a Mac). |
 | `rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz` | The CLI for macOS on Intel (not yet tested on a Mac). |
+| `rhizome-X.Y.Z-x64.msi`, `rhizome-X.Y.Z.pkg`, `rhizome_X.Y.Z_amd64.deb` / `_arm64.deb`, `rhizome-X.Y.Z.x86_64.rpm` / `.aarch64.rpm` | The same CLI as installers for Windows, macOS and Linux ([INSTALL](docs/INSTALL.md)). |
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
 **Install or update the module from your PC:** with the phone on adb, `rhizome install-module`
@@ -207,7 +219,7 @@ daemon through Shizuku on an unrooted phone. An update check is available, off b
 [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROTOCOL](docs/PROTOCOL.md) ·
 [CAPABILITIES](docs/CAPABILITIES.md) · [DEVELOPMENT](docs/DEVELOPMENT.md) · [TESTING_EMULATOR](docs/TESTING_EMULATOR.md) ·
 [SECURITY](docs/SECURITY.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
-[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) ([parity: core](docs/MANAGER_PARITY_CORE.md), [ext](docs/MANAGER_PARITY_EXT.md)) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [TERMINAL](docs/TERMINAL.md) · [SHIZUKU](docs/SHIZUKU.md) · [SETTINGS](docs/SETTINGS.md) · [UPDATES](docs/UPDATES.md) · [MODULE_AUTHORS](docs/MODULE_AUTHORS.md) · [NOROOT](docs/NOROOT.md) · [ONBOARDING](docs/ONBOARDING.md) · [CI](docs/CI.md) · [CHANGELOG](CHANGELOG.md)
+[MODULES](docs/MODULES.md) · [DIAGNOSTICS](docs/DIAGNOSTICS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PROVIDERS](docs/PROVIDERS.md) · [MANAGER](docs/MANAGER.md) ([parity: core](docs/MANAGER_PARITY_CORE.md), [ext](docs/MANAGER_PARITY_EXT.md)) · [STORE](docs/STORE.md) · [RESCUE](docs/RESCUE.md) · [BACKUP](docs/BACKUP.md) · [TERMINAL](docs/TERMINAL.md) · [SHIZUKU](docs/SHIZUKU.md) · [SETTINGS](docs/SETTINGS.md) · [INSTALL](docs/INSTALL.md) · [UPDATES](docs/UPDATES.md) · [MODULE_AUTHORS](docs/MODULE_AUTHORS.md) · [NOROOT](docs/NOROOT.md) · [ONBOARDING](docs/ONBOARDING.md) · [CI](docs/CI.md) · [CHANGELOG](CHANGELOG.md)
 
 The daemon talks only over a local UNIX socket (no network listener), every operation is
 capability-gated, and dangerous actions need an explicit grant: see [SECURITY](docs/SECURITY.md).

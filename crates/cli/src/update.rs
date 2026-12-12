@@ -149,7 +149,11 @@ pub fn run(cli: &Cli, a: &UpdateArgs) -> Result<(), ApiError> {
         for (n, _) in &r.assets {
             println!("  {n}");
         }
-        println!("\nUpdate this CLI: rhizome update install");
+        let packaged = crate::selfupdate::this_exe().ok().and_then(|exe| crate::selfupdate::installed_by(&exe));
+        match packaged {
+            Some(installer) => println!("\nThis CLI was {}", crate::selfupdate::package_hint(&installer, Some(r.tag.trim_start_matches(['v', 'V'])))),
+            None => println!("\nUpdate this CLI: rhizome update install"),
+        }
         println!("Update the module on the phone (over adb, through its root provider): rhizome install-module");
         println!("Downloads are checked against SHA256SUMS.txt from the same release. The module installs the matching manager app after the reboot.");
     }

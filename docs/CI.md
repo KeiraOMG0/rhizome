@@ -4,9 +4,10 @@ Two workflows in `.github/workflows/` plus one local composite action:
 
 | File | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | every branch push, every pull request, `workflow_dispatch`, and as a reusable workflow from `release.yml` | host clippy + tests (Linux, Windows, macOS), Android daemon clippy + build, Java unit tests + APKs (throwaway key), module zip, actionlint |
+| `ci.yml` | every branch push, every pull request, `workflow_dispatch`, and as a reusable workflow from `release.yml` | host clippy + tests (Linux, Windows, macOS), Android daemon clippy + build, Java unit tests + APKs (throwaway key), module zip, the CLI installers (MSI, deb/rpm, pkg; built and smoke-tested, not published), actionlint |
 | `release.yml` | a pushed tag `v*` | runs `ci.yml`, builds every asset, signs the apps with the release key from encrypted secrets, collects with `scripts/release.py --collect-only`, attests build provenance, publishes a pre-release |
 | `.github/actions/setup-protoc/` | used by both | downloads protoc 36.0 from the protobuf GitHub release, checks a pinned SHA-256, puts it on `PATH` and in `$PROTOC` |
+| `.github/scripts/install-nfpm.sh` | used by both (Linux installer jobs) | downloads nfpm 2.49.2 (Linux x86_64) from its GitHub release, checks a pinned SHA-256, puts it on `PATH` |
 
 ## ci.yml
 
@@ -29,6 +30,19 @@ Jobs:
   5. Uploads `dist/*.apk` and `dist/*.zip` as the artifact `ci-test-build-throwaway-key` (kept 7 days).
      Those are signed with a key that exists only in that run: fine for an emulator test, useless for
      updating a real install, and the module pins that throwaway manager certificate.
+- **Installers (windows-msi / linux-deb-rpm / macos-pkg)**: builds the release CLI for the
+  runner's targets (`x86_64-pc-windows-msvc`; `x86_64-unknown-linux-musl` with musl-tools;
+  `aarch64-apple-darwin` + `x86_64-apple-darwin`), packages it with
+  `scripts/build_installers.py` (WiX 5 from the repo's dotnet tool manifest; nfpm via
+  `.github/scripts/install-nfpm.sh`; pkgbuild/productbuild with a lipo'd universal binary) and runs
+  `scripts/smoke_installers.py` on the result: the MSI installed per user on the runner (PATH gains
+  one entry and is restored exactly on uninstall), the .deb with apt on the runner, the .rpm with
+  dnf in a `fedora:latest` container, the .pkg with `installer` on the macOS runner (after
+  `pkgutil --payload-files` / `pkgutil --expand` + `lsbom` checks); each must print the version,
+  have the installed-by marker, make `rhizome update install` refuse, and uninstall cleanly.
+  The packages are uploaded as `ci-installers-<name>` (7 days). Only the x86_64 .deb/.rpm are
+  built here; the release also builds the aarch64 ones (same config, nfpm packages any arch).
+  Docs: [INSTALL](INSTALL.md).
 - **Lint workflows**: actionlint 1.7.12 (release binary, checksum-verified); on the runner it also runs
   shellcheck on every `run:` script.
 
@@ -51,6 +65,9 @@ style (e.g. `max_width`), or do one `cargo fmt --all` commit, then add a step
   `cargo clippy --workspace --all-targets` is clean locally on the new version. The MSRV stays
   `rust-version` in Cargo.toml (1.87); CI does not check it.
 - NDK `29.0.14206865`, cargo-ndk `4.1.2`, protoc `36.0`, JDK Temurin 21.
+- Installers: WiX `5.0.2` (`.config/dotnet-tools.json`, restored with `dotnet tool restore`; the
+  runner's .NET SDK runs it with `DOTNET_ROLL_FORWARD=Major`), nfpm `2.49.2`
+  (`.github/scripts/install-nfpm.sh`: version + SHA-256), Xcode's pkgbuild/productbuild.
 - `build_apks.py` picks the newest `build-tools` directory present, so on the runner it may be newer
   than the `36.0.0` the job installs.
 
@@ -84,10 +101,17 @@ Trigger: pushing a tag `v*` (for example `git tag v0.11.0 && git push origin v0.
    | `rhizome-cli-windows-x64-vX.Y.Z.exe` | windows-latest | `x86_64-pc-windows-msvc` |
 
    Each native build runs `rhizome --version` as a smoke test (not the cross-built macOS x86_64 one).
-5. **Collect, attest, publish release** (the only job with write permissions):
+5. **Installers** (matrix windows-msi / linux-deb-rpm / macos-pkg): downloads the CLI artifacts
+   of step 4 and packages exactly those binaries with `scripts/build_installers.py`
+   (`rhizome-X.Y.Z-x64.msi`; `rhizome_X.Y.Z_amd64.deb`, `_arm64.deb`, `rhizome-X.Y.Z.x86_64.rpm`,
+   `.aarch64.rpm`; `rhizome-X.Y.Z.pkg`, universal), then smoke-tests them like ci.yml (the arm64
+   .deb/.rpm are only inspected by nfpm's build, not installed: no arm container in that job).
+   Unsigned (docs/INSTALL.md: SmartScreen, Gatekeeper; the macOS signing hooks are off).
+6. **Collect, attest, publish release** (the only job with write permissions):
    `python3 scripts/release.py --collect-only $RUNNER_TEMP/staging`, `sha256sum -c SHA256SUMS.txt`,
-   `actions/attest-build-provenance` over every `rhizome-*` asset, then
-   `gh release create vX.Y.Z --verify-tag --prerelease --notes-file NOTES.md rhizome-* SHA256SUMS.txt`.
+   `actions/attest-build-provenance` over every `rhizome-*` and `rhizome_*` asset (the .deb files
+   are named `rhizome_X.Y.Z_<arch>.deb`), then
+   `gh release create vX.Y.Z --verify-tag --prerelease --notes-file NOTES.md rhizome-* rhizome_* SHA256SUMS.txt`.
    Published straight away as a pre-release (owner decision 2026-12-10: no manual draft step).
    Pushing the tag is the release decision; to take one back, delete the release and the tag on GitHub.
 
@@ -101,14 +125,16 @@ The workflow depends on this mode; until it exists the collect step fails with
   `rhizome-module-vX.Y.Z.zip`, `rhizome-manager-vX.Y.Z.apk`, `rhizome-daemon-arm64-vX.Y.Z`,
   `rhizome-cli-linux-x86_64-vX.Y.Z`, `rhizome-cli-linux-aarch64-vX.Y.Z`,
   `rhizome-cli-macos-aarch64-vX.Y.Z`, `rhizome-cli-macos-x86_64-vX.Y.Z`,
-  `rhizome-cli-windows-x64-vX.Y.Z.exe`.
+  `rhizome-cli-windows-x64-vX.Y.Z.exe`, and the installers `rhizome-X.Y.Z-x64.msi`,
+  `rhizome-X.Y.Z.pkg`, `rhizome_X.Y.Z_amd64.deb`, `rhizome_X.Y.Z_arm64.deb`,
+  `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm` (scripts/build_installers.py `asset_names`).
   (Upload/download through artifacts drops the executable bit; users `chmod +x` after download.)
 - It builds nothing and calls no `gh`; it reads the version as today (`build_apks.py` `VERSION`),
   runs `check_versions`, fails if an expected file is missing, runs the local-user-name leak check,
   and writes `dist/release/vX.Y.Z/` with every asset copied in, `SHA256SUMS.txt`
   (`<sha256>  <name>` lines, the existing format) and `NOTES.md`; non-zero exit on any problem.
-- The workflow uploads `dist/release/vX.Y.Z/rhizome-*` and `SHA256SUMS.txt`, so every asset name must
-  start with `rhizome-`.
+- The workflow uploads `dist/release/vX.Y.Z/rhizome-*`, `rhizome_*` and `SHA256SUMS.txt`, so every
+  asset name must start with `rhizome-` or `rhizome_`.
 - Note for the leak check: on GitHub's Linux runner the home directory name is `runner` (Windows:
   `runneradmin`). The binaries are built with `--remap-path-prefix`, and no source file contains the
   word `runner` in a string today, but a future string containing "runner" would trip the check.
@@ -217,3 +243,8 @@ commit), replace the SHA and the comment, and run actionlint.
   and were not built locally.
 - The keystore round trip (base64 → decode → `keytool -exportcert -storepass:env` → SHA-256) gives the
   same hash as `build_apks.py`'s `keystore()`; PowerShell's base64 matches `base64 -w0`.
+- Installer jobs (2026-12-12): actionlint 1.7.12 (its Docker image, with shellcheck) reports
+  nothing on both workflows; `.github/scripts/install-nfpm.sh` and `packaging/macos/rhizome-uninstall`
+  pass shellcheck. The MSI, .deb and .rpm steps were run locally the same way
+  (`build_installers.py` + `smoke_installers.py`, [INSTALL](INSTALL.md#tested)); the macOS .pkg
+  job can only run on GitHub (not yet run when this was written).

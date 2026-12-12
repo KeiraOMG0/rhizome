@@ -8,6 +8,11 @@
 //! an atomic rename on Linux/macOS; on Windows the running .exe is renamed to `<name>.old` (a
 //! running .exe can be renamed but not overwritten) and removed by the next update. If anything
 //! fails, the old binary stays in place.
+//!
+//! A CLI installed by a package (.deb, .rpm, the macOS .pkg, the Windows .msi; packaging/) is
+//! not replaced: those install a marker `<prefix>/share/rhizome/installed-by` next to
+//! `<prefix>/bin/rhizome`, and this command then says how to update through that installer
+//! instead (docs/INSTALL.md, docs/UPDATES.md).
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -159,6 +164,70 @@ fn check_runs(path: &Path, version: &str) -> Result<(), String> {
     Ok(())
 }
 
+const RELEASES_PAGE: &str = "https://github.com/KeiraOMG0/rhizome/releases";
+const MAX_MARKER: u64 = 4 << 10;
+
+/// Where a package puts its marker for the binary `exe`: `<exe dir>/../share/rhizome/installed-by`
+/// (`/usr/bin/rhizome` -> `/usr/share/rhizome/installed-by`; macOS
+/// `/usr/local/rhizome/bin/rhizome` -> `/usr/local/rhizome/share/...`; Windows
+/// `%LOCALAPPDATA%\Programs\Rhizome\bin\rhizome.exe` -> `...\Rhizome\share\rhizome\installed-by`).
+pub fn marker_path(exe: &Path) -> Option<PathBuf> {
+    Some(exe.parent()?.parent()?.join("share").join("rhizome").join("installed-by"))
+}
+
+/// The `installer=` value of a marker (`deb`, `rpm`, `pkg`, `msi`): lowercase letters, digits,
+/// `.`, `-`, `_`, at most 32. Anything else (or none) gives `package`: the marker's presence is
+/// what counts.
+pub fn parse_marker(text: &str) -> String {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("installer="))
+        .map(|v| v.trim().to_ascii_lowercase())
+        .find(|v| !v.is_empty() && v.len() <= 32 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)))
+        .unwrap_or_else(|| "package".to_string())
+}
+
+/// The installer that put `exe` there, when a package marker sits next to it.
+pub fn installed_by(exe: &Path) -> Option<String> {
+    use std::io::Read;
+    let f = std::fs::File::open(marker_path(exe)?).ok()?;
+    let mut text = String::new();
+    let _ = f.take(MAX_MARKER).read_to_string(&mut text);
+    Some(parse_marker(&text))
+}
+
+/// This program's path; on Unix with symlinks resolved (the macOS .pkg links
+/// /usr/local/bin/rhizome to /usr/local/rhizome/bin/rhizome; a self-update replaces the target).
+/// Windows: current_exe is already absolute; canonicalize would add a \\?\ prefix.
+pub fn this_exe() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(if cfg!(unix) { std::fs::canonicalize(&exe).unwrap_or(exe) } else { exe })
+}
+
+/// The package file for this platform in release `version` (scripts/build_installers.py names).
+pub fn package_asset(installer: &str, version: &str) -> Option<String> {
+    let (deb, rpm) = if cfg!(target_arch = "aarch64") { ("arm64", "aarch64") } else { ("amd64", "x86_64") };
+    match installer {
+        "deb" => Some(format!("rhizome_{version}_{deb}.deb")),
+        "rpm" => Some(format!("rhizome-{version}.{rpm}.rpm")),
+        "pkg" => Some(format!("rhizome-{version}.pkg")),
+        "msi" => Some(format!("rhizome-{version}-x64.msi")),
+        _ => None,
+    }
+}
+
+/// "installed by X: update with Y" for a packaged CLI; `version` is the release to go to, or
+/// `None` when it is not known (the file name then says `<version>`).
+pub fn package_hint(installer: &str, version: Option<&str>) -> String {
+    let file = package_asset(installer, version.unwrap_or("<version>")).unwrap_or_default();
+    match installer {
+        "deb" => format!("installed by the rhizome .deb package (apt/dpkg): update with `sudo apt install ./{file}` (download it from {RELEASES_PAGE})"),
+        "rpm" => format!("installed by the rhizome .rpm package (dnf/rpm): update with `sudo dnf install ./{file}` or `sudo rpm -U {file}` (download it from {RELEASES_PAGE})"),
+        "pkg" => format!("installed by the Rhizome macOS installer (.pkg): update by opening {file} from {RELEASES_PAGE}"),
+        "msi" => format!("installed by the Rhizome Windows installer (.msi): update by running {file} from {RELEASES_PAGE} (it upgrades this install in place)"),
+        other => format!("installed by a package ({other}): update it the way it was installed"),
+    }
+}
+
 fn err(code: ErrorCode, reason: impl Into<String>) -> ApiError {
     ApiError::new(code, OP, reason)
 }
@@ -184,10 +253,16 @@ fn confirm(question: &str) -> Result<bool, ApiError> {
 }
 
 pub fn run(cli: &Cli, a: &InstallArgs) -> Result<(), ApiError> {
-    let exe = std::env::current_exe().map_err(|e| err(ErrorCode::Internal, format!("cannot find this program's path: {e}")))?;
-    // Unix: follow a symlink (e.g. ~/.local/bin/rhizome -> the real file) and replace the target.
-    // Windows: current_exe is already absolute; canonicalize would add a \\?\ prefix.
-    let exe = if cfg!(unix) { std::fs::canonicalize(&exe).unwrap_or(exe) } else { exe };
+    // Unix: follows a symlink (e.g. ~/.local/bin/rhizome -> the real file) to replace the target.
+    let exe = this_exe().map_err(|e| err(ErrorCode::Internal, format!("cannot find this program's path: {e}")))?;
+    if let Some(installer) = installed_by(&exe) {
+        // The package manager owns this file: replacing it would leave its records wrong (and
+        // under /usr it would fail on permissions anyway). Say how to update instead, before any
+        // download. `rhizome update check` names the newest version.
+        let v = a.version.as_deref().map(|t| t.trim_start_matches(['v', 'V']));
+        let marker = marker_path(&exe).map(|p| p.display().to_string()).unwrap_or_default();
+        return Err(err(ErrorCode::UnsupportedOperation, format!("{} is {}; nothing was changed", exe.display(), package_hint(&installer, v))).target(marker.as_str()));
+    }
     cleanup(&exe);
     let platform = PLATFORM.ok_or_else(|| err(ErrorCode::UnsupportedOperation, "no prebuilt CLI for this platform; build it from source (docs/DEVELOPMENT.md)"))?;
     let current = env!("CARGO_PKG_VERSION");
@@ -290,6 +365,43 @@ mod tests {
         assert_eq!(extract("x.tar.gz", &data).unwrap(), b"\x7fELF");
         assert_eq!(extract("x.exe", b"MZ").unwrap(), b"MZ");
         assert!(extract("x.zip", b"").is_err());
+    }
+
+    #[test]
+    fn package_marker_is_found_next_to_the_binary() {
+        let dir = std::env::temp_dir().join(format!("rhizome-pkgmarker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let exe = dir.join("bin").join(if cfg!(windows) { "rhizome.exe" } else { "rhizome" });
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"x").unwrap();
+        assert_eq!(marker_path(&exe).unwrap(), dir.join("share").join("rhizome").join("installed-by"));
+        assert_eq!(installed_by(&exe), None, "no marker: self-updatable");
+        std::fs::create_dir_all(dir.join("share").join("rhizome")).unwrap();
+        std::fs::write(marker_path(&exe).unwrap(), "# written by the package\ninstaller=deb\n").unwrap();
+        assert_eq!(installed_by(&exe).as_deref(), Some("deb"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(marker_path(Path::new("rhizome")), None);
+    }
+
+    #[test]
+    fn package_marker_parsing_and_hints() {
+        assert_eq!(parse_marker("installer=msi\r\n"), "msi");
+        assert_eq!(parse_marker("x=1\n installer = RPM \n"), "package", "`installer =` with spaces is not the key");
+        assert_eq!(parse_marker("installer=RPM"), "rpm");
+        assert_eq!(parse_marker("installer=\x1b[31mevil"), "package");
+        assert_eq!(parse_marker(""), "package");
+        assert_eq!(parse_marker(&format!("installer={}", "a".repeat(33))), "package");
+        let arch = if cfg!(target_arch = "aarch64") { ("arm64", "aarch64") } else { ("amd64", "x86_64") };
+        assert_eq!(package_asset("deb", "1.2.3").unwrap(), format!("rhizome_1.2.3_{}.deb", arch.0));
+        assert_eq!(package_asset("rpm", "1.2.3").unwrap(), format!("rhizome-1.2.3.{}.rpm", arch.1));
+        assert_eq!(package_asset("pkg", "1.2.3").unwrap(), "rhizome-1.2.3.pkg");
+        assert_eq!(package_asset("msi", "1.2.3").unwrap(), "rhizome-1.2.3-x64.msi");
+        assert_eq!(package_asset("package", "1.2.3"), None);
+        assert!(package_hint("deb", Some("1.2.3")).contains("sudo apt install ./rhizome_1.2.3_"));
+        assert!(package_hint("rpm", None).contains("sudo dnf install ./rhizome-<version>."));
+        assert!(package_hint("msi", Some("1.2.3")).contains("rhizome-1.2.3-x64.msi"));
+        assert!(package_hint("pkg", Some("1.2.3")).contains("rhizome-1.2.3.pkg"));
+        assert!(package_hint("package", None).starts_with("installed by a package"));
     }
 
     #[test]
