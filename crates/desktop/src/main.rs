@@ -184,7 +184,9 @@ mod tests {
 
     /// The real context (tauri.conf.json, capabilities/main.json) on the mock runtime: no window.
     fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
-        let app = super::builder::<MockRuntime>().build(super::context()).unwrap();
+        // No default macOS menu: muda builds it with AppKit, which only works on the main thread,
+        // and tests run on worker threads.
+        let app = super::builder::<MockRuntime>().enable_macos_default_menu(false).build(super::context()).unwrap();
         let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
         (app, w)
     }
