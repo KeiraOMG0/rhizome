@@ -1,6 +1,7 @@
 ---
 // The 404 page: self-contained (own small inline style, no header, footer or scripts), so it
-// works from any path. Links are root-absolute for the same reason.
+// works from any path the server answers with it (/nope, /docs/nope): nothing is loaded
+// relative to the address. Links and the icon are root-absolute for the same reason.
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -21,6 +22,8 @@
   .code { font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; color: var(--accent); margin: 0 0 8px; }
   h1 { margin: 0 0 12px; font-size: 1.8rem; line-height: 1.2; }
   p { color: var(--muted); }
+  .links { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 4px 16px; margin: 0; padding: 0; list-style: none; }
+  .links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
   a { color: var(--accent); text-underline-offset: 3px; }
   .btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; border-radius: 6px; font-weight: 650; text-decoration: none; border: 1px solid var(--border); color: var(--text); }
@@ -32,7 +35,15 @@
 <main>
   <p class="code">{'{"error":"NOT_FOUND"}'}</p>
   <h1>This page does not exist</h1>
-  <p>The address may be mistyped, or the page has moved. The site has a few pages: <a href="/features">Features</a>, <a href="/install">Install</a>, <a href="/safety">Safety</a> and the <a href="/faq">FAQ</a>. The documentation lives in the repository.</p>
+  <p>The address may be mistyped, or the page has moved. Try one of these:</p>
+  <ul class="links">
+    <li><a href="/">Home</a></li>
+    <li><a href="/install">Installation</a></li>
+    <li><a href="/features">Features</a></li>
+    <li><a href="/safety">Safety</a></li>
+    <li><a href="/faq">FAQ</a></li>
+    <li><a href="/docs">Documentation</a></li>
+  </ul>
   <div class="row">
     <a class="btn btn-primary" href="/">Rhizome home</a>
     <a class="btn" href="https://github.com/KeiraOMG0/rhizome">Rhizome on GitHub</a>
