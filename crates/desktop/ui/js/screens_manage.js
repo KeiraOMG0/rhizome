@@ -124,14 +124,12 @@ function appDetail(/** @type {HTMLElement} */ box, /** @type {string} */ pkg, /*
     const name = (/** @type {any} */ r) => r.name || r.permission;
     set(
       body,
+      h("p", { class: "muted" }, `${rows.length} requested, ${rows.filter((/** @type {any} */ r) => r.granted).length} granted. Only runtime (dangerous) permissions can be granted or revoked; the phone refuses the others.`),
       table(rows, {
         actions: (r) =>
-          r.runtime === false
-            ? null
-            : [
-                h("button", { class: "small", onclick: () => act(`Grant ${name(r)} to ${pkg}?`, ["apps", "perm-grant", pkg, name(r)]) }, "Grant"),
-                h("button", { class: "small", onclick: () => act(`Revoke ${name(r)} from ${pkg}?`, ["apps", "perm-revoke", pkg, name(r)]) }, "Revoke"),
-              ],
+          r.granted
+            ? h("button", { class: "small", onclick: () => act(`Revoke ${name(r)} from ${pkg}?`, ["apps", "perm-revoke", pkg, name(r)]) }, "Revoke")
+            : h("button", { class: "small", onclick: () => act(`Grant ${name(r)} to ${pkg}?`, ["apps", "perm-grant", pkg, name(r)]) }, "Grant"),
       }),
     );
   }
@@ -162,16 +160,16 @@ export const files = {
         render: (v) => [
           v.resolved_path ? h("p", { class: "muted" }, `${v.path} -> ${v.resolved_path}`) : null,
           v.truncated ? h("p", { class: "status-warn" }, `Showing ${v.entries.length} of ${v.total} entries.`) : null,
-          table(v.entries || [], {
+          table((v.entries || []).map((/** @type {any} */ e) => (e.symlink_target ? { ...e, name: `${e.name} -> ${e.symlink_target}`, file: e.name } : { ...e, file: e.name })), {
             cols: ["name", "type", "size", "permissions", "owner", "group", "mtime_ms"],
-            onRow: (e) => (e.type === "dir" || (e.type === "symlink" && !e.error) ? go(join(cwd, e.name)) : stat(join(cwd, e.name))),
+            onRow: (e) => (e.type === "dir" ? go(join(cwd, e.file)) : e.type === "symlink" && !e.error ? openLink(join(cwd, e.file)) : stat(join(cwd, e.file))),
             actions: (e) => [
-              e.type === "file" || e.type === "symlink" ? h("button", { class: "small", onclick: () => pull(join(cwd, e.name), e.name, e.type === "symlink") }, "Pull") : null,
-              h("button", { class: "small", onclick: () => stat(join(cwd, e.name)) }, "Stat"),
-              h("button", { class: "small", onclick: () => rename(join(cwd, e.name)) }, "Move"),
-              h("button", { class: "small", onclick: () => chmod(join(cwd, e.name), e.mode) }, "Chmod"),
-              h("button", { class: "small", onclick: () => chown(join(cwd, e.name)) }, "Chown"),
-              h("button", { class: "small danger", onclick: () => rm(join(cwd, e.name), e.type === "dir") }, "Delete"),
+              e.type === "file" ? h("button", { class: "small", onclick: () => pull(join(cwd, e.file), e.file, false) }, "Pull") : null,
+              h("button", { class: "small", onclick: () => stat(join(cwd, e.file)) }, "Stat"),
+              h("button", { class: "small", onclick: () => rename(join(cwd, e.file)) }, "Move"),
+              h("button", { class: "small", onclick: () => chmod(join(cwd, e.file), e.mode) }, "Chmod"),
+              h("button", { class: "small", onclick: () => chown(join(cwd, e.file)) }, "Chown"),
+              h("button", { class: "small danger", onclick: () => rm(join(cwd, e.file), e.type === "dir") }, "Delete"),
             ],
             empty: "Empty directory.",
           }),
@@ -180,6 +178,16 @@ export const files = {
     };
     const refresh = () => go(cwd);
     const stat = (/** @type {string} */ p) => runInto(msg, ["fs", "stat", p]);
+    // A symlink: open it when it leads to a folder; otherwise show what it is (and offer Pull).
+    const openLink = async (/** @type {string} */ p) => {
+      try {
+        await cli(["fs", "ls", p]);
+        go(p);
+      } catch {
+        await stat(p);
+        msg.append(h("div", { class: "row" }, h("button", { class: "small", onclick: () => pull(p, p.split("/").pop() || "file", true) }, "Pull the file it points to")));
+      }
+    };
     const pull = async (/** @type {string} */ p, /** @type {string} */ name, /** @type {boolean} */ link) => {
       const dest = await pick("save", { title: "Save as", name });
       if (!dest) return;
@@ -279,7 +287,7 @@ export const grants = {
         h("h2", null, "Waiting for approval"),
         table(v.pending || [], { empty: "No app is waiting.", actions: (r) => [h("button", { class: "small primary", onclick: () => grant(r.package, (r.requested_capabilities || []).join(",")) }, "Grant requested"), h("button", { class: "small", onclick: () => grant(r.package, "") }, "Grant default")] }),
         h("h2", null, "Decisions"),
-        table(v.grants || [], { empty: "No app has a decision yet.", cols: ["package", "uid", "decision", "capabilities", "decided_at_ms"], actions: (r) => h("button", { class: "small danger", onclick: () => revoke(r.package) }, "Revoke") }),
+        table(v.grants || [], { empty: "No app has a decision yet.", cols: ["package", "uid", "decision", "capabilities", "decided_at_ms"], onRow: (r) => set(msg, h("div", { class: "card" }, h("h2", null, r.package), kv(r))), actions: (r) => h("button", { class: "small danger", onclick: () => revoke(r.package) }, "Revoke") }),
       );
     };
     set(
@@ -332,6 +340,7 @@ export const modules = {
           table((v && v.modules) || [], {
             cols: ["package", "name", "version_name", "state", "problem", "granted_capabilities", "has_root_worker", "root_enabled"],
             empty: "No Rhizome modules installed (the Store installs them).",
+            onRow: (m) => set(msg, h("div", { class: "card" }, h("h2", null, m.name || m.package), kv(m))),
             actions: (m) => [
               h("button", { class: "small primary", onclick: () => enable(m) }, "Enable"),
               h("button", { class: "small", onclick: () => disable(m) }, "Disable"),
@@ -340,7 +349,7 @@ export const modules = {
             ],
           }),
       });
-    set(el, header("Modules", "Rhizome's APK modules (not the root module): enable with chosen capabilities, disable, call their operations, read their worker logs.", "rhizome modules / mod / logs module"), h("div", { class: "row" }, h("button", { class: "primary", onclick: load }, "Refresh")), msg, out);
+    set(el, header("Modules", "Rhizome's APK modules (not the root module): enable with chosen capabilities, disable, call their operations, read their worker logs. Click a module for every detail.", "rhizome modules / mod / logs module"), h("div", { class: "row" }, h("button", { class: "primary", onclick: load }, "Refresh")), msg, out);
     load();
   },
 };
@@ -363,7 +372,7 @@ export const store = {
           render: (b) => {
             const q = field("Search", { size: 30 });
             const out = h("div");
-            const go = () => runInto(out, q.input.value.trim() ? ["store", "search", q.input.value.trim()] : ["store", "search"], { render: (v) => table(Array.isArray(v) ? v : (v && (v.modules || v.results)) || [], { empty: "Nothing found (add a repository first).", actions: (m) => [h("button", { class: "small", onclick: () => runInto(msg, ["store", "info", m.package]) }, "Info"), h("button", { class: "small primary", onclick: () => install(m.package) }, "Install")] }) });
+            const go = () => runInto(out, q.input.value.trim() ? ["store", "search", q.input.value.trim()] : ["store", "search"], { onError: (/** @type {any} */ e) => (e && e.error === "NOT_FOUND" && /no repositories/.test(e.reason || "") ? h("p", { class: "muted" }, "No repositories yet: add one on the Repositories tab.") : null), render: (v) => table(Array.isArray(v) ? v : (v && (v.modules || v.results)) || [], { empty: "Nothing found (add a repository first).", actions: (m) => [h("button", { class: "small", onclick: () => runInto(msg, ["store", "info", m.package]) }, "Info"), h("button", { class: "small primary", onclick: () => install(m.package) }, "Install")] }) });
             q.input.addEventListener("keydown", (e) => e.key === "Enter" && go());
             set(b, h("div", { class: "row" }, q.label, h("button", { class: "primary", onclick: go }, "Search")), out);
             go();
@@ -373,7 +382,7 @@ export const store = {
           name: "Updates",
           render: (b) => {
             const out = h("div");
-            const load = () => runInto(out, ["store", "updates"], { render: (v) => table(Array.isArray(v) ? v : (v && (v.updates || v.modules)) || [], { empty: "Everything is up to date.", actions: (m) => h("button", { class: "small primary", onclick: () => update([m.package]) }, "Update") }) });
+            const load = () => runInto(out, ["store", "updates"], { onError: (/** @type {any} */ e) => (e && e.error === "NOT_FOUND" && /no repositories/.test(e.reason || "") ? h("p", { class: "muted" }, "No repositories yet: add one on the Repositories tab.") : null), render: (v) => table(Array.isArray(v) ? v : (v && (v.updates || v.modules)) || [], { empty: "Everything is up to date.", actions: (m) => h("button", { class: "small primary", onclick: () => update([m.package]) }, "Update") }) });
             set(b, h("div", { class: "row" }, h("button", { onclick: load }, "Check"), h("button", { class: "primary", onclick: () => update([]) }, "Update all")), out);
             load();
           },
@@ -476,6 +485,7 @@ export const backup = {
             const noStop = checkbox("Don't force-stop", false);
             const sys = checkbox("Allow system apps", false);
             const user = field("User", { type: "number", value: "0", style: "width:60px" });
+            const level = select("Compression", ["", "0", "1", "3", "6", "9"], "");
             const go = async () => {
               const dir = await pick("dir", { title: "Folder for the archives" });
               if (!dir) return;
@@ -486,9 +496,10 @@ export const backup = {
               if (cache.input.checked) args.push("--include-cache");
               if (noStop.input.checked) args.push("--no-stop");
               if (sys.input.checked) args.push("--allow-system");
+              if (level.input.value) args.push("--level", level.input.value);
               runInto(out, args);
             };
-            set(b, h("div", { class: "row" }, pkgs.label, allUser.label), h("div", { class: "row" }, ext.label, obb.label, cache.label, noStop.label, sys.label, user.label), h("div", { class: "row" }, h("button", { class: "primary", onclick: go }, "Back up to folder ...")), out);
+            set(b, h("div", { class: "row" }, pkgs.label, allUser.label), h("div", { class: "row" }, ext.label, obb.label, cache.label, noStop.label, sys.label, user.label, level.label), h("div", { class: "row" }, h("button", { class: "primary", onclick: go }, "Back up to folder ...")), out);
           },
         },
         {

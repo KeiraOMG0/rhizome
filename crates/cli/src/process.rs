@@ -130,12 +130,16 @@ fn sort(ps: &mut Vec<&v1::Process>, key: SortKey, cpu: Option<&BTreeMap<i32, f64
     }
 }
 
-fn print_tree(all: &[v1::Process], root: i32, filter: Option<&str>) {
+/// The processes `process tree` shows, in tree order with their depth: everything below `root`
+/// (0 = the whole tree; the root itself first), and with a filter only matching processes and
+/// their ancestors.
+fn tree_rows<'a>(all: &'a [v1::Process], root: i32, filter: Option<&str>) -> Vec<(&'a v1::Process, usize)> {
     let mut kids: BTreeMap<i32, Vec<&v1::Process>> = BTreeMap::new();
     for p in all {
-        kids.entry(p.ppid).or_default().push(p);
+        if p.pid != p.ppid {
+            kids.entry(p.ppid).or_default().push(p);
+        }
     }
-    // With a filter: show matching processes and their ancestors.
     let by_pid: BTreeMap<i32, &v1::Process> = all.iter().map(|p| (p.pid, p)).collect();
     let mut keep = std::collections::BTreeSet::new();
     for p in all.iter().filter(|p| matches(p, filter)) {
@@ -147,23 +151,30 @@ fn print_tree(all: &[v1::Process], root: i32, filter: Option<&str>) {
             cur = by_pid.get(&c.ppid).copied();
         }
     }
-    fn walk(pid: i32, depth: usize, kids: &BTreeMap<i32, Vec<&v1::Process>>, keep: &std::collections::BTreeSet<i32>) {
+    fn walk<'a>(pid: i32, depth: usize, kids: &BTreeMap<i32, Vec<&'a v1::Process>>, keep: &std::collections::BTreeSet<i32>, out: &mut Vec<(&'a v1::Process, usize)>) {
         for c in kids.get(&pid).map(Vec::as_slice).unwrap_or(&[]) {
-            if !keep.contains(&c.pid) {
-                continue;
+            if keep.contains(&c.pid) {
+                out.push((c, depth));
+                walk(c.pid, depth + 1, kids, keep, out);
             }
-            println!("{:>6} {:>6} {:>7}  {}{}", c.pid, c.uid, mem(c.rss_kb), "  ".repeat(depth), clip(&display_name(c), 70));
-            walk(c.pid, depth + 1, kids, keep);
         }
     }
-    println!("{:>6} {:>6} {:>7}  Tree", "PID", "UID", "RSS");
+    let mut out = Vec::new();
     if root != 0 {
-        if let Some(p) = by_pid.get(&root) {
-            println!("{:>6} {:>6} {:>7}  {}", p.pid, p.uid, mem(p.rss_kb), clip(&display_name(p), 70));
-            keep.insert(root);
+        match by_pid.get(&root) {
+            Some(p) => out.push((*p, 0)),
+            None => return out,
         }
     }
-    walk(root, if root != 0 { 1 } else { 0 }, &kids, &keep);
+    walk(root, out.len(), &kids, &keep, &mut out);
+    out
+}
+
+fn print_tree(rows: &[(&v1::Process, usize)]) {
+    println!("{:>6} {:>6} {:>7}  Tree", "PID", "UID", "RSS");
+    for (p, depth) in rows {
+        println!("{:>6} {:>6} {:>7}  {}{}", p.pid, p.uid, mem(p.rss_kb), "  ".repeat(*depth), clip(&display_name(p), 70));
+    }
 }
 
 pub fn run(cli: &Cli, adb: &AdbServer, cmd: &ProcessCmd, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
@@ -196,10 +207,22 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &ProcessCmd, timeout: Duration, log:
         }
         ProcessCmd::Tree { pid, filter } => {
             let all = list(&mut c, log)?;
+            let rows = tree_rows(&all, pid.unwrap_or(0), filter.as_deref());
+            if pid.is_some_and(|p| p != 0) && rows.is_empty() {
+                return Err(ApiError::new(ErrorCode::NotFound, "process.list", "no such process").target(pid.unwrap_or(0).to_string()));
+            }
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&all.iter().map(|p| row(p, None)).collect::<Vec<_>>()).unwrap());
+                let json: Vec<_> = rows
+                    .iter()
+                    .map(|(p, depth)| {
+                        let mut r = serde_json::to_value(row(p, None)).unwrap_or_default();
+                        r["depth"] = serde_json::json!(depth);
+                        r
+                    })
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&json).unwrap());
             } else {
-                print_tree(&all, pid.unwrap_or(0), filter.as_deref());
+                print_tree(&rows);
             }
         }
         ProcessCmd::Info { pid } => {
@@ -270,4 +293,25 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: &ProcessCmd, timeout: Duration, log:
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(pid: i32, ppid: i32, name: &str) -> v1::Process {
+        v1::Process { pid, ppid, name: name.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn tree_rows_root_and_filter() {
+        let all = vec![p(1, 0, "init"), p(2, 0, "kthreadd"), p(10, 1, "zygote"), p(11, 10, "com.app"), p(12, 10, "other"), p(20, 2, "kworker")];
+        let pids = |rows: Vec<(&v1::Process, usize)>| rows.iter().map(|(p, d)| (p.pid, *d)).collect::<Vec<_>>();
+        assert_eq!(pids(tree_rows(&all, 0, None)), vec![(1, 0), (10, 1), (11, 2), (12, 2), (2, 0), (20, 1)]);
+        assert_eq!(pids(tree_rows(&all, 10, None)), vec![(10, 0), (11, 1), (12, 1)]);
+        // A filter keeps matches and their ancestors.
+        assert_eq!(pids(tree_rows(&all, 0, Some("com.app"))), vec![(1, 0), (10, 1), (11, 2)]);
+        assert_eq!(pids(tree_rows(&all, 10, Some("other"))), vec![(10, 0), (12, 1)]);
+        assert!(tree_rows(&all, 99, None).is_empty());
+    }
 }

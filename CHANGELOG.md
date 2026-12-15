@@ -100,6 +100,31 @@ Fixed:
   settings page, where the network switches are.
 - Manager, No-root mode: when Shizuku denies access, the manager says so and offers **Open
   Shizuku**. Before, the screen silently went back to "Allow in Shizuku".
+- Rhizome Desktop, found by comparing every screen with the CLI on a real phone:
+  - The Terminal never opened: xterm.js failed to load under the app's frozen `Object.prototype`.
+    One line of the vendored xterm.js is patched; `freezePrototype` stays on.
+  - Values show in units: dates instead of epoch milliseconds, KiB/MiB/GiB instead of bytes and
+    kB, °C, mA and MHz. Daemon log lines get a date, and multi-line text (the Boot report's logs)
+    keeps its lines.
+  - Live views (Performance, Processes › Live CPU, Logs › Follow) no longer blank out to a
+    spinner on every refresh. Follow keeps your scroll position unless you are at the end.
+  - Processes › Tree: **Below pid** and **Filter** work.
+  - Files: symlinks show their target. Clicking a link to a file shows its metadata (and offers
+    Pull) instead of failing with "not a directory", and links to folders no longer offer Pull.
+  - Apps › Permissions: Grant on permissions that aren't granted, Revoke on granted ones.
+  - Shown now: capability operations, module and app-access details (click a row), the Settings
+    notes and allowed values, more Performance fields (irq, running tasks, cached/buffers/zram,
+    PSI full, GPU max frequency, core min/max).
+  - New options: Processes Live CPU interval and rows, Boot report KiB per log (`--max-bytes`),
+    backup Compression (`--level`).
+  - Device › sources asks before **Set chain** / **Reset topic**. With no repositories, the Store
+    says to add one instead of showing a NOT_FOUND error. The Overview no longer calls its
+    read-only session's capabilities "granted to this computer".
+- CLI: `process tree --json` ignored `--pid` and `--filter` and always printed every process. It
+  now prints the same subtree as the text output, in tree order, with a `depth` field.
+- `device network` reported 0 rx/tx bytes for every interface on Android 16:
+  `TrafficStats.getRxBytes(iface)` answers 0 for the helper. The helper now falls back to the
+  kernel's counters (sysfs, then `/proc/net/dev`).
 
 ## v0.13.1 (2026-12-11)
 

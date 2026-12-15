@@ -800,6 +800,50 @@ final class Diag {
         } catch (Throwable ignored) {
             // unavailable on this release: left 0
         }
+        // Newer releases answer 0 (or UNSUPPORTED, -1) for other apps' callers: read the kernel's
+        // counters instead, sysfs first, then /proc/net/dev.
+        if (r[0] <= 0 && r[1] <= 0) {
+            long rx = sysfsLong("/sys/class/net/" + iface + "/statistics/rx_bytes");
+            long tx = sysfsLong("/sys/class/net/" + iface + "/statistics/tx_bytes");
+            if (rx < 0 && tx < 0) {
+                long[] d = procNetDev(iface);
+                rx = d[0];
+                tx = d[1];
+            }
+            r[0] = Math.max(rx, 0);
+            r[1] = Math.max(tx, 0);
+        }
+        return r;
+    }
+
+    private static long sysfsLong(String path) {
+        if (path.contains("..")) return -1;
+        try (BufferedReader r = new BufferedReader(new FileReader(path))) {
+            String l = r.readLine();
+            return l == null ? -1 : Long.parseLong(l.trim());
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** rx and tx bytes of one interface from /proc/net/dev ("  wlan0: rx_bytes packets ... tx_bytes ..."). */
+    static long[] procNetDev(String iface) {
+        long[] r = {-1, -1};
+        try (BufferedReader in = new BufferedReader(new FileReader("/proc/net/dev"))) {
+            String l;
+            while ((l = in.readLine()) != null) {
+                int c = l.indexOf(':');
+                if (c < 0 || !l.substring(0, c).trim().equals(iface)) continue;
+                String[] f = l.substring(c + 1).trim().split("\\s+");
+                if (f.length >= 9) {
+                    r[0] = Long.parseLong(f[0]);
+                    r[1] = Long.parseLong(f[8]);
+                }
+                break;
+            }
+        } catch (Throwable ignored) {
+            // left -1
+        }
         return r;
     }
 

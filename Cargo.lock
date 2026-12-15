@@ -2906,7 +2906,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-cli"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "clap",
  "flate2",
@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-core"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "flate2",
  "prost",
@@ -2936,7 +2936,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-daemon"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "libc",
  "prost",
@@ -2950,7 +2950,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-desktop"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "clap",
  "rhizome-cli",
@@ -2965,7 +2965,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-protocol"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -2974,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "rhizome-store"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",

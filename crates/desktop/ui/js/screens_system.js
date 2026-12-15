@@ -45,7 +45,10 @@ export const settings = {
           { class: "card" },
           kv({ config_path: v.config_path, writable: v.writable, live_apply: v.live_apply, watching: v.watching, restart_required: v.restart_required, reload_pending: v.reload_pending, problems: v.problems, changed_key: v.changed_key, applied: v.applied }),
         ),
-        table(v.settings || [], { cols: ["key", "value", "running", "default", "class", "applies", "description"], actions: editor }),
+        table(
+          (v.settings || []).map((/** @type {any} */ s) => ({ ...s, about: [s.description, s.note, s.allowed ? `Allowed: ${s.allowed}` : "", s.set_in_file === false ? "Not set in the config file (default in use)." : ""].filter(Boolean).join("\n") })),
+          { cols: ["key", "value", "running", "default", "class", "applies", "about"], actions: editor },
+        ),
       );
     };
     const load = async () => draw(await runInto(msg, ["settings"], { render: () => "" }));
@@ -207,8 +210,13 @@ export const rescue = {
             const out = h("div");
             const prev = field("Boot", { type: "number", value: "0", min: "0", max: "5", style: "width:60px", title: "0 = this boot, 1 = the previous one" });
             const kmsg = checkbox("Last kernel log", false);
-            const go = () => runInto(out, ["boot", "--previous", prev.input.value || "0", ...(kmsg.input.checked ? ["--kmsg"] : [])]);
-            set(b, h("div", { class: "row" }, prev.label, kmsg.label, h("button", { class: "primary", onclick: go }, "Show")), out);
+            const max = field("KiB per log", { type: "number", min: "1", max: "1024", placeholder: "64", style: "width:70px", title: "How much of the end of each log to show (--max-bytes)" });
+            const go = () => {
+              const args = ["boot", "--previous", prev.input.value || "0", ...(kmsg.input.checked ? ["--kmsg"] : [])];
+              if (max.input.value.trim()) args.push("--max-bytes", String(Math.round(Number(max.input.value) * 1024)));
+              runInto(out, args);
+            };
+            set(b, h("div", { class: "row" }, prev.label, kmsg.label, max.label, h("button", { class: "primary", onclick: go }, "Show")), out);
             go();
           },
         },

@@ -70,7 +70,9 @@ GitHub instead.
 
 Every CLI command is reachable from the app except `shell` (the app has its own terminal) and
 `update install` (the app updates itself). The left column is the CLI; status **done** means the
-screen runs that command with its options and has been tried on the emulator rig.
+screen runs that command with its options and has been tried on the emulator rig. On
+2026-12-15 every read-only screen was also compared value by value with the CLI's `--json` output
+on a real phone (Pixel 8 Pro, KernelSU); the rows below reflect what that found and fixed.
 
 | CLI | Screen | Status |
 |---|---|---|
@@ -78,22 +80,22 @@ screen runs that command with its options and has been tried on the emulator rig
 | `device info` | Overview | done |
 | `device security / props / mounts / services / battery / thermal / display / storage / network` | Device (one tab per topic) | done |
 | `device sources` | Device › Sources | done |
-| `capabilities` | Capabilities; Overview (summary) | done |
+| `capabilities` | Capabilities (click a row for its operations); Overview (the detected list) | done |
 | `users` | Users | done |
-| `perf` (snapshot, `--top N`) | Performance › Snapshot (cards and tables; **Live** repeats it) | done |
-| `perf watch` | Performance › Snapshot › Live (each refresh is `perf watch --count 1`) | done |
-| `perf trace` | Performance › Trace (Perfetto; saves the trace with a file dialog) | done |
+| `perf` (`--top N`) | Performance › Snapshot. The app runs `perf watch --count 1 --interval 500ms --top N` (the same sample `perf` prints, as JSON); cards and tables | done |
+| `perf watch` | Performance › Snapshot › Live (each refresh is `perf watch --count 1`; the old sample stays up until the new one arrives) | done |
+| `perf trace` (`--duration`, `--preset`, `--buffer-mb`) | Performance › Trace (Perfetto; saves the trace with a file dialog) | done; `--config FILE` (a custom Perfetto config) is CLI only |
 | `process list` | Processes › List (filter, sort, hide kernel threads; PID, name, package, uid, state, memory; Info shows the rest) | done |
-| `process tree` | Processes › Tree | done |
+| `process tree` (`--pid`, `--filter`) | Processes › Tree (below pid, filter) | done |
 | `process info` | Processes › Info button / row | done |
-| `process monitor` | Processes › Live CPU | done |
+| `process monitor` (`--interval`, `--top`, `--filter`) | Processes › Live CPU (every 1/2/5 s, rows) | done |
 | `process signal` | Processes › TERM / KILL (asks first, like `--confirm`) | done |
 | `apps list` (`--system`, `--user`) | Apps | done |
 | `apps info / storage` | Apps › row | done |
 | `apps permissions / perm-grant / perm-revoke` | Apps › row › Permissions | done |
 | `apps enable / disable / stop / uninstall` | Apps › row (dangerous ones ask first) | done |
 | `apps install` | Apps › Install APK (file dialog) | done |
-| `fs ls / stat` | Files | done |
+| `fs ls / stat` | Files (a symlink shows its target; clicking it opens the folder it leads to, or shows its metadata) | done |
 | `fs pull` | Files › row › Pull (save dialog) | done |
 | `fs push / mkdir / mv / chmod / chown / rm` | Files (asks first where the CLI wants `--confirm`) | done |
 | `grants` | App access | done |
@@ -104,27 +106,33 @@ screen runs that command with its options and has been tried on the emulator rig
 | `mod <package> <op>` | Modules › Call | done |
 | `logs module <package>` | Modules › Logs | done |
 | `store repos / add / remove` | Store › Repositories | done |
-| `store search / info / install` | Store › Search | done |
+| `store search / info / install` | Store › Search | done; `store info --repo` is CLI only |
 | `store updates / update` | Store › Updates | done |
 | `store repo keygen / build` | Store › Publish | done |
-| `backup` | Backup & restore › Back up (folder dialog) | done |
+| `backup` (`--level` and the other options) | Backup & restore › Back up (folder dialog; Compression = `--level`) | done |
 | `restore` | Backup & restore › Restore (asks first) | done |
 | `backup inspect` | Backup & restore › Inspect | done |
 | `settings` / `settings set` / `settings reload` | Settings (editor per key; dangerous keys ask first) | done |
 | `daemon restart` | Settings › Restart daemon | done |
-| `shell` / `shell --root` | Terminal (xterm.js, a real pty; ends when you leave the screen). The screen reads the daemon's running `terminal.enabled` / `terminal.root`: allowed sessions open without another prompt (switching the setting on was the consent), switched-off ones are greyed out with a pointer to Settings; if the settings can't be read, a root shell asks first | done (not the `shell` command itself) |
+| `shell` / `shell --root` | Terminal (xterm.js, a real pty; one line of the vendored xterm.js is patched to load under `freezePrototype`, see `ui/vendor/xterm/SOURCE.txt`; ends when you leave the screen). The screen reads the daemon's running `terminal.enabled` / `terminal.root`: allowed sessions open without another prompt (switching the setting on was the consent), switched-off ones are greyed out with a pointer to Settings; if the settings can't be read, a root shell asks first | done (not the `shell` command itself) |
 | `shell -c COMMAND` | Terminal (type it) | covered by Terminal |
 | `shizuku status / apps / allow / deny / revoke / enable / disable / mode / prefer` | Shizuku | done |
 | `manager advanced [status/on/off] [--caps]` | Manager app › Advanced mode | done |
 | `manager network [status/allow]` | Manager app › Network access | done |
 | `noroot start [--from] / stop [--purge] / status` | No-root mode | done |
 | `rescue status / disable-modules / restore / killswitch` (`--offline`) | Boot & rescue › Rescue | done |
-| `boot` (`--previous`, `--kmsg`) | Boot & rescue › Boot report | done |
-| `install-module` (built-in, zip or release, `--download`, `--provider`, `--allow-downgrade`, `--dry-run`) | Install module: **Built-in** / **Local zip** / **Use a release**, dry run, then a dialog, then install, then the reboot question | done (on the emulator only the dry run and the reboot call; the install itself is the CLI's tested code) |
+| `boot` (`--previous`, `--kmsg`, `--max-bytes`) | Boot & rescue › Boot report (KiB per log = `--max-bytes`) | done |
+| `install-module` (built-in, zip or release, `--download`, `--provider`, `--force`, `--dry-run`) | Install module: **Built-in** / **Local zip** / **Use a release**, dry run, then a dialog, then install, then the reboot question | done (on the emulator only the dry run and the reboot call; the install itself is the CLI's tested code) |
 | `report` (`-o FILE`) | Bug report (save dialog) | done |
 | `update check` | About & updates › Show the latest release | done |
 | `update install` | About & updates › Check for updates / Install (the app replaces itself, not the CLI) | done (no release with desktop assets exists yet, so not end-to-end) |
 | `--timeout`, `--device` | device picker; About › Daemon wait | done |
+
+Values: the app shows the CLI's JSON with units converted from the key's suffix: `_ms` points in
+time as local date and time (durations such as `cpu_ms` as lengths of time), `_bytes`, `_kb` and
+`size` as KiB/MiB/GiB, `_khz` as MHz, `_ua` as mA, `_decicelsius` / `_millicelsius` as °C; the
+heading drops the suffix. Daemon log lines get their epoch-ms prefix as a date. Multi-line text
+keeps its lines.
 
 Confirmations: wherever the CLI wants `--confirm` (or `--yes`) the app shows a dialog that names
 the command it is going to run, and only then adds the flag. The app never adds it on its own.

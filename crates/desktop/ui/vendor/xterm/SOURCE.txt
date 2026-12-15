@@ -1,5 +1,6 @@
-xterm.js for Rhizome Desktop's terminal screen, copied unmodified from the npm packages below
-(only the trailing sourceMappingURL comments removed). MIT license: LICENSE (both packages are
+xterm.js for Rhizome Desktop's terminal screen, copied from the npm packages below with two
+changes: the trailing sourceMappingURL comments are removed, and one line of xterm.js is patched
+(see "Patch" below). MIT license: LICENSE (both packages are
 from the xterm.js project, same license). The page loads them as plain scripts (globals Terminal
 and FitAddon); nothing is fetched at run time.
 
@@ -9,6 +10,14 @@ and FitAddon); nothing is fetched at run time.
 @xterm/addon-fit 0.11.0 https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.11.0.tgz
   integrity sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g==
   files: lib/addon-fit.js -> addon-fit.js
+
+Patch: the app runs with Tauri's freezePrototype (Object.prototype frozen), and in strict mode
+assigning a property that Object.prototype has as read-only throws. xterm.js does that once, in
+KeyCodeUtils (`e.toString=function(e){return n.keyCodeToStr(e)}`), so the whole file failed to
+load. That assignment is replaced with
+`Object.defineProperty(e,"toString",{value:function(e){return n.keyCodeToStr(e)},writable:!0,enumerable:!0,configurable:!0})`,
+which does the same without touching the prototype. Re-apply it on update (search `.toString=`
+and any other assignment of an Object.prototype name).
 
 To update: download the new tarballs, check their integrity against the npm registry, copy the
 same files, update this file and the versions in docs/DESKTOP.md.

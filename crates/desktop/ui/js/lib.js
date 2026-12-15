@@ -123,12 +123,62 @@ export function show(/** @type {any} */ v) {
   if (v === null || v === undefined || v === "") return "-";
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (typeof v === "number" && !Number.isInteger(v)) return String(Math.round(v * 100) / 100);
-  if (Array.isArray(v)) return v.every((x) => typeof x !== "object" || x === null) ? v.join(", ") : JSON.stringify(v);
+  if (Array.isArray(v)) return !v.length ? "-" : v.every((x) => typeof x !== "object" || x === null) ? v.join(", ") : JSON.stringify(v);
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
 
-const title = (/** @type {string} */ k) => k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+/** A local date and time for epoch milliseconds. */
+export function when(/** @type {number} */ ms) {
+  const d = new Date(ms);
+  const p = (/** @type {number} */ n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/** A duration in milliseconds, readable. */
+export function duration(/** @type {number} */ ms) {
+  if (ms < 1000) return `${ms} ms`;
+  const s = ms / 1000;
+  if (s < 60) return `${s.toFixed(1)} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ${Math.round(s % 60)} s`;
+  const hrs = Math.floor(m / 60);
+  return hrs < 48 ? `${hrs} h ${m % 60} min` : `${Math.floor(hrs / 24)} d ${hrs % 24} h`;
+}
+
+// `_ms` keys that are lengths of time; every other `_ms` key is a point in time (epoch ms, 0 = none).
+const DURATION = /(^|_)(cpu|duration|elapsed|since_boot|window|uptime|interval|timeout|wait)(_|$)/;
+
+/** Unit suffixes in the CLI's JSON and how to show them (headings drop the suffix, see `title`). */
+const UNITS = /** @type {[RegExp, (v: number, k: string) => string][]} */ ([
+  [/_bytes_per_s$/, (v) => `${bytes(v)}/s`],
+  [/(_bytes|^size)$/, (v) => bytes(v)],
+  [/_kb$/, (v) => bytes(v * 1024)],
+  [/_ms$/, (v, k) => (DURATION.test(k) ? (v < 0 ? "-" : duration(v)) : v > 0 ? when(v) : "-")],
+  [/^(b?time)_s$/, (v) => (v > 0 ? when(v * 1000) : "-")],
+  [/_khz$/, (v) => `${Math.round(v / 1000)} MHz`],
+  [/_ua$/, (v) => `${Math.round(v / 1000)} mA`],
+  [/_mv$/, (v) => `${v} mV`],
+  [/_mw$/, (v) => `${Math.round(v)} mW`],
+  [/_decicelsius$/, (v) => `${(v / 10).toFixed(1)} °C`],
+  [/_millicelsius$/, (v) => `${(v / 1000).toFixed(1)} °C`],
+]);
+
+/** A value shown under its key: numbers with a unit suffix converted, multi-line text kept, else {@link show}. */
+export function cell(/** @type {string} */ k, /** @type {any} */ v) {
+  if (typeof v === "number" && isFinite(v)) for (const [re, f] of UNITS) if (re.test(k)) return f(v, k);
+  if (typeof v === "string" && v.includes("\n")) return h("pre", null, v);
+  return show(v);
+}
+
+/** A key as a heading: "temperature_decicelsius" -> "Temperature". */
+const title = (/** @type {string} */ k) =>
+  k
+    .replace(/_bytes_per_s$/, "_per_s")
+    .replace(/_(bytes|kb|ms|ua|mv|mw|khz|decicelsius|millicelsius)$/, "")
+    .replace(/^(b?time)_s$/, "$1")
+    .replace(/_/g, " ")
+    .replace(/^./, (c) => c.toUpperCase());
 
 /**
  * A key/value table of an object (nested objects become nested tables).
@@ -143,12 +193,11 @@ export function kv(obj, skip = []) {
     .filter(([k]) => !skip.includes(k))
     .map(([k, v]) => {
       /** @type {any} */
-      let cell;
-      if (v && typeof v === "object" && !Array.isArray(v)) cell = kv(v);
-      else if (Array.isArray(v) && v.length && v.every((x) => x && typeof x === "object" && !Array.isArray(x))) cell = table(v);
-      else if (typeof v === "string" && v.includes("\n")) cell = h("pre", null, v);
-      else cell = show(v);
-      return h("tr", null, h("td", null, title(k)), h("td", null, cell));
+      let c;
+      if (v && typeof v === "object" && !Array.isArray(v)) c = kv(v);
+      else if (Array.isArray(v) && v.length && v.every((x) => x && typeof x === "object" && !Array.isArray(x))) c = table(v);
+      else c = cell(k, v);
+      return h("tr", null, h("td", null, title(k)), h("td", null, c));
     });
   return h("table", { class: "data kv" }, h("tbody", null, rows));
 }
@@ -168,7 +217,7 @@ export function table(rows, opts = {}) {
     h(
       "tr",
       { class: opts.onRow ? "clickable" : null, onclick: opts.onRow ? () => opts.onRow && opts.onRow(r) : null },
-      cols.map((c) => h("td", null, show(r[c]))),
+      cols.map((c) => h("td", null, cell(c, r[c]))),
       opts.actions ? h("td", { class: "actions", onclick: (/** @type {Event} */ e) => e.stopPropagation() }, opts.actions(r)) : null,
     ),
   );
@@ -205,12 +254,14 @@ export function errorBox(/** @type {any} */ e, /** @type {string[]} */ args = []
  * error. Returns the result, or undefined after an error.
  * @param {HTMLElement} out
  * @param {string[]} args
- * @param {{render?: (v: any) => any, quiet?: boolean, noDevice?: boolean, keep?: boolean}} [opts]
+ * @param {{render?: (v: any) => any, quiet?: boolean, noDevice?: boolean, keep?: boolean, refresh?: boolean, onError?: (e: any) => any}} [opts]
  */
 export async function runInto(out, args, opts = {}) {
   const prog = h("div", { class: "progress" });
   const spin = h("div", { class: "spinner" }, cmdline(args));
-  if (!opts.keep) set(out, spin, prog);
+  // refresh: a repeat of what is on screen (live views); keep it until the new result is in.
+  if (opts.refresh && out.childNodes.length) spin.remove();
+  else if (!opts.keep) set(out, spin, prog);
   else out.prepend(spin);
   try {
     const v = await cli(args, {
@@ -226,7 +277,10 @@ export async function runInto(out, args, opts = {}) {
     return v;
   } catch (e) {
     spin.remove();
-    if (opts.keep) out.prepend(errorBox(e, args));
+    // onError: something better to show for an expected error (e.g. an empty state), or nothing.
+    const alt = opts.onError && opts.onError(e);
+    if (alt) set(out, alt);
+    else if (opts.keep) out.prepend(errorBox(e, args));
     else set(out, errorBox(e, args), prog.textContent ? prog : null);
     return undefined;
   }
