@@ -1,11 +1,18 @@
 ---
-// A test-status tag. The label defaults to the standard wording for the kind.
+// A test-status tag: a dot plus words (never colour alone). The label defaults to the standard
+// wording for the kind. With `href` it is a link (the feature cards link to the maturity table).
 import { STATUS_LABELS, type StatusKind } from "../data/status";
 
 interface Props {
   kind: StatusKind;
   label?: string;
+  href?: string;
+  /** Extra link text after the label, e.g. "details". */
+  more?: string;
 }
-const { kind, label } = Astro.props;
+const { kind, label, href, more } = Astro.props;
+const text = label ?? STATUS_LABELS[kind];
 ---
-<span class={`status status-${kind}`}>{label ?? STATUS_LABELS[kind]}</span>
+{href
+  ? <a class={`status status-${kind} status-link`} href={href}><span>{text}{more && <span class="status-more"> · {more}</span>}</span></a>
+  : <span class={`status status-${kind}`}>{text}</span>}

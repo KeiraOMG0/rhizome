@@ -4,10 +4,7 @@ import Icon from "../components/Icon.astro";
 import FeatureCard from "../components/FeatureCard.astro";
 import Maturity from "../components/slots/Maturity.astro";
 import { FEATURE_GROUPS } from "../data/features";
-import { STATUS_LABELS, type StatusKind } from "../data/status";
 import { REPO } from "../data/site";
-
-const STATUS_KINDS: StatusKind[] = ["device", "emu", "wip"];
 
 // Phone screenshots: img/NAME.png (full size) with NAME-270.webp and NAME-540.webp.
 const SHOTS: { name: string; caption: string; alt: string }[] = [
@@ -109,12 +106,8 @@ const DOC_GROUPS: { title: string; docs: { file: string; title: string; note: st
     <div class="section-head">
       <p class="kicker">features</p>
       <h2 id="features-title">What it does today</h2>
-      <p>Each area is available in the CLI, Rhizome Desktop and the manager app. The tag on each card says how far it has been tested, straight from the project's status table.</p>
+      <p>Each area is available in the CLI, Rhizome Desktop and the manager app. The line at the foot of each card says how far it has been tested; the <a href="#maturity">maturity table</a> below has the details, generated from the project's status table.</p>
     </div>
-    <p class="legend-title" id="legend-title">How far each feature is tested</p>
-    <ul class="legend" aria-labelledby="legend-title">
-      {STATUS_KINDS.map((kind) => <li class={`status status-${kind}`}>{STATUS_LABELS[kind]}</li>)}
-    </ul>
     {FEATURE_GROUPS.map((group) => (
       <>
         <h3 class="group-title">{group.title}</h3>
