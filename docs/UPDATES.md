@@ -15,10 +15,29 @@ curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh
 ```
 
 Both scripts ([install.ps1](../install.ps1), [install.sh](../install.sh)) take the newest
-published release, check the CLI against its `SHA256SUMS.txt`, run `rhizome --version` on it and
-then put it in place; no admin or root needed. `RHIZOME_INSTALL_DIR` picks another folder,
-`RHIZOME_NO_PATH=1` (Windows) leaves PATH alone. They warn when another `rhizome` comes first on
-PATH or adb is missing. Uninstall: delete the folder (and the PATH entry).
+release (a full release before a pre-release: the newest pre-release only while no full release
+exists, or with `-Pre` / `--pre`), check every download against its `SHA256SUMS.txt`, run
+`rhizome --version` on the CLI and then put it in place; no admin or root needed.
+`RHIZOME_INSTALL_DIR` picks another folder, `RHIZOME_NO_PATH=1` (Windows) leaves PATH alone. They
+warn when another `rhizome` comes first on PATH or adb is missing. Uninstall: delete the folder
+(and the PATH entry). Options:
+
+| PowerShell | sh | What it does |
+|---|---|---|
+| `-Desktop` | `--desktop` | Also Rhizome Desktop. Windows: the `.msi` instead of the plain CLI (per user, no admin). Linux: the `.deb` (apt) or `.rpm` (dnf / zypper) with sudo, else the AppImage next to the CLI. macOS: the `.pkg` (`sudo installer`), which brings the CLI too. |
+| | `--appimage` | With `--desktop` on Linux: always the AppImage, no root. |
+| `-Phone` | `--phone` | Also download the root module zip and the manager APK (install with `rhizome install-module` or your root manager). |
+| `-DownloadOnly` | `--download-only` | Only download and check the files, install nothing. |
+| `-Dir DIR` | `--dir DIR` | Where downloaded files go (default: the current folder). |
+| `-Version X.Y.Z` | `--version X.Y.Z` | That release instead of the newest. |
+| `-Pre` | `--pre` | The newest release even if it is a pre-release. |
+
+Passing options to a piped script:
+
+```
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1))) -Desktop
+curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh -s -- --desktop
+```
 
 Or use an installer from the release: `rhizome-X.Y.Z-x64.msi` (Windows, per user),
 `rhizome-X.Y.Z.pkg` (macOS), `.deb` / `.rpm` (Linux): [INSTALL](INSTALL.md). A CLI installed that

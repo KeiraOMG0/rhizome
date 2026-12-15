@@ -59,6 +59,10 @@ irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1 | iex
 curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh
 ```
 
+They take the newest release (a full release before a pre-release) and also install Rhizome
+Desktop (`-Desktop` / `--desktop`), download the phone files (`-Phone` / `--phone`) or only
+download (`-DownloadOnly` / `--download-only`): [UPDATES](docs/UPDATES.md).
+
 Everything else from the [Releases](../../releases) page:
 
 | File | What it is |

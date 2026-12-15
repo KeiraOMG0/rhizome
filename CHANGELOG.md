@@ -6,6 +6,14 @@ module and the manager app of the same version.
 ## Unreleased
 
 New:
+- **The one-line installers do more**: `install.ps1` / `install.sh` prefer the newest full release
+  over a pre-release (the newest pre-release only while no full release exists, or with
+  `-Pre` / `--pre`), and take options: `-Desktop` / `--desktop` (Windows: the per-user .msi with
+  Rhizome Desktop; Linux: the .deb / .rpm with sudo, else the AppImage, `--appimage` to force it;
+  macOS: the .pkg), `-Phone` / `--phone` (the module zip and manager APK), `-DownloadOnly` /
+  `--download-only` with `-Dir` / `--dir`, and `-Version` / `--version`. Every download is checked
+  against the release's SHA256SUMS.txt. Tested on Windows and Ubuntu (WSL); the .msi, .deb/.rpm and
+  macOS .pkg paths are not run yet.
 - **Project website** (https://rhizome.idlesys.xyz): a static one-page site in `site/` (plain
   HTML and CSS, no build step, no remote fonts or trackers, relative links only so it
   works from any host) with how it works, features and their test status, screenshots, what's

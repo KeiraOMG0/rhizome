@@ -14,7 +14,7 @@ Pick one way per computer:
 | macOS 10.12+ (Apple silicon and Intel) | `rhizome-X.Y.Z.pkg` (universal) | `/usr/local/rhizome/`, linked as `/usr/local/bin/rhizome` | open the newer `.pkg` | `sudo rhizome-uninstall` |
 | Debian, Ubuntu, Mint, ... (x86_64 / arm64) | `rhizome_X.Y.Z_amd64.deb`, `rhizome_X.Y.Z_arm64.deb` | `/usr/bin/rhizome` | `sudo apt install ./rhizome_<new>_amd64.deb` | `sudo apt remove rhizome` |
 | Fedora, RHEL, openSUSE, ... (x86_64 / aarch64) | `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm` | `/usr/bin/rhizome` | `sudo dnf install ./rhizome-<new>.x86_64.rpm` (openSUSE: `sudo zypper install --allow-unsigned-rpm ./...`) | `sudo dnf remove rhizome` (`zypper remove`) |
-| Any (no admin/root) | the scripts: `install.ps1` / `install.sh` | Windows `%LOCALAPPDATA%\Programs\rhizome`, Linux/macOS `~/.local/bin` | `rhizome update install` | delete the file (and the PATH entry) |
+| Any (no admin/root) | the scripts: `install.ps1` / `install.sh` (options for Rhizome Desktop, the phone files and download-only: [UPDATES](UPDATES.md)) | Windows `%LOCALAPPDATA%\Programs\rhizome`, Linux/macOS `~/.local/bin` | `rhizome update install` | delete the file (and the PATH entry) |
 | Any | the plain binaries `rhizome-cli-<platform>-vX.Y.Z(.exe/.tar.gz)` | wherever you put them | `rhizome update install` (if the folder is yours) | delete the file |
 
 Every file is listed in the release's `SHA256SUMS.txt` and has a GitHub build attestation
