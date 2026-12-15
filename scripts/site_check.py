@@ -17,6 +17,14 @@ Checks every site/dist/*.html page:
   - no inline JavaScript (the production CSP allows only script files from the site): every
     <script> has a src, except <script type="application/ld+json"> data blocks
   - no external resources: scripts, stylesheets, icons, images and media load from the site itself
+  - every canonical, og:url and sitemap <loc> starts with the production origin (SITE_URL), and
+    og:url equals the canonical
+  - no development URLs anywhere in dist/ (localhost, 127.0.0.1, rhizome-dev, :8801, __live,
+    __staging) and no TODO/FIXME strings in the built pages
+  - "On this page" lists (nav[aria-label*="On this page"]): every link's text equals the text of
+    the heading it points to (the target itself, or the first heading inside the target)
+  - the legacy-redirect table in public/site.js (old one-page /#ids) points at pages and anchors
+    that exist (LEGACY_PENDING lists targets another change adds later)
 Then runs any generator in scripts/ named site_*.py (except this file) with --check, so generated
 regions (maturity table, version badge, sitemap) must be up to date.
 Exit code 0 when clean, 1 with a list of problems.
@@ -35,6 +43,11 @@ SITE = PROJECT / "dist"
 # Every indexable page's <title> and og:title must contain this (TAGLINE in site/src/data/site.ts).
 TAGLINE = "root-first Android device administration"
 DESC_MIN, DESC_MAX = 50, 170
+# Production origin (SITE_URL in site/src/data/site.ts); canonicals and the sitemap always use it.
+ORIGIN = "https://rhizome.idlesys.xyz/"
+DEV_STRINGS = ("localhost", "127.0.0.1", "rhizome-dev", ":8801", "__live", "__staging")
+# Legacy-redirect targets whose page does not exist yet (added by a later change).
+LEGACY_PENDING = {"/docs"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
         "path", "circle", "use", "rect", "line", "polyline", "polygon", "ellipse", "stop"}
 
@@ -49,11 +62,27 @@ class Page(HTMLParser):
         self.ld = []  # (line, text) of each ld+json block
         self._in_title = False
         self._in_ld = None
+        # id -> text of the element's own heading (it is one) or its first heading inside
+        self.heading_of = {}
+        self._open_ids = []  # (stack depth, id) of open elements that have an id
+        self._heading = None  # (ids waiting for this heading's text, text so far)
+        self.toc = []  # (href, link text, line) of links inside an "On this page" nav
+        self._toc_depth = None
+        self._toc_link = None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if "id" in a:
             self.ids.append(a["id"])
+        if re.fullmatch(r"h[1-6]", tag) and self._heading is None:
+            waiting = [i for _, i in self._open_ids if i not in self.heading_of]
+            self._heading = (waiting + ([a["id"]] if "id" in a else []), "")
+        if tag == "nav" and "on this page" in (a.get("aria-label") or "").lower():
+            self._toc_depth = len(self.stack)
+        if tag == "a" and self._toc_depth is not None:
+            self._toc_link = (a.get("href", ""), "", self.getpos()[0])
+        if "id" in a and tag not in VOID:
+            self._open_ids.append((len(self.stack), a["id"]))
         if tag == "a" and "href" in a:
             self.links.append((a["href"], self.getpos()[0]))
         if tag == "img":
@@ -88,6 +117,15 @@ class Page(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
+        if re.fullmatch(r"h[1-6]", tag) and self._heading is not None:
+            text = " ".join(self._heading[1].split())
+            for i in self._heading[0]:
+                self.heading_of.setdefault(i, text)
+            self._heading = None
+        if tag == "a" and self._toc_link is not None:
+            href, text, line = self._toc_link
+            self.toc.append((href, " ".join(text.split()), line))
+            self._toc_link = None
         if tag == "script" and self._in_ld:
             self.ld.append(self._in_ld)
             self._in_ld = None
@@ -95,6 +133,10 @@ class Page(HTMLParser):
             return
         if self.stack and self.stack[-1][0] == tag:
             self.stack.pop()
+            while self._open_ids and self._open_ids[-1][0] >= len(self.stack):
+                self._open_ids.pop()
+            if tag == "nav" and self._toc_depth == len(self.stack):
+                self._toc_depth = None
         else:
             self.errors.append(f"line {self.getpos()[0]}: </{tag}> does not close {self.stack[-1] if self.stack else 'anything'}")
 
@@ -103,6 +145,10 @@ class Page(HTMLParser):
             self.title += data
         if self._in_ld:
             self._in_ld = (self._in_ld[0], self._in_ld[1] + data)
+        if self._heading is not None:
+            self._heading = (self._heading[0], self._heading[1] + data)
+        if self._toc_link is not None:
+            self._toc_link = (self._toc_link[0], self._toc_link[1] + data, self._toc_link[2])
 
 
 def target(href, here):
@@ -188,6 +234,24 @@ def main():
                     e(f"{name}: {what} is {len(val or '')} characters (want {DESC_MIN}-{DESC_MAX}): {val!r}")
             if not p.og.get("og:image"):
                 e(f"{name}: no og:image")
+            for what, val in (("canonical", p.canon), ("og:url", p.og.get("og:url")),
+                              ("og:image", p.og.get("og:image"))):
+                if val and not val.startswith(ORIGIN):
+                    e(f"{name}: {what} {val!r} does not start with {ORIGIN}")
+                if val and what != "og:image" and re.search(r"\.html$|/index$", val):
+                    e(f"{name}: {what} {val!r} is not a clean URL (no .html)")
+            if p.canon and p.og.get("og:url") != p.canon:
+                e(f"{name}: og:url {p.og.get('og:url')!r} differs from the canonical {p.canon!r}")
+        for href, text, line in p.toc:
+            t = target(href, name)
+            if not t or not t[1]:
+                e(f"{name}:{line}: 'On this page' link {href!r} has no #anchor")
+                continue
+            want = (pages.get(t[0]) or p).heading_of.get(t[1])
+            if want is None:
+                e(f"{name}:{line}: 'On this page' link {href!r}: no heading for id {t[1]!r}")
+            elif text != want:
+                e(f"{name}:{line}: 'On this page' link text {text!r} differs from its heading {want!r}")
         for line, text in p.ld:
             try:
                 json.loads(text)
@@ -215,7 +279,36 @@ def main():
                 if v in seen:
                     problems.append(f"{name}: same {what} as {seen[v]}")
                 seen[v] = name
+    for f in sorted(SITE.rglob("*")):
+        if f.suffix not in (".html", ".xml", ".js", ".css", ".txt", ".webmanifest"):
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        rel = f.relative_to(SITE).as_posix()
+        for dev in DEV_STRINGS:
+            if dev in text:
+                problems.append(f"{rel}: contains the development string {dev!r}")
+        if f.suffix == ".html":
+            for m in re.finditer(r"TODO|FIXME", text):
+                problems.append(f"{rel}:{text.count(chr(10), 0, m.start()) + 1}: contains {m.group()!r}")
+    js = (SITE / "site.js").read_text(encoding="utf-8")
+    table = re.search(r"legacy-redirects-start(.*?)legacy-redirects-end", js, re.S)
+    legacy = re.findall(r'"([\w-]+)":\s*"([^"]+)"', table.group(1)) if table else []
+    if not legacy:
+        problems.append("site.js: legacy-redirect table (legacy-redirects-start/end) not found")
+    for old, new in legacy:
+        if new in LEGACY_PENDING and not (SITE / (new.strip("/") + ".html")).exists():
+            continue
+        page, anchor = target(new, "index.html")
+        if page not in pages:
+            problems.append(f"site.js: legacy redirect #{old} -> {new}: no such page")
+        elif anchor and anchor not in pages[page].ids:
+            problems.append(f"site.js: legacy redirect #{old} -> {new}: no id {anchor!r} on {page}")
     sm = (SITE / "sitemap.xml").read_text(encoding="utf-8")
+    for loc in re.findall(r"<loc>([^<]*)</loc>", sm):
+        if not loc.startswith(ORIGIN):
+            problems.append(f"sitemap.xml: <loc> {loc!r} does not start with {ORIGIN}")
+        if loc.endswith(".html"):
+            problems.append(f"sitemap.xml: <loc> {loc!r} is not a clean URL (no .html)")
     locs = re.findall(r"<loc>https://rhizome\.idlesys\.xyz/([^<]*)</loc>", sm)
     listed = {("index.html" if not l else (l if l.endswith(".html") else l.rstrip("/") + ".html")) for l in locs}
     for name in pages:
