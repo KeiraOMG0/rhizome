@@ -147,7 +147,19 @@ Some content is generated at build time from the repository, so it cannot drift 
 - the maturity table (`/features#maturity`) and the root-provider table (`/install#providers`)
   from README's "What works" and "Root provider support" tables (`site/src/lib/readme.ts`);
 - the version from `version.env`, and the badge's link to its CHANGELOG entry
-  (`site/src/lib/release.ts`).
+  (`site/src/lib/release.ts`);
+- `/docs/troubleshooting`, `/docs/backup` and `/docs/security` from the files in `docs/` (an
+  Astro content collection, `site/src/content.config.ts`; the list of docs with their own page is
+  `DOC_PAGES` in `site/src/data/docs.ts`, one line per page; other docs link to GitHub), and
+  `/changelog` plus its Atom feed `/changelog.xml` from `CHANGELOG.md`. Links between docs are
+  rewritten to the on-site pages or to GitHub (`site/src/lib/repo-html.ts`).
+
+The link-preview images (`site/public/img/og-*.png`, 1200x630, one per page) are drawn by
+`python scripts/og_cards.py` (Pillow) in the style of `apply_icon.py`'s card; run it after adding
+a page. `site_check.py` also fails on links or anchors that do not resolve, missing images, titles
+without the tagline, canonical or sitemap URLs that are not on https://rhizome.idlesys.xyz, and
+development addresses or TODOs in the built pages. Old one-page links (`/#install`, `/#verify`,
+...) are redirected by a table in `site/public/site.js`.
 
 The build fails when those sources change shape, when a feature card's status disagrees with its
 README row, or when the version has no CHANGELOG heading. When a full (non-pre-) release ships,

@@ -28,7 +28,11 @@ New:
   if they drift. Install by progressive disclosure (one-liners on the landing page, every option
   and the checksum / attestation / unsigned-installer steps at `/install#verify`), a short trust
   strip of checkable facts, per-page titles and descriptions, FAQ and breadcrumb structured data,
-  a sitemap, and a slot for a demo recording. `scripts/site_check.py` builds and lints it (links
+  a sitemap, and a slot for a demo recording. On-site documentation (`/docs`, with troubleshooting,
+  backup and security pages generated from `docs/`), a changelog page and Atom feed generated from
+  this file, a comparison with plain adb scripts, Shizuku and root managers (`/compare`), a
+  screenshots page, one set of test-status labels everywhere, a link-preview image per page, and
+  redirects from the old one-page links. `scripts/site_check.py` builds and lints it (links
   and anchors, headings, SEO tags, no inline JavaScript); `.github/workflows/site.yml` runs it
   on every change. Checked at 320 to 1920 px, light and dark, keyboard only, WCAG 2.2 AA contrast.
 - **Website privacy policy and terms of use** (`/privacy`, `/terms` on the website) and
