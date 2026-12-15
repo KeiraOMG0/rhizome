@@ -6,16 +6,10 @@ import Maturity from "../components/slots/Maturity.astro";
 import { FEATURE_GROUPS } from "../data/features";
 import { REPO, ogCard } from "../data/site";
 import { DOC_PAGES } from "../data/docs";
+import { PHONE_SHOTS, phoneSrcset } from "../data/screenshots";
 
-// Phone screenshots: img/NAME.png (full size) with NAME-270.webp and NAME-540.webp.
-const SHOTS: { name: string; caption: string; alt: string }[] = [
-  { name: "home", caption: "Home", alt: "Manager home screen: connected, with manager and daemon version, root provider KernelSU, Pixel 8 Pro, Android 16, SELinux enforcing, and a capabilities summary." },
-  { name: "device", caption: "Device overview", alt: "Device overview: per-core CPU bars, memory, power, GPU, busiest processes and a security panel with SELinux, verified boot, bootloader and patch levels." },
-  { name: "performance", caption: "Performance and Perfetto", alt: "Performance tab: live refresh every two seconds, a Record a Perfetto trace panel, and per-core CPU usage with frequencies and governor." },
-  { name: "files", caption: "File browser", alt: "File browser at the root directory, each entry with mode, owner, modification time and SELinux context." },
-  { name: "more", caption: "Feature menu", alt: "More menu listing processes, modules, logs, capabilities, app access, advanced mode, store, boot and rescue, backup and restore, and terminal." },
-  { name: "rescue", caption: "Boot and rescue", alt: "Boot and rescue screen: kill switch off, reboot guard, installed root modules, and buttons to disable modules, undo the last rescue and turn on the kill switch." },
-];
+// The screenshots teaser: three of the phone screenshots; /screenshots has all of them.
+const TEASER = PHONE_SHOTS.filter((s) => ["home", "device", "rescue"].includes(s.name));
 
 // User guides in the repository's docs/ folder; docs with an on-site page (src/data/docs.ts) link
 // there, the others to GitHub.
@@ -141,21 +135,18 @@ const DOC_GROUPS: { title: string; docs: { file: string; title: string; note: st
   <div class="wrap">
     <div class="section-head">
       <p class="kicker">screenshots</p>
-      <h2 id="shots-title">The manager app and Rhizome Desktop</h2>
-      <p>Taken on a Pixel 8 Pro (manager) and against an emulator (desktop). Select an image to open it at full size (PNG).</p>
+      <h2 id="shots-title">What it looks like</h2>
+      <p>Three screens of the manager app. <a href="screenshots">All screenshots</a>, Rhizome Desktop included, with full-size images.</p>
     </div>
     <ul class="shots">
-      {SHOTS.map((shot) => (
+      {TEASER.map((shot) => (
         <li><figure>
-          <a href={`img/${shot.name}.png`}><img src={`img/${shot.name}-540.webp`} srcset={`img/${shot.name}-270.webp 270w, img/${shot.name}-540.webp 540w`} sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt={shot.alt}></a>
+          <img src={`img/${shot.name}-540.webp`} srcset={phoneSrcset(shot.name)} sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt={shot.alt}>
           <figcaption>{shot.caption}</figcaption>
         </figure></li>
       ))}
     </ul>
-    <figure class="shot-wide">
-      <a href="img/desktop-overview.png"><img src="img/desktop-overview-1216.webp" srcset="img/desktop-overview-608.webp 608w, img/desktop-overview-1216.webp 1216w" sizes="(max-width: 948px) calc(100vw - 32px), 900px" width="1216" height="839" loading="lazy" decoding="async" alt="Rhizome Desktop window: a sidebar with device, manage and system sections, and the Overview page showing device, root and daemon facts and the capabilities granted to the computer's session."></a>
-      <figcaption>Rhizome Desktop: the Overview screen, the same data as <code>rhizome device info</code></figcaption>
-    </figure>
+    <p class="section-more"><a href="screenshots">All screenshots</a></p>
   </div>
 </section>
 

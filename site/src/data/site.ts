@@ -54,7 +54,7 @@ export function ogCard(page: string, alt: string): { src: string; alt: string } 
 export const DOCS_CARD_ALT = "Rhizome docs: install, troubleshooting, backups, security, modules and the protocol.";
 
 /** Keys for aria-current="page" in the header and footer. */
-export type PageKey = "home" | "features" | "install" | "safety" | "faq" | "docs" | "changelog" | "privacy" | "terms";
+export type PageKey = "home" | "features" | "install" | "safety" | "faq" | "docs" | "changelog" | "privacy" | "terms" | "screenshots";
 
 /** Main navigation (header), in order. `key` marks the current page. */
 export const NAV: { href: string; label: string; key?: PageKey; className?: string }[] = [
@@ -73,6 +73,7 @@ export const NAV: { href: string; label: string; key?: PageKey; className?: stri
 export const SITEMAP: { path: string; lastmod: string }[] = [
   "/",
   "/features",
+  "/screenshots",
   "/install",
   "/safety",
   "/faq",

@@ -15,7 +15,7 @@ document.documentElement.classList.add("js");
 var LEGACY = {
   // legacy-redirects-start
   "features": "/features", "features-title": "/features", "legend-title": "/features#maturity",
-  "how": "/features#how", "screenshots": "/features#screenshots", "docs": "/docs",
+  "how": "/features#how", "screenshots": "/screenshots", "docs": "/docs",
   "install": "/install", "install-title": "/install", "oneline": "/install#oneline",
   "providers": "/install#providers", "providers-title": "/install#providers",
   "unsigned": "/install#unsigned", "verify": "/install#verify",

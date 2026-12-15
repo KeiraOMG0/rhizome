@@ -9,7 +9,8 @@ docs/backup.html linking "../install" means install.html):
   - tags balance, no duplicate ids
   - every internal link resolves: page links (clean URLs like "features" or "/features" map to
     features.html, as the server does) and #anchors on the same or the target page
-  - every <img> has an alt attribute; one <h1> per page; heading levels never skip (h2 -> h4)
+  - every <img> has an alt attribute, and every image file named in an <img> or <source> src or
+    srcset exists in dist/; one <h1> per page; heading levels never skip (h2 -> h4)
   - <title>, meta description and canonical are present and unique per page
   - SEO (every page except 404.html): <title> and og:title contain TAGLINE; meta description and
     og:description are 50-170 characters; og:image is present
@@ -59,6 +60,7 @@ class Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.stack, self.errors, self.ids, self.links, self.imgs, self.heads = [], [], [], [], [], []
+        self.img_files = []  # (url, line) of every <img>/<source> src and srcset candidate
         self.title, self.desc, self.canon = None, None, None
         self.og = {}
         self.inline_scripts, self.external = [], []
@@ -90,6 +92,10 @@ class Page(HTMLParser):
             self.links.append((a["href"], self.getpos()[0]))
         if tag == "img":
             self.imgs.append(("alt" in a, a.get("src"), self.getpos()[0]))
+        if tag in ("img", "source"):
+            srcset = [c.split()[0] for c in (a.get("srcset") or "").split(",") if c.strip()]
+            urls = ([a["src"]] if a.get("src") else []) + srcset
+            self.img_files += [(u, self.getpos()[0]) for u in urls]
         if re.fullmatch(r"h[1-6]", tag):
             self.heads.append((int(tag[1]), self.getpos()[0]))
         if tag == "title":
@@ -270,6 +276,10 @@ def main():
         for ok, src, line in p.imgs:
             if not ok:
                 e(f"{name}:{line}: <img src={src}> has no alt")
+        for url, line in p.img_files:
+            t = target(url, name)
+            if t and not (SITE / t[0]).is_file():
+                e(f"{name}:{line}: image {url!r}: no such file in dist/")
         h1 = [h for h in p.heads if h[0] == 1]
         if len(h1) != 1:
             e(f"{name}: {len(h1)} <h1> elements (want 1)")

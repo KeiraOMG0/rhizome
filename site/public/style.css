@@ -926,3 +926,9 @@ table.maturity td:last-child { color: var(--muted); }
 .changelog-entry { padding: 0; border-bottom: 0; }
 .changelog-entry .callout { margin-bottom: var(--space-4); }
 /* === end Docs and changelog pages (AGENT-H) === */
+
+/* === Compare and screenshots pages (AGENT-I): /compare, /screenshots, the /features teaser === */
+.shots figure > img { border: 1px solid var(--border); border-radius: var(--radius); background: #000; }
+.shots-page figcaption strong, .shot-wide figcaption strong { color: var(--text); }
+@media (max-width: 400px) { .shots-page { grid-template-columns: 1fr; } }
+/* === end Compare and screenshots pages (AGENT-I) === */
