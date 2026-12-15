@@ -34,11 +34,16 @@ import Layout from "../layouts/Layout.astro";
       <li><strong>Cloudflare.</strong> The site is reached through Cloudflare's network (a Cloudflare
         Tunnel), so Cloudflare handles your connection, including your IP address, under
         <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>. That is
-        how most websites are delivered. Cloudflare may insert its own small security script into
-        pages to detect automated traffic (bots); it is Cloudflare's, runs for Cloudflare's purposes,
-        and the site's content security policy is set to allow only this site's own scripts. This site
-        receives no data from Cloudflare except, for opted-in visits only, the country code described
-        below.</li>
+        how most websites are delivered. On the way to your browser, Cloudflare adds two scripts of its
+        own to the pages: a small inline script that detects automated traffic (bots), and a tag that
+        would load Cloudflare's Web Analytics script from <code>static.cloudflareinsights.com</code>.
+        The site's Content Security Policy only allows scripts from the site's own files, so browsers
+        that enforce it block both: when we checked in Chrome, neither ran and no request reached
+        Cloudflare's analytics server. Cloudflare also tells your browser to fetch a short list of
+        prefetch hints from <code>/cdn-cgi/speculation</code> on this site's address, and its
+        response headers ask browsers to report failed connections to Cloudflare (Network Error
+        Logging). This site receives no data from Cloudflare except, for opted-in visits only, the
+        country code described below.</li>
       <li><strong>Your statistics choice</strong> is remembered in your browser's local storage (the
         key <code>rz-stats</code>), never on the server. If you have not chosen, the site asks once
         with a small banner.</li>
