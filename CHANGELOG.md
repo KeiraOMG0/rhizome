@@ -15,6 +15,13 @@ New:
   narrow screens, copy buttons for commands; the page works without it), responsive WebP
   screenshots, a 1200x630 link-preview image, a web manifest, `robots.txt`, `sitemap.xml` and
   print styles. Checked at 320 to 1920 px, light and dark, keyboard only, WCAG 2.2 AA contrast.
+- **Website privacy policy and terms of use** (`site/privacy.html`, `site/terms.html`) and
+  **opt-in visit statistics**, off by default: a small banner asks once (`site/consent.js`; the
+  choice stays in the browser's localStorage, no cookies). With a "yes", the site's own server
+  counts daily totals only (page, referring domain, country, browser/OS family, device class,
+  kind of link clicked); no IP addresses, identifiers or per-visit records, kept 24 months,
+  never sold or shared. The Download links now point at the v0.14.0 release (GitHub's "latest"
+  skips pre-releases).
 
 ## v0.14.0 (2026-12-15)
 

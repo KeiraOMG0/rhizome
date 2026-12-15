@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · Rhizome</title>
+<meta name="description" content="What the Rhizome website collects: nothing unless you opt in to anonymous visit statistics, which are kept as daily totals only and never sold or shared.">
+<meta name="color-scheme" content="dark light">
+<link rel="canonical" href="https://rhizome.idlesys.xyz/privacy.html">
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
+<link rel="stylesheet" href="style.css?v=9">
+<script src="consent.js?v=1" defer></script>
+</head>
+<body data-no-banner>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Rhizome home">
+      <img src="img/icon-32.png" width="32" height="32" alt="">
+      <span>Rhizome</span>
+    </a>
+    <nav class="site-nav legal-nav" aria-label="Main">
+      <ul>
+        <li><a href="./">Home</a></li>
+        <li><a href="terms.html">Terms</a></li>
+        <li><a class="nav-gh" href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="legal">
+  <div class="wrap prose">
+    <h1>Privacy policy</h1>
+    <p class="muted">Last updated: 15 December 2026. Applies to the website <strong>rhizome.idlesys.xyz</strong>.</p>
+
+    <p><strong>Short version:</strong> this website collects nothing about you unless you choose to
+      turn on anonymous visit statistics. If you do, it counts your visit into daily totals. It never
+      stores your IP address, sets no cookies, and the numbers are never sold, rented or shared with
+      anyone, data brokers included.</p>
+
+    <h2 id="who">Who runs this site</h2>
+    <p>The site is run by <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>, the author of Rhizome, as
+      part of a free, non-commercial open-source project. There are no ads and nothing is for sale.</p>
+
+    <h2 id="default">What happens when you visit (statistics off)</h2>
+    <ul>
+      <li><strong>No cookies, ads or trackers of our own, and no third-party fonts or embeds.</strong>
+        Every file the pages themselves load comes from this site (Cloudflare's additions are
+        described below).</li>
+      <li><strong>No access logs.</strong> The web server behind this site does not write a log of
+        requests or IP addresses.</li>
+      <li><strong>Cloudflare.</strong> The site is reached through Cloudflare's network (a Cloudflare
+        Tunnel), so Cloudflare handles your connection, including your IP address, under
+        <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>. That is
+        how most websites are delivered. Cloudflare may insert its own small security script into
+        pages to detect automated traffic (bots); it is Cloudflare's, runs for Cloudflare's purposes,
+        and the site's content security policy is set to allow only this site's own scripts. This site
+        receives no data from Cloudflare except, for opted-in visits only, the country code described
+        below.</li>
+      <li><strong>Your statistics choice</strong> is remembered in your browser's local storage (the
+        key <code>rz-stats</code>), never on the server. If you have not chosen, the site asks once
+        with a small banner.</li>
+      <li><strong>Downloads and links.</strong> Downloads, source code, docs and issues live on
+        GitHub. When you follow those links, GitHub's
+        <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>
+        applies there.</li>
+    </ul>
+
+    <h2 id="statistics">Anonymous visit statistics (only if you say yes)</h2>
+    <p>Statistics are <strong>off by default</strong>. They help decide what to improve: which pages are
+      read, where visitors come from, and whether people find the downloads. If you press
+      <em>Yes</em>, your browser sends a small message to this site's own server when you view a page
+      and when you click a download, GitHub, docs, issues or copy button. The server adds it to
+      <strong>daily totals</strong>:</p>
+    <table class="data-table">
+      <thead><tr><th scope="col">Counted</th><th scope="col">Example</th><th scope="col">Not collected</th></tr></thead>
+      <tbody>
+        <tr><td>Page viewed</td><td><code>/</code>, <code>/privacy.html</code></td><td>query strings, anything you type</td></tr>
+        <tr><td>Referring website (domain only)</td><td><code>github.com</code>, or "direct"</td><td>the full address of the page that linked here</td></tr>
+        <tr><td>Country</td><td><code>DE</code> (from Cloudflare's country header)</td><td>your IP address, city or location</td></tr>
+        <tr><td>Browser and operating system family</td><td>Firefox, Android</td><td>versions, the full user-agent string, fingerprints</td></tr>
+        <tr><td>Device class</td><td>mobile, tablet or desktop (from the window width)</td><td>screen resolution, hardware details</td></tr>
+        <tr><td>Kind of link or button clicked, and the section</td><td><code>download-install</code></td><td>which person clicked</td></tr>
+      </tbody>
+    </table>
+    <p>What is <strong>not</strong> stored: IP addresses, cookies, user IDs, session IDs, device
+      fingerprints, or any record of an individual visit. Each event only increases a counter for that
+      day, so the stored data cannot be linked back to you or to your other visits. To limit abuse,
+      the server keeps a salted, one-way hash of the IP address <strong>in memory only</strong> to cap
+      how many events one connection can send; that memory is wiped every 10 minutes and never written
+      to disk. Automated clients (bots) are not counted.</p>
+    <p>The daily totals are kept for up to <strong>24 months</strong>, then deleted. They are viewed only
+      by the site's operator and are <strong>never sold, rented, traded or shared</strong> with
+      advertisers, data brokers or anyone else. The operator may publish aggregate figures (for example
+      "1,000 visits last month").</p>
+
+    <div class="callout stats-choice">
+      <p>Statistics in this browser: <strong data-stats-state>off</strong></p>
+      <p class="choice-buttons">
+        <button type="button" class="btn btn-primary" data-stats-choice="yes" hidden>Turn on</button>
+        <button type="button" class="btn btn-ghost" data-stats-choice="no" hidden>Turn off</button>
+      </p>
+      <noscript><p>JavaScript is off, so no statistics are sent.</p></noscript>
+    </div>
+    <p>You can change your mind at any time here. Clearing this site's data in your browser also resets
+      the choice. Turning statistics off stops further counting; past daily totals contain nothing that
+      identifies you, so there is nothing personal to delete.</p>
+
+    <h2 id="software">The Rhizome software</h2>
+    <p>This policy covers the website. The Rhizome software itself (the daemon, manager app, CLI and
+      desktop app) sends nothing to its author. It talks to your phone over adb and only goes online
+      when you ask it to: the update check (off by default), module store repositories you add, and
+      downloads you start. See the project's <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SECURITY.md">security notes</a>.</p>
+
+    <h2 id="rights">Your rights</h2>
+    <p>Depending on where you live (for example under the GDPR or CCPA), you may have rights to access,
+      correct or delete personal data and to withdraw consent. Because the site keeps no personal data
+      about visitors, there is normally nothing to access or delete; withdrawing consent is the switch
+      above. The legal basis for the optional statistics is your consent.</p>
+
+    <h2 id="children">Children</h2>
+    <p>The site is not aimed at children and does not knowingly collect anything about them.</p>
+
+    <h2 id="changes">Changes</h2>
+    <p>If this policy changes, the new version is published on this page with a new date. The history
+      of every change is public in the
+      <a href="https://github.com/KeiraOMG0/rhizome/commits/master/site/privacy.html">project's repository</a>.
+      If what is counted ever grows, the site will ask for your consent again.</p>
+
+    <h2 id="contact">Contact</h2>
+    <p>Questions or requests: open an issue on
+      <a href="https://github.com/KeiraOMG0/rhizome/issues">GitHub</a>. Issues are public, so do not post
+      personal information there; for a private matter, open an issue asking for a private way to get in
+      touch.</p>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Rhizome is free software under the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/LICENSE">GNU General Public License v3.0</a>. Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>.</p>
+    <ul>
+      <li><a href="./">Home</a></li>
+      <li><a href="privacy.html" aria-current="page">Privacy</a></li>
+      <li><a href="terms.html">Terms</a></li>
+      <li><a href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

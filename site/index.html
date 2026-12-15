@@ -24,8 +24,9 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Rhizome: administer a rooted Android phone with typed, permissioned operations, not shell scraping. A terminal line reads rhizome device info --json.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script src="site.js?v=1"></script>
+<script src="consent.js?v=1" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -84,7 +85,7 @@
       <h1>Administer a rooted Android phone with <span class="accent">typed, permissioned operations</span>, not shell scraping.</h1>
       <p class="lede">Rhizome is a root-first device-administration framework that runs on top of stock ADB and your root provider (KernelSU, Magisk or APatch). A native daemon on the phone, a <code class="nb">rhizome</code> CLI with <code class="nb">--json</code> everywhere, a desktop app and an on-device manager.</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/KeiraOMG0/rhizome/releases/latest"><svg aria-hidden="true" focusable="false"><use href="#i-download"/></svg>Download v0.14.0</a>
+        <a class="btn btn-primary" href="https://github.com/KeiraOMG0/rhizome/releases/tag/v0.14.0"><svg aria-hidden="true" focusable="false"><use href="#i-download"/></svg>Download v0.14.0</a>
         <a class="btn btn-ghost" href="https://github.com/KeiraOMG0/rhizome"><svg aria-hidden="true" focusable="false"><use href="#i-github"/></svg>Source on GitHub</a>
       </div>
       <p class="hero-note">Free software under GPL-3.0. Windows, macOS and Linux on the computer; an arm64 phone with Android 10 or newer.</p>
@@ -320,7 +321,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
     <div class="section-head">
       <p class="kicker">install</p>
       <h2 id="install-title">Get it on your computer and your phone</h2>
-      <p>All files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases/latest">latest release</a>; <code class="nb">X.Y.Z</code> stands for the version (0.14.0 today). The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
+      <p>All files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases/tag/v0.14.0">latest release</a>; <code class="nb">X.Y.Z</code> stands for the version (0.14.0 today). The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
     </div>
 
     <div class="install-grid">
@@ -584,11 +585,13 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
 
 <footer class="site-footer">
   <div class="wrap">
-    <p>Rhizome is free software under the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/LICENSE">GNU General Public License v3.0</a> (or any later version). Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>. This site uses no cookies, trackers or remote resources.</p>
+    <p>Rhizome is free software under the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/LICENSE">GNU General Public License v3.0</a> (or any later version). Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>. No cookies, ads or third-party trackers; anonymous visit statistics only if you opt in (<a href="privacy.html">privacy</a>).</p>
     <ul>
       <li><a href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
-      <li><a href="https://github.com/KeiraOMG0/rhizome/releases/latest">Releases</a></li>
+      <li><a href="https://github.com/KeiraOMG0/rhizome/releases/tag/v0.14.0">Releases</a></li>
       <li><a href="https://github.com/KeiraOMG0/rhizome/issues">Issues</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="terms.html">Terms</a></li>
     </ul>
   </div>
 </footer>
