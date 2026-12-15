@@ -15,7 +15,7 @@ Rhizome Desktop (--desktop) goes into the same installer as the CLI, one install
   pkg    the optional choice "Rhizome Desktop": Rhizome.app (made here: Info.plist, the binary,
          lipo-joined when two are given, icon) into /Applications, component dev.rhizome.desktop
   linux  a separate package rhizome-desktop_X.Y.Z_amd64.deb / rhizome-desktop-X.Y.Z.x86_64.rpm
-         (packaging/linux/rhizome-desktop.nfpm.yaml); x86_64 only
+         (packaging/linux/rhizome-desktop.nfpm.yaml); x86_64 and aarch64
 The app's marker is <prefix>/share/rhizome-desktop/installed-by (Rhizome.app:
 Contents/Resources/installed-by); the app's own update then points to the installer.
 
@@ -62,7 +62,7 @@ PKG_ID = "dev.rhizome.cli"
 DESKTOP_PKG_ID = "dev.rhizome.desktop"
 DESKTOP_ICONS = ROOT / "crates" / "desktop" / "icons"
 # The Linux desktop packages exist for these architectures only.
-DESKTOP_LINUX_ARCHES = ["x86_64"]
+DESKTOP_LINUX_ARCHES = ["x86_64", "aarch64"]
 # Linux arch name -> (deb arch, rpm arch, Rust target)
 LINUX_ARCHES = {
     "x86_64": ("amd64", "x86_64", "x86_64-unknown-linux-musl"),

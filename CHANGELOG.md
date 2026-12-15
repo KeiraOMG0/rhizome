@@ -6,6 +6,18 @@ module and the manager app of the same version.
 ## Unreleased
 
 New:
+- **Built-in module:** release builds of the CLI and Rhizome Desktop carry the module zip of their
+  own version, so `rhizome install-module` (and the app's **Install module › Built-in**) installs
+  it over adb without downloading anything; `--download` / `--version` still fetch from GitHub.
+- Rhizome Desktop updates through its installer: installed by the MSI, .pkg, .deb or .rpm, **Install
+  X.Y.Z and restart** downloads and checks the new installer, closes the app, runs it and reopens
+  the app (MSI: progress bar, no admin, chosen features kept).
+- Rhizome Desktop for Linux arm64 (.deb, .rpm, .tar.gz) and as an AppImage (x86_64, aarch64).
+- Rhizome Desktop: **Daemon wait** setting (the CLI's `--timeout`) on About.
+- Desktop Processes list fits the window (PID, name, package, uid, state, readable memory; Info
+  has the rest).
+- README explains why the installers are unsigned (no paid certificates) and how to get past the
+  SmartScreen / Gatekeeper warnings.
 - Desktop Terminal: reads what the daemon allows (`terminal.enabled` / `terminal.root`); an allowed
   shell or root shell opens without an extra prompt, switched-off ones are greyed out with a pointer
   to Settings. About: **Check for updates** / **Show the latest release** toggle (click again to hide).

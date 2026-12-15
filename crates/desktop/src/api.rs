@@ -52,9 +52,19 @@ pub fn error(code: &str, operation: &str, reason: impl Into<String>) -> Value {
     json!({ "error": code, "operation": operation, "reason": reason.into(), "backend": "desktop" })
 }
 
-/// Checks an argument list from the page (without the program name and global flags).
+/// Checks an argument list from the page (without the program name, `--json` and the device).
+/// It may start with `--timeout N` (the app's "Daemon wait" setting); the command comes next.
 pub fn check_args(args: &[String]) -> Result<(), Value> {
     let bad = |why: &str| Err(error("INVALID_REQUEST", "desktop.run", why));
+    let args = match args {
+        [flag, n, rest @ ..] if flag == "--timeout" => {
+            if !n.parse::<u64>().is_ok_and(|n| (1..=600).contains(&n)) {
+                return bad("--timeout takes 1 to 600 seconds");
+            }
+            rest
+        }
+        _ => args,
+    };
     let Some(first) = args.first() else {
         return bad("no command");
     };
@@ -184,6 +194,10 @@ mod tests {
             s(&["install-module", "-y"]),
             s(&["install-module", "--no-reboot"]),
             s(&["nonsense"]),
+            s(&["--timeout", "30"]),
+            s(&["--timeout", "0", "devices"]),
+            s(&["--timeout", "x", "devices"]),
+            s(&["--timeout", "30", "shell"]),
         ] {
             assert!(check_args(&bad).is_err(), "{bad:?}");
         }
@@ -195,6 +209,7 @@ mod tests {
             s(&["install-module", "m.zip", "-y", "--reboot", "--provider", "magisk"]),
             s(&["apps", "uninstall", "com.x", "--confirm"]),
             s(&["logs", "daemon", "-n", "200"]),
+            s(&["--timeout", "30", "devices"]),
         ] {
             assert!(check_args(&good).is_ok(), "{good:?}");
         }

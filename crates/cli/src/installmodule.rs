@@ -42,12 +42,16 @@ const EXIT_MARK: &str = "__RHIZOME_EXIT__=";
 
 #[derive(clap::Args, Debug, Clone, Default)]
 pub struct InstallModuleArgs {
-    /// A local module zip (rhizome-module-*.zip). Default: download the newest release's zip from
-    /// GitHub and check it against that release's SHA256SUMS.txt.
+    /// A local module zip (rhizome-module-*.zip). Default: the module built into this CLI (release
+    /// builds carry the module of the same version), else the newest release's zip from GitHub,
+    /// checked against that release's SHA256SUMS.txt.
     pub zip: Option<PathBuf>,
-    /// Download this release (e.g. v0.13.0) instead of the newest one.
+    /// Download this release (e.g. v0.13.0) instead of using the built-in module.
     #[arg(long, value_name = "TAG", conflicts_with = "zip")]
     pub version: Option<String>,
+    /// Download the newest release's zip even when this CLI has a built-in module.
+    #[arg(long, conflicts_with_all = ["zip", "version"])]
+    pub download: bool,
     /// Use this root provider instead of the detected one.
     #[arg(long, value_enum)]
     pub provider: Option<Provider>,
@@ -721,6 +725,49 @@ impl Ui for Console {
     }
 }
 
+/// The module zip compiled into this CLI (crates/cli/build.rs, `RHIZOME_EMBED_MODULE`): release
+/// builds carry the module of their own version. None in local and CI builds.
+pub fn embedded() -> Option<&'static [u8]> {
+    #[cfg(rhizome_embedded_module)]
+    {
+        Some(include_bytes!(concat!(env!("OUT_DIR"), "/module.zip")))
+    }
+    #[cfg(not(rhizome_embedded_module))]
+    {
+        None
+    }
+}
+
+/// The built-in module's version (module.prop), if this CLI has one.
+pub fn embedded_version() -> Option<String> {
+    embedded().and_then(|z| validate_zip(z, None).ok()).map(|i| i.prop.version)
+}
+
+/// Where the zip comes from, in order: a local file, `--version`, `--download`, the built-in
+/// module, the newest release.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Source {
+    Local,
+    Release(Option<String>),
+    BuiltIn,
+}
+
+pub fn source(a: &InstallModuleArgs, has_builtin: bool) -> Source {
+    if a.zip.is_some() {
+        Source::Local
+    } else if a.version.is_some() || a.download || !has_builtin {
+        Source::Release(a.version.clone())
+    } else {
+        Source::BuiltIn
+    }
+}
+
+fn builtin(data: &'static [u8]) -> ZipSource {
+    let v = validate_zip(data, None).map(|i| i.prop.version).unwrap_or_default();
+    // Part of this program (which was itself checked when downloaded); not checked again here.
+    ZipSource { label: format!("the module built into this program ({v})"), data: data.to_vec(), verified: false, release: None }
+}
+
 /// `rhizome-module-v<version>.zip` for a release tag (scripts/release.py).
 pub fn asset_name(tag: &str) -> String {
     format!("rhizome-module-v{}.zip", tag.trim_start_matches(['v', 'V']))
@@ -765,9 +812,11 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &InstallModuleArgs) -> Result<(), ApiE
     let pr = probe(&t, &mut ui)?;
     // Fail on the provider before downloading anything.
     choose(&pr, a.provider).map_err(|e| err(ErrorCode::CapabilityUnavailable, e))?;
-    let src = match local {
-        Some(s) => s,
-        None => download(&mut ui, a.version.as_deref())?,
+    let src = match (local, source(a, embedded().is_some())) {
+        (Some(s), _) => s,
+        (None, Source::BuiltIn) => builtin(embedded().expect("built-in module")),
+        (None, Source::Release(tag)) => download(&mut ui, tag.as_deref())?,
+        (None, Source::Local) => unreachable!("a local zip was read above"),
     };
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let remote = remote_zip_path(std::process::id(), nanos);
@@ -788,6 +837,22 @@ mod tests {
 
     const KSU_PROBE: &str = "uid=0\nboot=1\nabi=arm64-v8a\nksud.path=/data/adb/ksud\nksud.version=ksud 1.0.5 (uapi: 5)\nksud.kernel=Kernel Version: 12345\n\
         cur.present=1\ncur.id=rhizome\ncur.name=Rhizome\ncur.version=v0.12.0\ncur.versionCode=12\n";
+
+    #[test]
+    fn zip_source_order() {
+        let a = |f: &dyn Fn(&mut InstallModuleArgs)| {
+            let mut x = InstallModuleArgs::default();
+            f(&mut x);
+            x
+        };
+        assert_eq!(source(&a(&|_| {}), true), Source::BuiltIn);
+        assert_eq!(source(&a(&|_| {}), false), Source::Release(None));
+        assert_eq!(source(&a(&|x| x.download = true), true), Source::Release(None));
+        assert_eq!(source(&a(&|x| x.version = Some("v0.13.0".into())), true), Source::Release(Some("v0.13.0".into())));
+        assert_eq!(source(&a(&|x| x.zip = Some("m.zip".into())), true), Source::Local);
+        // Local, CI and test builds have no built-in module.
+        assert!(embedded().is_none() || embedded_version().is_some());
+    }
 
     #[test]
     fn probe_parses_kernelsu() {

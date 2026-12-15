@@ -16,16 +16,17 @@ The app ships inside the normal installers ([INSTALL](INSTALL.md)), one installe
 |---|---|---|
 | Windows 10/11 x64 | `rhizome-X.Y.Z-x64.msi`: the feature **Rhizome Desktop** (on by default). Installs `bin\rhizome-desktop.exe` next to `rhizome.exe` and a Start menu entry **Rhizome** | the Microsoft Edge **WebView2** runtime: part of Windows 11 and of current Windows 10. If it is missing, get the Evergreen runtime from Microsoft |
 | macOS 10.15+ | `rhizome-X.Y.Z.pkg`: the choice **Rhizome Desktop** (on by default) installs `/Applications/Rhizome.app` (universal) | nothing extra (WKWebView is part of macOS) |
-| Debian, Ubuntu (x86_64) | `sudo apt install ./rhizome-desktop_X.Y.Z_amd64.deb` | **WebKitGTK 4.1** and GTK 3 (`libwebkit2gtk-4.1-0`, `libgtk-3-0`): apt installs them. Ubuntu 22.04+, Debian 12+ |
-| Fedora, RHEL, openSUSE (x86_64) | `sudo dnf install ./rhizome-desktop-X.Y.Z.x86_64.rpm` | `webkit2gtk4.1`, `gtk3`: dnf installs them |
-| Windows, Linux (plain file) | `rhizome-desktop-windows-x64-vX.Y.Z.exe`, `rhizome-desktop-linux-x86_64-vX.Y.Z.tar.gz` | as above |
+| Debian, Ubuntu (x86_64, arm64) | `sudo apt install ./rhizome-desktop_X.Y.Z_amd64.deb` (or `_arm64`) | **WebKitGTK 4.1** and GTK 3 (`libwebkit2gtk-4.1-0`, `libgtk-3-0`): apt installs them. Ubuntu 22.04+, Debian 12+ |
+| Fedora, RHEL, openSUSE (x86_64, aarch64) | `sudo dnf install ./rhizome-desktop-X.Y.Z.x86_64.rpm` (or `.aarch64`) | `webkit2gtk4.1`, `gtk3`: dnf installs them |
+| Any Linux (x86_64, aarch64) | `rhizome-desktop-linux-<arch>-vX.Y.Z.AppImage`: `chmod +x` it and run it | FUSE 2 (`libfuse2`) for AppImages; WebKitGTK and GTK are inside the image |
+| Windows, Linux (plain file) | `rhizome-desktop-windows-x64-vX.Y.Z.exe`, `rhizome-desktop-linux-{x86_64,aarch64}-vX.Y.Z.tar.gz` | as above |
 
 The Linux packages are separate from the CLI package (`rhizome`), so servers keep a small CLI
 without GTK; `rhizome-desktop` recommends `rhizome` and adb. The app does not need the CLI
 installed (it contains the same code) but, like the CLI, it needs **adb** (platform-tools) and a
-running adb server. No AppImage: it would have to bundle WebKitGTK and GTK (linuxdeploy and its GTK
-plugin, around 80 MB) and is not worth it next to the .deb/.rpm and the plain binary. Linux arm64
-and Tauri's own installers (its MSI, NSIS and DMG bundles) are not built: the Rhizome installers
+running adb server. The AppImage is built with Tauri's bundler (linuxdeploy and its GTK plugin
+copy WebKitGTK and GTK in, so it is large) on Ubuntu 22.04, for distributions without a package.
+Tauri's own installers (its MSI, NSIS and DMG bundles) are not built: the Rhizome installers
 already carry the app.
 
 Uninstall: with the installer that installed it (the MSI feature goes with the MSI; on macOS
@@ -38,10 +39,16 @@ rhizome-desktop`, `sudo dnf remove rhizome-desktop`).
 
 - Installed by a package (the MSI, the .pkg, the .deb or .rpm): the app has a marker next to it
   (`<prefix>/share/rhizome-desktop/installed-by`; in Rhizome.app `Contents/Resources/installed-by`)
-  and does not replace itself. **Check for updates** names the newer version and the installer to
-  download (the same rule as `rhizome update install`, [UPDATES](UPDATES.md#packaged-installs)).
-- A plain binary you put somewhere yourself (Windows, Linux): **Check for updates**, then
-  **Install** downloads `rhizome-desktop-<platform>-vX.Y.Z(.exe|.tar.gz)` from the GitHub
+  and does not replace its own files. **Check for updates** names the newer version, and
+  **Install X.Y.Z and restart** updates through the installer: the app downloads the release's
+  installer (`rhizome-X.Y.Z-x64.msi`, `rhizome-X.Y.Z.pkg`, `rhizome-desktop_X.Y.Z_<arch>.deb` or
+  `rhizome-desktop-X.Y.Z.<arch>.rpm`), checks it against `SHA256SUMS.txt`, starts a small helper
+  script and closes. The helper waits for the app to exit, runs the installer and opens the app
+  again: the MSI with a progress bar and no admin prompt (it keeps the features you chose); the
+  macOS Installer, which asks for your password; on Linux `pkexec` (your password) with apt, dnf,
+  zypper or rpm. If the installer is cancelled, the old app opens again.
+- A plain binary you put somewhere yourself (Windows, Linux) or the AppImage: **Check for updates**, then
+  **Install** downloads `rhizome-desktop-<platform>-vX.Y.Z(.exe|.tar.gz|.AppImage)` from the GitHub
   release, checks it against the release's `SHA256SUMS.txt`, runs the new file with `--version`
   (it must print `rhizome-desktop X.Y.Z`), swaps it in (Windows: the running file becomes `rhizome-desktop.old.exe`, removed by the
   next update) and offers to restart. Same code as the CLI's self-update
@@ -52,7 +59,12 @@ rhizome-desktop`, `sudo dnf remove rhizome-desktop`).
   does (`update check`, `install-module` from a release, the module store).
 
 The phone side updates separately: **Install module** (= `rhizome install-module`) or the
-manager app.
+manager app. Release builds of the app and the CLI carry the module of their own version
+(built in), so **Install module** works without a download; **Use a release** fetches one from
+GitHub instead.
+
+**Daemon wait** (About): how long commands wait for the phone's daemon, the CLI's `--timeout`
+(default 5 s; remembered).
 
 ## CLI command -> screen (parity)
 
@@ -71,7 +83,7 @@ screen runs that command with its options and has been tried on the emulator rig
 | `perf` (snapshot, `--top N`) | Performance › Snapshot (cards and tables; **Live** repeats it) | done |
 | `perf watch` | Performance › Snapshot › Live (each refresh is `perf watch --count 1`) | done |
 | `perf trace` | Performance › Trace (Perfetto; saves the trace with a file dialog) | done |
-| `process list` | Processes › List (filter, sort, hide kernel threads) | done |
+| `process list` | Processes › List (filter, sort, hide kernel threads; PID, name, package, uid, state, memory; Info shows the rest) | done |
 | `process tree` | Processes › Tree | done |
 | `process info` | Processes › Info button / row | done |
 | `process monitor` | Processes › Live CPU | done |
@@ -108,11 +120,11 @@ screen runs that command with its options and has been tried on the emulator rig
 | `noroot start [--from] / stop [--purge] / status` | No-root mode | done |
 | `rescue status / disable-modules / restore / killswitch` (`--offline`) | Boot & rescue › Rescue | done |
 | `boot` (`--previous`, `--kmsg`) | Boot & rescue › Boot report | done |
-| `install-module` (zip or release, `--provider`, `--allow-downgrade`, `--dry-run`) | Install module: dry run, then a dialog, then install, then the reboot question | done (on the emulator only the dry run and the reboot call; the install itself is the CLI's tested code) |
+| `install-module` (built-in, zip or release, `--download`, `--provider`, `--allow-downgrade`, `--dry-run`) | Install module: **Built-in** / **Local zip** / **Use a release**, dry run, then a dialog, then install, then the reboot question | done (on the emulator only the dry run and the reboot call; the install itself is the CLI's tested code) |
 | `report` (`-o FILE`) | Bug report (save dialog) | done |
 | `update check` | About & updates › Show the latest release | done |
 | `update install` | About & updates › Check for updates / Install (the app replaces itself, not the CLI) | done (no release with desktop assets exists yet, so not end-to-end) |
-| `--timeout`, `--device` | device picker; the default timeout | partial: no timeout setting |
+| `--timeout`, `--device` | device picker; About › Daemon wait | done |
 
 Confirmations: wherever the CLI wants `--confirm` (or `--yes`) the app shows a dialog that names
 the command it is going to run, and only then adds the flag. The app never adds it on its own.

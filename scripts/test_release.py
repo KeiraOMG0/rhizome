@@ -63,10 +63,13 @@ class Release(unittest.TestCase):
             self.assertEqual(sorted(t.getnames()), ["top/LICENSE", "top/rhizome-desktop"])
             self.assertEqual(t.getmember("top/rhizome-desktop").mode, 0o755)
 
+    def test_appimage_names(self):
+        self.assertEqual(rel.appimage_names(V), [f"rhizome-desktop-linux-x86_64-v{V}.AppImage", f"rhizome-desktop-linux-aarch64-v{V}.AppImage"])
+
     def test_collect_dir_desktop(self):
-        self.fill([f"rhizome-desktop-windows-x64-v{V}.exe", f"rhizome-desktop-linux-x86_64-v{V}"])
+        self.fill([f"rhizome-desktop-windows-x64-v{V}.exe", f"rhizome-desktop-linux-x86_64-v{V}", f"rhizome-desktop-linux-aarch64-v{V}"])
         named, raws, missing = rel.scan_collect_dir(self.tmp, [], V, desktop=True)
-        self.assertEqual((list(named.values()), sorted(raws), missing), ([f"rhizome-desktop-windows-x64-v{V}.exe"], ["x86_64-unknown-linux-gnu"], []))
+        self.assertEqual((list(named.values()), sorted(raws), missing), ([f"rhizome-desktop-windows-x64-v{V}.exe"], ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"], []))
         (self.tmp / f"rhizome-desktop-windows-x64-v{V}.exe").unlink()
         self.assertEqual(rel.scan_collect_dir(self.tmp, [], V, desktop=True)[2], [f"rhizome-desktop-windows-x64-v{V}.exe"])
 

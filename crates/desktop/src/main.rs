@@ -122,6 +122,28 @@ async fn app_update_install(version: Option<String>, force: bool, progress: Chan
     .await
 }
 
+/// Installed by a package: downloads and checks the newer installer, starts a helper that runs
+/// it once this app has closed and then opens the app again, and closes the app.
+#[tauri::command]
+async fn app_update_installer<R: tauri::Runtime>(app: tauri::AppHandle<R>, progress: Channel<String>) -> Result<Value, Value> {
+    let v = blocking(move || {
+        selfupdate::install_with_installer(None, move |t| {
+            let _ = progress.send(t.to_string());
+        })
+    })
+    .await?;
+    if v["started"] == true {
+        // Give the page a moment to show the last line, then close (the helper waits for it).
+        let h = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            h.state::<term::Terminals>().close_all();
+            h.exit(0);
+        });
+    }
+    Ok(v)
+}
+
 /// Starts the (updated) app again.
 #[tauri::command]
 fn app_restart<R: tauri::Runtime>(app: tauri::AppHandle<R>, terms: State<'_, term::Terminals>) {
@@ -132,7 +154,7 @@ fn app_restart<R: tauri::Runtime>(app: tauri::AppHandle<R>, terms: State<'_, ter
 /// The commands the page may call; build.rs declares the same list (one permission each).
 macro_rules! handlers {
     () => {
-        tauri::generate_handler![run, pick, term_open, term_input, term_resize, term_close, reboot, about, app_update_check, app_update_install, app_restart]
+        tauri::generate_handler![run, pick, term_open, term_input, term_resize, term_close, reboot, about, app_update_check, app_update_install, app_update_installer, app_restart]
     };
 }
 

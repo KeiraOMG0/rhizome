@@ -200,7 +200,11 @@ function trace(/** @type {HTMLElement} */ b) {
   );
 }
 
-const PCOLS = ["pid", "ppid", "name", "package", "uid", "state", "rss_kb", "threads", "cpu_ms", "selinux_context"];
+// The list keeps to the columns that fit the default window; Info shows the rest (ppid, threads,
+// CPU time, SELinux context, ...).
+const PCOLS = ["pid", "name", "package", "uid", "state", "memory"];
+/** Adds a readable `memory` column (from rss_kb) to process rows. */
+const withMemory = (/** @type {any[]} */ rows) => (Array.isArray(rows) ? rows.map((p) => ({ ...p, memory: typeof p.rss_kb === "number" ? bytes(p.rss_kb * 1024) : p.rss_kb })) : rows);
 
 /** @type {Screen} */
 export const processes = {
@@ -221,12 +225,12 @@ export const processes = {
       const a = ["process", "list", "--sort", sort.input.value];
       if (filter.input.value.trim()) a.push("--filter", filter.input.value.trim());
       if (noKernel.input.checked) a.push("--no-kernel");
-      return runInto(out, a, { render: (v) => [h("p", { class: "muted" }, `${v.length} processes`), table(v, { actions, cols: PCOLS })] });
+      return runInto(out, a, { render: (v) => [h("p", { class: "muted" }, `${v.length} processes`), table(withMemory(v), { actions, cols: PCOLS })] });
     };
     const mon = every(out, 100, async () => {
       const a = ["process", "monitor", "--count", "1", "--interval", "1", "--top", "40"];
       if (filter.input.value.trim()) a.push("--filter", filter.input.value.trim());
-      await runInto(out, a, { render: (v) => table(Array.isArray(v) && Array.isArray(v[0]) ? v[v.length - 1] : v, { actions, cols: ["cpu_percent", ...PCOLS] }) });
+      await runInto(out, a, { render: (v) => table(withMemory(Array.isArray(v) && Array.isArray(v[0]) ? v[v.length - 1] : v), { actions, cols: ["cpu_percent", ...PCOLS] }) });
     });
     live.input.addEventListener("change", () => (live.input.checked ? mon.start() : (mon.stop(), list())));
     async function info(/** @type {number} */ pid) {

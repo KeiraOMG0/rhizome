@@ -119,13 +119,15 @@ A marker with an unknown or unreadable `installer=` value still counts ("install
 ### Updating Rhizome Desktop
 
 The desktop app ([DESKTOP](DESKTOP.md#updates)) updates itself the same way, from **About &
-updates**, never on its own: it takes `rhizome-desktop-<platform>-v<version>.exe` (Windows x64) or
-`.tar.gz` (Linux x86_64), checks it against `SHA256SUMS.txt`, runs the new file's `--version`
+updates**, never on its own: it takes `rhizome-desktop-<platform>-v<version>.exe` (Windows x64),
+`.tar.gz` (Linux x86_64 / aarch64) or `.AppImage` (when it runs from the AppImage), checks it against `SHA256SUMS.txt`, runs the new file's `--version`
 (`rhizome-desktop <version>`), swaps it in and offers a restart. Installed by a package it has its
 own marker, `<prefix>/share/rhizome-desktop/installed-by` (Rhizome.app:
-`Contents/Resources/installed-by`), and names the installer to download instead: the MSI and the
-.pkg as above (the app is a feature/choice of them), `sudo apt install
-./rhizome-desktop_<version>_amd64.deb`, `sudo dnf install ./rhizome-desktop-<version>.x86_64.rpm`.
+`Contents/Resources/installed-by`), and then updates through the installer: **Install X.Y.Z and
+restart** downloads the MSI, the .pkg, `rhizome-desktop_<version>_<arch>.deb` or
+`rhizome-desktop-<version>.<arch>.rpm`, checks it against `SHA256SUMS.txt`, closes the app, runs
+the installer (MSI: progress bar, no admin, features kept; .pkg: the macOS Installer; deb/rpm:
+`pkexec` with apt, dnf, zypper or rpm) and opens the app again ([DESKTOP](DESKTOP.md#updates)).
 On macOS the app only comes in the .pkg. `rhizome update install` never touches the app and the
 app never touches the CLI.
 
@@ -136,7 +138,8 @@ the release's module zip in the root manager, and reboot; the module then update
 ### Updating the module from your PC
 
 ```
-rhizome install-module                       # newest release's module; asks, installs, asks to reboot
+rhizome install-module                       # the module built into this CLI (release builds), else the newest release's
+rhizome install-module --download            # the newest release's module even with a built-in one
 rhizome install-module rhizome-module-v0.13.0.zip     # a local zip
 rhizome install-module --version v0.13.0 --force      # a specific release, also older
 rhizome install-module --dry-run             # detect, download, check, compare; change nothing

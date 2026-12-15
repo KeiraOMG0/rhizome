@@ -20,7 +20,8 @@ Assets (names stable across versions):
   rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz
   rhizome-cli-macos-universal-vX.Y.Z.tar.gz    (if built: universal2-apple-darwin)
   rhizome-desktop-windows-x64-vX.Y.Z.exe       Rhizome Desktop (docs/DESKTOP.md), raw .exe
-  rhizome-desktop-linux-x86_64-vX.Y.Z.tar.gz   glibc + WebKitGTK; rhizome-desktop-<platform>-vX.Y.Z/{rhizome-desktop,LICENSE}
+  rhizome-desktop-linux-{x86_64,aarch64}-vX.Y.Z.AppImage   the app as an AppImage (bundles WebKitGTK)
+  rhizome-desktop-linux-{x86_64,aarch64}-vX.Y.Z.tar.gz   glibc + WebKitGTK; rhizome-desktop-<platform>-vX.Y.Z/{rhizome-desktop,LICENSE}
                                                (macOS: only inside the .pkg, as Rhizome.app)
   rhizome-X.Y.Z-x64.msi                        installers (scripts/build_installers.py, docs/INSTALL.md):
   rhizome-X.Y.Z.pkg                              Windows per-user MSI, macOS universal pkg,
@@ -41,7 +42,7 @@ the checkout) directly holds the built files under their final names: the module
 and daemon as above, `rhizome-cli-windows-x64-vX.Y.Z.exe`, and the Unix CLIs as RAW binaries
 `rhizome-cli-{linux-x86_64,linux-aarch64,macos-x86_64,macos-aarch64}-vX.Y.Z` (no extension; they are
 packaged into the .tar.gz assets here, so a lost executable bit does not matter; a finished .tar.gz
-is accepted too), `rhizome-desktop-windows-x64-vX.Y.Z.exe` and the raw `rhizome-desktop-linux-x86_64-vX.Y.Z`
+is accepted too), `rhizome-desktop-windows-x64-vX.Y.Z.exe` and the raw `rhizome-desktop-linux-{x86_64,aarch64}-vX.Y.Z`
 (or its .tar.gz), and the eight installers under their final names. `rhizome-cli-macos-universal-vX.Y.Z`
 is optional, all others are required.
 This mode builds nothing and never calls gh (--draft/--publish are refused); it checks versions,
@@ -84,8 +85,16 @@ CLI_TARGETS = {
 DESKTOP_TARGETS = {
     "x86_64-pc-windows-msvc": "windows-x64",
     "x86_64-unknown-linux-gnu": "linux-x86_64",
+    "aarch64-unknown-linux-gnu": "linux-aarch64",
 }
 LINUX_CROSS = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
+# Rhizome Desktop as an AppImage (any glibc Linux with FUSE; built by the release workflow with
+# Tauri's bundler, not by a local release).
+APPIMAGE_ARCHES = ["x86_64", "aarch64"]
+
+
+def appimage_names(v: str) -> list:
+    return [f"rhizome-desktop-linux-{a}-v{v}.AppImage" for a in APPIMAGE_ARCHES]
 GENERIC_USERS = {"runner", "runneradmin", "user", "admin", "root", "build", "builder", "ubuntu", "vagrant"}
 
 
@@ -120,7 +129,7 @@ def notes(v: str) -> str:
     return body + ("\n\nInstall: flash `rhizome-module-v{0}.zip` in KernelSU / Magisk / APatch and reboot; the module installs the matching manager after the reboot (or install `rhizome-manager-v{0}.apk` yourself). "
                    "The CLI for your computer: `rhizome-{0}-x64.msi` (Windows), `rhizome-{0}.pkg` (macOS), `rhizome_{0}_amd64.deb` / `rhizome-{0}.x86_64.rpm` "
                    "(Linux; arm64 / aarch64 too) or the plain `rhizome-cli-*` files ([INSTALL](https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md)). "
-                   "Rhizome Desktop, the same commands in a window: the optional feature of the MSI and the .pkg, `rhizome-desktop_{0}_amd64.deb` / `rhizome-desktop-{0}.x86_64.rpm`, "
+                   "Rhizome Desktop, the same commands in a window: the optional feature of the MSI and the .pkg, `rhizome-desktop_{0}_amd64.deb` / `rhizome-desktop-{0}.x86_64.rpm` (arm64 / aarch64 too), "
                    "or the plain `rhizome-desktop-*` files ([DESKTOP](https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md)). "
                    "Verify downloads with `SHA256SUMS.txt`.\n").format(v)
 
@@ -242,7 +251,7 @@ def main() -> int:
             sys.exit(f"{a.collect_only} is not a directory")
         if a.draft or a.publish:
             sys.exit("--collect-only never calls gh; publish from the collected directory separately")
-        named, clis, missing = scan_collect_dir(a.collect_only.resolve(), list(fixed.values()) + installer_names(v), v)
+        named, clis, missing = scan_collect_dir(a.collect_only.resolve(), list(fixed.values()) + installer_names(v) + appimage_names(v), v)
         dnamed, desktops, dmissing = scan_collect_dir(a.collect_only.resolve(), [], v, desktop=True)
         named.update(dnamed)
         missing += dmissing
@@ -256,6 +265,7 @@ def main() -> int:
                 sys.exit(f"missing {src} (build it first)")
         named = dict(fixed)
         named.update({DIST / "installers" / n: n for n in installer_names(v) if (DIST / "installers" / n).is_file()})
+        named.update({DIST / "desktop" / n: n for n in appimage_names(v) if (DIST / "desktop" / n).is_file()})
         clis = {t: DIST / "cli" / t / ("rhizome.exe" if "windows" in t else "rhizome") for t in CLI_TARGETS}
         clis = {t: p for t, p in clis.items() if p.is_file()}
         if not clis:
@@ -288,7 +298,7 @@ def main() -> int:
     if not names:
         sys.exit("nothing to collect")
     expected = (set(fixed.values()) | set(installer_names(v)) | {cli_asset_name(t, v) for t in CLI_TARGETS if t != "universal2-apple-darwin"}
-                | {desktop_asset_name(t, v) for t in DESKTOP_TARGETS})
+                | {desktop_asset_name(t, v) for t in DESKTOP_TARGETS} | set(appimage_names(v)))
     missing = sorted(expected - set(names))
     if missing:
         print("not included (not built / not found):\n  " + "\n  ".join(missing))

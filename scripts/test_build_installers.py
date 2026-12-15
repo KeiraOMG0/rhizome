@@ -29,7 +29,8 @@ class Names(unittest.TestCase):
             "rhizome-9.9.9-x64.msi", "rhizome-9.9.9.pkg",
             "rhizome_9.9.9_amd64.deb", "rhizome_9.9.9_arm64.deb",
             "rhizome-9.9.9.x86_64.rpm", "rhizome-9.9.9.aarch64.rpm",
-            "rhizome-desktop_9.9.9_amd64.deb", "rhizome-desktop-9.9.9.x86_64.rpm",
+            "rhizome-desktop_9.9.9_amd64.deb", "rhizome-desktop_9.9.9_arm64.deb",
+            "rhizome-desktop-9.9.9.x86_64.rpm", "rhizome-desktop-9.9.9.aarch64.rpm",
         ])
         # release.yml uploads and attests dist/release/vX.Y.Z/rhizome[-_]*
         self.assertTrue(all(re.match(r"rhizome[-_]", n) for n in bi.asset_names(V)))

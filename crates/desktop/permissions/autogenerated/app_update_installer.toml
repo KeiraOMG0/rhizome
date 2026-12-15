@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-app-update-installer"
+description = "Enables the app_update_installer command without any pre-configured scope."
+commands.allow = ["app_update_installer"]
+
+[[permission]]
+identifier = "deny-app-update-installer"
+description = "Denies the app_update_installer command without any pre-configured scope."
+commands.deny = ["app_update_installer"]

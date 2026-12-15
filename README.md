@@ -34,7 +34,17 @@ in a terminal. Details, uninstalling and the unsigned-installer warnings: [INSTA
 **Rhizome Desktop**, the same commands in a window ([DESKTOP](docs/DESKTOP.md)): an optional
 feature of the MSI (needs WebView2, part of Windows 11 / current Windows 10) and choice of the
 .pkg (`/Applications/Rhizome.app`), and on Linux its own package
-`rhizome-desktop_X.Y.Z_amd64.deb` / `rhizome-desktop-X.Y.Z.x86_64.rpm` (needs WebKitGTK 4.1).
+`rhizome-desktop_X.Y.Z_amd64.deb` / `rhizome-desktop-X.Y.Z.x86_64.rpm` (or arm64 / aarch64; needs
+WebKitGTK 4.1), or the AppImage for any Linux.
+
+> **Why your OS warns about the installers:** Rhizome is a free hobby project, and code-signing
+> certificates cost money (a Windows certificate, or Apple's $99/year developer account for
+> notarization), so the installers and apps are **not signed**. Windows shows "Windows protected
+> your PC" (**More info › Run anyway**); macOS says the developer can't be verified
+> (**right-click › Open**, or on macOS 15+ **System Settings › Privacy & Security › Open Anyway**).
+> To check a download is genuine, compare it with the release's `SHA256SUMS.txt`
+> (`Get-FileHash file` on Windows, `shasum -a 256 file` on macOS/Linux); every release asset is
+> also covered by a GitHub build attestation. Details: [INSTALL](docs/INSTALL.md).
 
 Installed with an installer, the CLI is updated with the next installer
 ([UPDATES](docs/UPDATES.md#packaged-installs)); the one-liners check the download against the
@@ -60,11 +70,12 @@ Everything else from the [Releases](../../releases) page:
 | `rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz` | The CLI for macOS on Apple silicon (not yet tested on a Mac). |
 | `rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz` | The CLI for macOS on Intel (not yet tested on a Mac). |
 | `rhizome-X.Y.Z-x64.msi`, `rhizome-X.Y.Z.pkg`, `rhizome_X.Y.Z_amd64.deb` / `_arm64.deb`, `rhizome-X.Y.Z.x86_64.rpm` / `.aarch64.rpm` | The same CLI as installers for Windows, macOS and Linux ([INSTALL](docs/INSTALL.md)); the MSI and the .pkg also offer Rhizome Desktop. |
-| `rhizome-desktop_X.Y.Z_amd64.deb`, `rhizome-desktop-X.Y.Z.x86_64.rpm`, `rhizome-desktop-windows-x64-vX.Y.Z.exe`, `rhizome-desktop-linux-x86_64-vX.Y.Z.tar.gz` | Rhizome Desktop for Linux and Windows ([DESKTOP](docs/DESKTOP.md)). |
+| `rhizome-desktop_X.Y.Z_amd64.deb` / `_arm64.deb`, `rhizome-desktop-X.Y.Z.x86_64.rpm` / `.aarch64.rpm`, `rhizome-desktop-linux-<arch>-vX.Y.Z.AppImage`, `rhizome-desktop-windows-x64-vX.Y.Z.exe`, `rhizome-desktop-linux-<arch>-vX.Y.Z.tar.gz` | Rhizome Desktop for Linux and Windows ([DESKTOP](docs/DESKTOP.md)). |
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
 **Install or update the module from your PC:** with the phone on adb, `rhizome install-module`
-downloads the newest release's module zip, checks it against SHA256SUMS.txt, shows what is
+uses the module built into the CLI (release builds carry the module of their own version, so no
+download; `--download` or `--version` fetch one from GitHub, checked against SHA256SUMS.txt), shows what is
 installed and what will be, installs it through the phone's root provider (KernelSU / KernelSU
 Next `ksud`, Magisk, APatch) and then asks whether to reboot. It needs no daemon, so it also does
 the first install. `rhizome install-module my.zip` installs a local zip; `--dry-run` only checks
@@ -204,7 +215,7 @@ Commands:
   ([ONBOARDING](docs/ONBOARDING.md)).
 - `update check`: compare this CLI with the newest GitHub release; `update install` replaces this
   CLI with it after checking SHA256SUMS.txt (only when you run them; [UPDATES](docs/UPDATES.md)).
-- `install-module [ZIP] [--version vX.Y.Z] [--provider kernelsu|magisk|apatch] [--dry-run] [--yes]
+- `install-module [ZIP] [--version vX.Y.Z | --download] [--provider kernelsu|magisk|apatch] [--dry-run] [--yes]
   [--force] [--reboot|--no-reboot]`: install or update the root module over adb through the root
   provider, no daemon needed, then offer a reboot ([UPDATES](docs/UPDATES.md#updating-the-module-from-your-pc)).
   Not the same as `modules`, which manages Rhizome's APK modules through the daemon.

@@ -39,9 +39,32 @@ pub fn asset_name(platform: &str, tag: &str) -> String {
     }
 }
 
+/// `rhizome-desktop-<platform>-v<version>.AppImage` (scripts/release.py appimage_names).
+pub fn appimage_name(platform: &str, tag: &str) -> String {
+    format!("rhizome-desktop-{platform}-v{}.AppImage", tag.trim_start_matches(['v', 'V']))
+}
+
+/// When the app runs from an AppImage: the AppImage file (`$APPIMAGE`, set by its runtime).
+/// The binary itself sits in a read-only mount then; updates replace the AppImage.
+pub fn appimage() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// The release asset that updates this copy of the app.
+fn update_asset(platform: &str, tag: &str) -> String {
+    if appimage().is_some() {
+        appimage_name(platform, tag)
+    } else {
+        asset_name(platform, tag)
+    }
+}
+
 /// The platforms with a plain (not installer) desktop asset in a release.
 pub fn platform() -> Option<&'static str> {
-    su::PLATFORM.filter(|p| matches!(*p, "windows-x64" | "linux-x86_64"))
+    su::PLATFORM.filter(|p| matches!(*p, "windows-x64" | "linux-x86_64" | "linux-aarch64"))
 }
 
 /// Where a package puts its marker for the app binary `exe`.
@@ -102,6 +125,7 @@ pub fn about() -> Value {
         "update_hint": by.as_deref().map(|i| package_hint(i, None)),
         "self_update": by.is_none() && platform().is_some(),
         "platform": su::PLATFORM,
+        "builtin_module": rhizome_cli::installmodule::embedded_version(),
     })
 }
 
@@ -112,24 +136,31 @@ pub fn check() -> Result<Value, Value> {
     let newer = is_newer(&r.tag, current());
     let (_, by) = this_app();
     let version = r.tag.trim_start_matches(['v', 'V']).to_string();
-    let asset = platform().map(|p| asset_name(p, &r.tag));
+    let asset = platform().map(|p| update_asset(p, &r.tag));
     let has_asset = asset.as_ref().is_some_and(|a| r.assets.iter().any(|(n, _)| n == a));
+    // Installed by a package: the newer installer, which the app can download and run for you.
+    let installer_asset = by.as_deref().and_then(|i| package_asset(i, &version));
+    let can_run_installer = newer == Some(true) && installer_asset.as_ref().is_some_and(|a| r.assets.iter().any(|(n, _)| n == a));
     Ok(json!({
         "current": current(), "latest": r.tag, "update_available": newer.unwrap_or(false), "comparable": newer.is_some(),
         "name": r.name, "url": r.url, "published_at": r.published_at, "changelog": r.body,
         "installed_by": by, "update_hint": by.as_deref().map(|i| package_hint(i, Some(&version))),
         "asset": asset, "can_install": by.is_none() && has_asset,
+        "installer_asset": installer_asset, "can_run_installer": can_run_installer,
     }))
 }
 
 /// Downloads, checks and swaps in the newest (or `tag`) release's app for this platform.
 /// `say` gets progress lines. The running app keeps running; restart it to use the new one.
 pub fn install(tag: Option<&str>, force: bool, mut say: impl FnMut(&str)) -> Result<Value, Value> {
-    let exe = su::this_exe().map_err(|e| err("INTERNAL", format!("cannot find this program's path: {e}")))?;
-    if let Some(installer) = marker_path(&exe).and_then(|m| su::read_marker(&m)) {
+    let running = su::this_exe().map_err(|e| err("INTERNAL", format!("cannot find this program's path: {e}")))?;
+    if let Some(installer) = marker_path(&running).and_then(|m| su::read_marker(&m)) {
         let v = tag.map(|t| t.trim_start_matches(['v', 'V']));
-        return Err(err("UNSUPPORTED_OPERATION", format!("{} is {}; nothing was changed", exe.display(), package_hint(&installer, v))));
+        return Err(err("UNSUPPORTED_OPERATION", format!("{} is {}; nothing was changed", running.display(), package_hint(&installer, v))));
     }
+    // From an AppImage the file to replace is the AppImage, and the asset is used as it is.
+    let appimage = appimage();
+    let exe = appimage.clone().unwrap_or(running);
     su::cleanup(&exe);
     let platform = platform().ok_or_else(|| err("UNSUPPORTED_OPERATION", format!("there is no plain Rhizome Desktop download for this platform: install or update it with the installer from {RELEASES_PAGE}")))?;
     let f = Fetcher::new();
@@ -142,7 +173,7 @@ pub fn install(tag: Option<&str>, force: bool, mut say: impl FnMut(&str)) -> Res
         };
         return Ok(json!({ "updated": false, "current": current(), "latest": r.tag, "reason": msg }));
     }
-    let name = asset_name(platform, &r.tag);
+    let name = update_asset(platform, &r.tag);
     let find = |n: &str| r.assets.iter().find(|(a, _)| a == n).map(|(_, u)| u.clone());
     let asset_url = find(&name).ok_or_else(|| err("NOT_FOUND", format!("release {} has no {name}", r.tag)))?;
     let sums_url = find("SHA256SUMS.txt").ok_or_else(|| err("NOT_FOUND", format!("release {} has no SHA256SUMS.txt", r.tag)))?;
@@ -156,7 +187,7 @@ pub fn install(tag: Option<&str>, force: bool, mut say: impl FnMut(&str)) -> Res
         return Err(err("TRANSPORT", format!("{name}: SHA-256 {got} does not match SHA256SUMS.txt ({want}); nothing was changed")));
     }
     say("Checksum OK (SHA256SUMS.txt from the same release).");
-    let bin = su::extract_named(&name, &data, PROGRAM).map_err(|e| err("TRANSPORT", e))?;
+    let bin = if appimage.is_some() { data } else { su::extract_named(&name, &data, PROGRAM).map_err(|e| err("TRANSPORT", e))? };
     let new_path = su::sibling(&exe, ".new");
     su::write_new(&new_path, &bin).map_err(|e| err("PERMISSION_DENIED", format!("cannot write next to {}: {e}", exe.display())))?;
     if let Err(e) = su::check_runs_as(&new_path, PROGRAM, &version) {
@@ -170,9 +201,171 @@ pub fn install(tag: Option<&str>, force: bool, mut say: impl FnMut(&str)) -> Res
     Ok(json!({ "updated": true, "from": current(), "to": version, "path": exe.display().to_string() }))
 }
 
+/// Largest installer we download (the MSI and .pkg carry the CLI and the app).
+const MAX_INSTALLER: u64 = 256 << 20;
+
+/// Single quotes for a POSIX shell.
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// Single quotes for PowerShell.
+fn ps_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// The helper script that waits for this app (`pid`) to exit, runs the installer `file`, removes
+/// it and opens the app `exe` again. `installer` is the marker's value (msi, pkg, deb, rpm).
+/// Returns the script's file name and text.
+pub fn helper_script(installer: &str, pid: u32, file: &Path, exe: &Path) -> Option<(&'static str, String)> {
+    let f = file.display().to_string();
+    let e = exe.display().to_string();
+    match installer {
+        // Per-user MSI (no UAC). /passive: progress bar only; MajorUpgrade keeps the chosen
+        // features (Desktop, PATH) as they were.
+        "msi" => Some((
+            "update.ps1",
+            format!(
+                "$ErrorActionPreference = 'Continue'\r\n\
+                 Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue\r\n\
+                 $p = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', '\"{fa}\"', '/passive', '/norestart') -Wait -PassThru\r\n\
+                 Remove-Item -LiteralPath {fq} -Force -ErrorAction SilentlyContinue\r\n\
+                 Start-Process -FilePath {eq}\r\n\
+                 exit $p.ExitCode\r\n",
+                fa = f.replace('\'', "''"),
+                fq = ps_quote(&f),
+                eq = ps_quote(&e),
+            ),
+        )),
+        // The macOS Installer asks for the admin password itself; `open -W` waits for it.
+        "pkg" => {
+            let app = exe.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")).unwrap_or(exe).display().to_string();
+            Some((
+                "update.sh",
+                format!(
+                    "while kill -0 {pid} 2>/dev/null; do sleep 0.5; done\nopen -W {f}\nrm -f {f}\nopen {a}\n",
+                    f = sh_quote(&f),
+                    a = sh_quote(&app),
+                ),
+            ))
+        }
+        // pkexec asks for the password (polkit dialog); apt/dnf/zypper/rpm, whichever exists.
+        "deb" | "rpm" => {
+            let install = if installer == "deb" {
+                format!("apt-get install -y --allow-downgrades {f} || dpkg -i {f}", f = sh_quote(&f))
+            } else {
+                format!(
+                    "if command -v dnf >/dev/null; then dnf install -y {f}; elif command -v zypper >/dev/null; then zypper --non-interactive install --allow-unsigned-rpm {f}; else rpm -U {f}; fi",
+                    f = sh_quote(&f)
+                )
+            };
+            Some((
+                "update.sh",
+                format!(
+                    "while kill -0 {pid} 2>/dev/null; do sleep 0.5; done\npkexec sh -c {cmd}\nrm -f {f}\nexec {e} >/dev/null 2>&1\n",
+                    cmd = sh_quote(&install),
+                    f = sh_quote(&f),
+                    e = sh_quote(&e),
+                ),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Starts `script` detached, so it outlives this app.
+fn spawn_detached(script: &Path) -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+    let mut c = if cfg!(windows) {
+        let mut c = Command::new("powershell.exe");
+        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"]).arg(script);
+        c
+    } else {
+        let mut c = Command::new("/bin/sh");
+        c.arg(script);
+        c
+    };
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
+    c.spawn().map(|_| ())
+}
+
+/// For an app owned by an installer: downloads the newest (or `tag`) release's installer,
+/// checks it against SHA256SUMS.txt and starts a helper that waits for the app to close, runs
+/// the installer and opens the app again. The caller then closes the app.
+pub fn install_with_installer(tag: Option<&str>, mut say: impl FnMut(&str)) -> Result<Value, Value> {
+    let exe = su::this_exe().map_err(|e| err("INTERNAL", format!("cannot find this program's path: {e}")))?;
+    let installer = marker_path(&exe)
+        .and_then(|m| su::read_marker(&m))
+        .ok_or_else(|| err("UNSUPPORTED_OPERATION", "this app was not installed by an installer; use Update instead"))?;
+    let f = Fetcher::new();
+    let r = su::fetch_release(&f, tag).map_err(api_err)?;
+    if tag.is_none() && is_newer(&r.tag, current()) != Some(true) {
+        return Ok(json!({ "started": false, "reason": format!("Up to date: this app is {}; the latest release is {}", current(), r.tag) }));
+    }
+    let version = r.tag.trim_start_matches(['v', 'V']).to_string();
+    let name = package_asset(&installer, &version).ok_or_else(|| err("UNSUPPORTED_OPERATION", package_hint(&installer, Some(&version))))?;
+    let find = |n: &str| r.assets.iter().find(|(a, _)| a == n).map(|(_, u)| u.clone());
+    let url = find(&name).ok_or_else(|| err("NOT_FOUND", format!("release {} has no {name}", r.tag)))?;
+    let sums_url = find("SHA256SUMS.txt").ok_or_else(|| err("NOT_FOUND", format!("release {} has no SHA256SUMS.txt", r.tag)))?;
+    say(&format!("Downloading {name} ..."));
+    let sums = f.get(OP, &sums_url, MAX_SUMS).map_err(api_err)?;
+    let want = su::sha_for(&String::from_utf8_lossy(&sums), &name).ok_or_else(|| err("NOT_FOUND", format!("SHA256SUMS.txt does not list {name}")))?;
+    let data = f.get(OP, &url, MAX_INSTALLER).map_err(api_err)?;
+    let got = su::sha256_hex(&data);
+    if got != want {
+        return Err(err("TRANSPORT", format!("{name}: SHA-256 {got} does not match SHA256SUMS.txt ({want}); nothing was changed")));
+    }
+    say("Checksum OK (SHA256SUMS.txt from the same release).");
+    let dir = std::env::temp_dir().join(format!("rhizome-desktop-update-{}", std::process::id()));
+    let io = |e: std::io::Error| err("PERMISSION_DENIED", format!("cannot write to {}: {e}", dir.display()));
+    std::fs::create_dir_all(&dir).map_err(io)?;
+    let file = dir.join(&name);
+    std::fs::write(&file, &data).map_err(io)?;
+    let (script_name, text) = helper_script(&installer, std::process::id(), &file, &exe).ok_or_else(|| err("UNSUPPORTED_OPERATION", package_hint(&installer, Some(&version))))?;
+    let script = dir.join(script_name);
+    std::fs::write(&script, text).map_err(io)?;
+    spawn_detached(&script).map_err(|e| err("INTERNAL", format!("cannot start the installer helper: {e}")))?;
+    say("Closing Rhizome Desktop; the installer runs, then the app opens again.");
+    Ok(json!({ "started": true, "installer": installer, "file": file.display().to_string(), "to": version }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appimage_asset() {
+        assert_eq!(appimage_name("linux-aarch64", "v1.2.3"), "rhizome-desktop-linux-aarch64-v1.2.3.AppImage");
+    }
+
+    #[test]
+    fn installer_helpers() {
+        let (n, s) = helper_script("msi", 42, Path::new(r"C:\T\it's\rhizome-1.0.0-x64.msi"), Path::new(r"C:\P\rhizome-desktop.exe")).unwrap();
+        assert_eq!(n, "update.ps1");
+        assert!(s.contains("Wait-Process -Id 42"), "{s}");
+        assert!(s.contains(r#"'"C:\T\it''s\rhizome-1.0.0-x64.msi"'"#), "{s}");
+        assert!(s.contains("/passive") && s.contains(r"Start-Process -FilePath 'C:\P\rhizome-desktop.exe'"), "{s}");
+        let (_, s) = helper_script("pkg", 7, Path::new("/tmp/x/rhizome-1.0.0.pkg"), Path::new("/Applications/Rhizome.app/Contents/MacOS/rhizome-desktop")).unwrap();
+        assert!(s.contains("open -W '/tmp/x/rhizome-1.0.0.pkg'") && s.contains("open '/Applications/Rhizome.app'"), "{s}");
+        let (_, s) = helper_script("deb", 7, Path::new("/tmp/x/a'b.deb"), Path::new("/usr/bin/rhizome-desktop")).unwrap();
+        assert!(s.contains("pkexec sh -c") && s.contains("apt-get install -y") && s.contains("exec '/usr/bin/rhizome-desktop'"), "{s}");
+        let (_, s) = helper_script("rpm", 7, Path::new("/tmp/x/a.rpm"), Path::new("/usr/bin/rhizome-desktop")).unwrap();
+        assert!(s.contains("dnf install -y") && s.contains("zypper") && s.contains("rpm -U"), "{s}");
+        assert!(helper_script("brew", 1, Path::new("/x"), Path::new("/y")).is_none());
+    }
 
     #[test]
     fn asset_names() {

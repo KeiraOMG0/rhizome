@@ -100,7 +100,9 @@ Trigger: pushing a tag `v*` (for example `git tag v0.11.0 && git push origin v0.
    - builds with `--remap-path-prefix` for `$HOME`, `$CARGO_HOME` and the checkout (as `release.py` does
      locally), runs `build_apks.py --bundle-module arm64-v8a` (daemon, module zip, APKs; zip and no-root daemon bundled in the manager), deletes `keys/` (`if: always()`), uploads
      the module zip, manager APK and daemon binary.
-4. **CLI** (matrix, `--remap-path-prefix` as above, `cargo build --release --locked -p rhizome-cli --target T`):
+4. **CLI** (matrix, `--remap-path-prefix` as above, `cargo build --release --locked -p rhizome-cli --target T`;
+   waits for job 3 and builds its `rhizome-module-vX.Y.Z.zip` in through `RHIZOME_EMBED_MODULE`,
+   `crates/cli/build.rs`, so `rhizome install-module` needs no download):
 
    | Asset | Runner | Target |
    |---|---|---|
@@ -111,11 +113,13 @@ Trigger: pushing a tag `v*` (for example `git tag v0.11.0 && git push origin v0.
    | `rhizome-cli-windows-x64-vX.Y.Z.exe` | windows-latest | `x86_64-pc-windows-msvc` |
 
    Each native build runs `rhizome --version` as a smoke test (not the cross-built macOS x86_64 one).
-5. **Desktop** (matrix, same path remapping, `cargo build --release --locked -p rhizome-desktop --target T`):
+5. **Desktop** (matrix, same path remapping and built-in module, `cargo build --release --locked -p rhizome-desktop --target T`;
+   on Linux also the AppImage, `.github/scripts/build-appimage.sh` with Tauri's bundler, checked with `--version`):
 
    | Asset | Runner | Target |
    |---|---|---|
-   | `rhizome-desktop-linux-x86_64-vX.Y.Z` (packaged as `.tar.gz` by release.py) | ubuntu-22.04 (glibc 2.35, WebKitGTK 4.1) | `x86_64-unknown-linux-gnu` |
+   | `rhizome-desktop-linux-x86_64-vX.Y.Z` (packaged as `.tar.gz` by release.py) and `.AppImage` | ubuntu-22.04 (glibc 2.35, WebKitGTK 4.1) | `x86_64-unknown-linux-gnu` |
+   | `rhizome-desktop-linux-aarch64-vX.Y.Z` (`.tar.gz`) and `.AppImage` | ubuntu-22.04-arm | `aarch64-unknown-linux-gnu` |
    | `rhizome-desktop-windows-x64-vX.Y.Z.exe` | windows-latest | `x86_64-pc-windows-msvc` |
    | (in the .pkg only) `rhizome-desktop-macos-aarch64/x86_64-vX.Y.Z` | macos-latest | `aarch64-apple-darwin`, `x86_64-apple-darwin` |
 

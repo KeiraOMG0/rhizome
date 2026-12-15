@@ -1,7 +1,7 @@
 // @ts-check
 // System screens: daemon settings, manager app, no-root mode, boot & rescue, installing the root
 // module, bug report, and About (this app's version and update; the CLI's update check).
-import { h, set, header, runInto, kv, table, tabs, field, checkbox, select, confirmArgs, dialog, pick, invoke, channel, state } from "./lib.js";
+import { h, set, header, runInto, kv, table, tabs, field, checkbox, select, confirmArgs, dialog, pick, invoke, channel, state, setTimeoutSecs } from "./lib.js";
 
 /** @typedef {import("./main.js").Screen} Screen */
 
@@ -228,11 +228,21 @@ export const installModule = {
     const force = checkbox("Allow a downgrade", false);
     /** @type {string | null} */
     let zip = null;
-    const zipLabel = h("span", { class: "mono muted" }, "newest release from GitHub (checked against SHA256SUMS.txt)");
+    /** The module built into this app (release builds), else null. */
+    /** @type {string | null} */
+    let builtin = null;
+    /** Use GitHub even though a built-in module exists. */
+    let download = false;
+    const RELEASE = "newest release from GitHub (checked against SHA256SUMS.txt)";
+    const zipLabel = h("span", { class: "mono muted" }, RELEASE);
+    const sourceText = () => (zip ? zip : version.input.value.trim() ? `release ${version.input.value.trim()} from GitHub` : builtin && !download ? `the module built into this app (${builtin}), no download` : RELEASE);
+    const showSource = () => set(zipLabel, sourceText());
+    version.input.addEventListener("input", showSource);
     const base = () => {
       const a = ["install-module"];
       if (zip) a.push(zip);
       else if (version.input.value.trim()) a.push("--version", version.input.value.trim());
+      else if (builtin && download) a.push("--download");
       if (provider.input.value) a.push("--provider", provider.input.value);
       if (force.input.checked) a.push("--force");
       return a;
@@ -261,6 +271,8 @@ export const installModule = {
         }
       }
     };
+    // Shown once `about` says this build carries a module (release builds).
+    const builtinBtn = h("button", { hidden: true, onclick: () => ((zip = null), (download = false), (version.input.value = ""), showSource()) }, "Built-in");
     set(
       el,
       header("Install module", "Install or update the Rhizome root module through the phone's root provider (KernelSU / Magisk / APatch), over adb without the daemon; then reboot. Not the same as Modules (Rhizome's APK modules).", "rhizome install-module"),
@@ -273,18 +285,25 @@ export const installModule = {
             onclick: async () => {
               const f = await pick("file", { title: "Module zip", filters: [["Module zip", ["zip"]]] });
               zip = f ? String(f) : null;
-              set(zipLabel, zip || "newest release from GitHub (checked against SHA256SUMS.txt)");
+              showSource();
             },
           },
           "Local zip ...",
         ),
-        h("button", { onclick: () => ((zip = null), set(zipLabel, "newest release from GitHub (checked against SHA256SUMS.txt)")) }, "Use a release"),
+        builtinBtn,
+        h("button", { onclick: () => ((zip = null), (download = true), showSource()) }, "Use a release"),
         zipLabel,
       ),
       h("div", { class: "row" }, version.label, provider.label, force.label),
       h("div", { class: "row" }, h("button", { class: "primary", onclick: go }, "Check and install ...")),
       out,
     );
+    invoke("about").then((v) => {
+      builtin = v.builtin_module || null;
+      builtinBtn.hidden = !builtin;
+      if (builtin) set(builtinBtn, `Built-in (${builtin})`);
+      showSource();
+    });
   },
 };
 
@@ -334,11 +353,31 @@ export const about = {
           h("div", { class: v.update_available ? "status-warn" : "status-ok" }, v.update_available ? `Update available: ${v.latest} (this app is ${v.current})` : `Up to date (${v.current}; latest ${v.latest})`),
           v.update_hint ? h("p", null, v.update_hint) : null,
           v.can_install && v.update_available ? h("button", { class: "primary", onclick: install }, `Update to ${v.latest}`) : null,
+          v.can_run_installer ? h("button", { class: "primary", onclick: () => viaInstaller(v) }, `Install ${v.latest} and restart`) : null,
           v.url ? h("p", { class: "mono muted" }, v.url) : null,
           v.changelog ? h("pre", null, v.changelog) : null,
         );
       } catch (e) {
         set(upd, h("div", { class: "error" }, /** @type {any} */ (e).reason || String(e)));
+      }
+    };
+    /** Installed by a package: the app downloads the new installer, closes, runs it and reopens. */
+    const viaInstaller = async (/** @type {any} */ v) => {
+      const how = {
+        msi: "The Windows installer runs with a progress bar (no admin needed) and keeps the parts you chose.",
+        pkg: "The macOS Installer opens and asks for your password.",
+        deb: "Your system asks for your password to install the package.",
+        rpm: "Your system asks for your password to install the package.",
+      }[/** @type {"msi"|"pkg"|"deb"|"rpm"} */ (v.installed_by)] || "";
+      const body = `Downloads ${v.installer_asset} from the ${v.latest} release, checks it against SHA256SUMS.txt, closes Rhizome Desktop, runs the installer, then opens the app again. ${how} Open terminal sessions end.`;
+      if (!(await dialog({ title: `Update to ${v.latest}?`, body, confirm: "Install and restart" }))) return;
+      const prog = h("div", { class: "progress" });
+      set(upd, h("div", { class: "spinner" }, "downloading the installer ..."), prog);
+      try {
+        const r = await invoke("app_update_installer", { progress: channel((t) => (prog.textContent += `${t}\n`)) });
+        set(upd, h("p", { class: r.started ? "status-ok" : null }, r.started ? "Closing; the installer runs next and reopens the app." : r.reason || "Not started."), prog);
+      } catch (e) {
+        set(upd, h("div", { class: "error" }, /** @type {any} */ (e).reason || String(e)), prog);
       }
     };
     const install = async () => {
@@ -371,11 +410,17 @@ export const about = {
       };
       return b;
     };
+    const timeout = field("Daemon wait", { type: "number", min: "1", max: "600", value: String(state.timeout), style: "width:70px" });
+    timeout.input.addEventListener("change", () => {
+      setTimeoutSecs(Number(timeout.input.value));
+      timeout.input.value = String(state.timeout);
+    });
     set(
       el,
       header("About & updates", "Rhizome Desktop runs the same code as the rhizome command (one version for both). It contacts the network only when you check for or install an update (GitHub's release API)."),
       me,
       h("h2", null, "This app"),
+      h("div", { class: "row" }, timeout.label, h("span", { class: "muted" }, "seconds to wait for the phone's daemon (the CLI's --timeout; default 5). Raise it for a slow phone or connection.")),
       h("div", { class: "row" }, toggle("Check for updates", upd, check)),
       upd,
       h("h2", null, "Latest Rhizome release"),

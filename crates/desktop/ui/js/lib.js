@@ -11,7 +11,20 @@ const T = window.__TAURI__;
 export const state = {
   /** @type {string} */ serial: "",
   /** @type {any[]} */ devices: [],
+  /** Seconds to wait for the daemon (the CLI's --timeout; 5 is its default). Kept between runs. */
+  timeout: Math.max(1, Math.min(600, Number(localStorage.getItem("rhizome.timeout")) || 5)),
 };
+
+/** Sets {@link state}.timeout and remembers it. */
+export function setTimeoutSecs(/** @type {number} */ n) {
+  state.timeout = Math.max(1, Math.min(600, Math.round(n) || 5));
+  localStorage.setItem("rhizome.timeout", String(state.timeout));
+}
+
+/** The global options the app adds to every command (only what differs from the CLI's defaults). */
+function globals() {
+  return state.timeout !== 5 ? ["--timeout", String(state.timeout)] : [];
+}
 
 /**
  * Calls an app command (src/main.rs).
@@ -37,7 +50,7 @@ export function channel(onMessage) {
 export function cmdline(/** @type {string[]} */ args) {
   const q = (/** @type {string} */ a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`);
   const dev = state.serial ? ["-s", state.serial] : [];
-  return ["rhizome", ...dev, ...args].map(q).join(" ");
+  return ["rhizome", ...dev, ...globals(), ...args].map(q).join(" ");
 }
 
 /**
@@ -48,7 +61,7 @@ export function cmdline(/** @type {string[]} */ args) {
  */
 export async function cli(args, opts = {}) {
   const progress = channel((t) => opts.progress && opts.progress(String(t)));
-  return invoke("run", { args, serial: opts.noDevice ? null : state.serial || null, progress });
+  return invoke("run", { args: [...globals(), ...args], serial: opts.noDevice ? null : state.serial || null, progress });
 }
 
 /**

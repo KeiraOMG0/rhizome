@@ -204,6 +204,11 @@ jobs:
           python3 scripts/smoke_installers.py rpm "dist/installers/rhizome-${v}.x86_64.rpm"
           python3 scripts/smoke_installers.py deb "dist/installers/rhizome-desktop_${v}_amd64.deb"
           python3 scripts/smoke_installers.py rpm "dist/installers/rhizome-desktop-${v}.x86_64.rpm"
+      - name: Linux AppImage of Rhizome Desktop (build, --version)
+        if: runner.os == 'Linux'
+        run: |
+          v=$(sed -n 's/^RHIZOME_VERSION=//p' version.env)
+          bash .github/scripts/build-appimage.sh "" "dist/installers/rhizome-desktop-linux-x86_64-v${v}.AppImage" "$v"
       - name: macOS .pkg (universal; build, inspect, install, check, uninstall)
         if: runner.os == 'macOS'
         run: |
