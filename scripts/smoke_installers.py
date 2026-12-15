@@ -133,7 +133,9 @@ DESKTOP_FILES = ("/usr/bin/rhizome-desktop", "/usr/share/rhizome-desktop/install
 
 
 def smoke_desktop_deb(f: pathlib.Path, v: str) -> None:
-    # apt pulls in WebKitGTK (Depends); the CLI is only recommended
+    # apt pulls in WebKitGTK (Depends); the CLI is only recommended. Refresh the package lists
+    # first: a runner image's lists go stale and the mirrors then answer 404 for the old files.
+    run(sudo() + ["apt-get", "update", "-q"], check=False)
     run(sudo() + ["apt-get", "install", "-y", "--no-install-recommends", str(f.resolve())], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
     try:
         files = run(["dpkg", "-L", "rhizome-desktop"]).stdout.split()
