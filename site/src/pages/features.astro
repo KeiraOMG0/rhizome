@@ -1,5 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import NextStep from "../components/NextStep.astro";
 import Icon from "../components/Icon.astro";
 import FeatureCard from "../components/FeatureCard.astro";
 import Maturity from "../components/slots/Maturity.astro";
@@ -172,4 +173,5 @@ const DOC_GROUPS: { title: string; docs: { file: string; title: string; note: st
     <p class="dev-docs">Building, contributing or writing a module: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DEVELOPMENT.md">building from source</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MODULE_AUTHORS.md">writing a module</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/ARCHITECTURE.md">architecture</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROTOCOL.md">protocol</a> and <a href="https://github.com/KeiraOMG0/rhizome/tree/master/docs">all developer docs</a>.</p>
   </div>
 </section>
+<NextStep text="Ready to try it? The installers set up the CLI, and the CLI puts the module on the phone." href="install" label="Install it" />
 </Layout>

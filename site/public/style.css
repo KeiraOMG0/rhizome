@@ -958,3 +958,8 @@ table.compare td.cmp-rz { background: var(--bg-raised); }
 .shots-page figcaption strong, .shot-wide figcaption strong { color: var(--text); }
 @media (max-width: 400px) { .shots-page { grid-template-columns: 1fr; } }
 /* === end Compare and screenshots pages (AGENT-I) === */
+
+/* Closing call to action on /features, /safety and /faq (src/components/NextStep.astro) */
+.next-step { border-top: 1px solid var(--border); padding: var(--space-6) 0; }
+.next-step-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.next-step-row p { margin: 0; max-width: 38em; font-size: 1.1rem; }

@@ -1,5 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import NextStep from "../components/NextStep.astro";
 import { ogCard } from "../data/site";
 import FaqItem from "../components/FaqItem.astro";
 import { FAQ } from "../data/faq";
@@ -47,4 +48,5 @@ const jsonLd = {
     </div>
   </div>
 </section>
+<NextStep text="See what Rhizome can do, and how far each feature is tested." href="features" label="Explore features" />
 </Layout>
