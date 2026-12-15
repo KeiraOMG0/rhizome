@@ -4,7 +4,7 @@ import Icon from "../components/Icon.astro";
 import FeatureCard from "../components/FeatureCard.astro";
 import Maturity from "../components/slots/Maturity.astro";
 import { FEATURE_GROUPS } from "../data/features";
-import { REPO } from "../data/site";
+import { REPO, ogCard } from "../data/site";
 
 // Phone screenshots: img/NAME.png (full size) with NAME-270.webp and NAME-540.webp.
 const SHOTS: { name: string; caption: string; alt: string }[] = [
@@ -51,6 +51,7 @@ const DOC_GROUPS: { title: string; docs: { file: string; title: string; note: st
   description="What Rhizome does today: diagnostics, performance, processes, logs, apps, files, backups, grants, plugin modules and rescue, with how far each is tested."
   path="/features"
   current="features"
+  ogImage={ogCard("features", "Rhizome features: what Rhizome does today, and how far each part is tested. A terminal line reads rhizome --help.")}
   crumb="Features"
 >
 <section class="page-head" aria-labelledby="page-title">

@@ -1,7 +1,9 @@
 ---
 // SLOT hero-demo (landing page, in the hero, under the text and the terminal).
-// Shows a short screen recording once it exists; until then it renders nothing visible.
-// To switch it on, add to site/public/img/:
+// Shows a short screen recording once it exists; until then it renders nothing at all (no element,
+// no comment), so the production HTML carries no placeholder. There is no recording yet; do not
+// add a stand-in. It switches on by itself at the next build once both files exist in
+// site/public/img/:
 //   demo.webm (or demo.mp4)   the recording: short; it plays muted, so no audio is needed
 //   demo-poster.webp          a still frame, the same size as the video
 // then set DEMO_WIDTH / DEMO_HEIGHT and DEMO_CAPTION below to match the recording.
@@ -34,7 +36,7 @@ const poster = Astro.props.poster ?? (posters[0] ? served(posters[0]) : undefine
 const type = (p: string) => (p.endsWith(".webm") ? "video/webm" : "video/mp4");
 const show = sources.length > 0 && poster !== undefined;
 ---
-<!-- SLOT:hero-demo -->{show ? (
+{show && <Fragment><!-- SLOT:hero-demo -->
   <figure class="hero-demo">
     <video
       controls
@@ -52,6 +54,4 @@ const show = sources.length > 0 && poster !== undefined;
     </video>
     <figcaption id="hero-demo-caption">{DEMO_CAPTION}</figcaption>
   </figure>
-) : (
-  <Fragment set:html="<!-- TODO: hero demo recording (img/demo.webm + img/demo-poster.webp) -->" />
-)}<!-- /SLOT:hero-demo -->
+<!-- /SLOT:hero-demo --></Fragment>}

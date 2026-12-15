@@ -1,11 +1,13 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import { ogCard } from "../data/site";
 ---
 <Layout
   title="Rhizome safety: root-first Android device administration"
   description="How Rhizome limits root access: a capability check on every operation, no network listener, confirmations, no arbitrary commands, boot safety and rescue."
   path="/safety"
   current="safety"
+  ogImage={ogCard("safety", "Rhizome safety: a capability check on every operation, no network listener, and rescue. A terminal line reads rhizome rescue status.")}
   crumb="Safety"
 >
 <section class="page-head" aria-labelledby="page-title">

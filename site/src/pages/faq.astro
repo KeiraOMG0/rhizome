@@ -1,5 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import { ogCard } from "../data/site";
 import FaqItem from "../components/FaqItem.astro";
 import { FAQ } from "../data/faq";
 
@@ -32,6 +33,7 @@ const jsonLd = {
   description="Answers about Rhizome: adb, root providers, Shizuku, no-root mode, safety, unsigned installers, supported phones, who makes it and what it costs."
   path="/faq"
   current="faq"
+  ogImage={ogCard("faq", "Rhizome FAQ: root providers, Shizuku, no-root mode, unsigned installers, supported phones.")}
   crumb="FAQ"
   jsonLd={jsonLd}
 >

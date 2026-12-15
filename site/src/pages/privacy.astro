@@ -1,11 +1,13 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import { ogCard } from "../data/site";
 ---
 <Layout
   title="Rhizome privacy policy: root-first Android device administration"
   description="What the Rhizome website collects: nothing unless you opt in to anonymous visit statistics, which are kept as daily totals only and never sold or shared."
-  path="/privacy.html"
+  path="/privacy"
   current="privacy"
+  ogImage={ogCard("privacy", "Rhizome privacy policy: no cookies; visit statistics only if you opt in, kept as daily totals.")}
   crumb="Privacy policy"
   themeColor={false}
   mainClass="legal"
@@ -62,7 +64,7 @@ import Layout from "../layouts/Layout.astro";
     <table class="data-table">
       <thead><tr><th scope="col">Counted</th><th scope="col">Example</th><th scope="col">Not collected</th></tr></thead>
       <tbody>
-        <tr><td>Page viewed</td><td><code>/</code>, <code>/privacy.html</code></td><td>query strings, anything you type</td></tr>
+        <tr><td>Page viewed</td><td><code>/</code>, <code>/privacy</code></td><td>query strings, anything you type</td></tr>
         <tr><td>Referring website (domain only)</td><td><code>github.com</code>, or "direct"</td><td>the full address of the page that linked here</td></tr>
         <tr><td>Country</td><td><code>DE</code> (from Cloudflare's country header)</td><td>your IP address, city or location</td></tr>
         <tr><td>Browser and operating system family</td><td>Firefox, Android</td><td>versions, the full user-agent string, fingerprints</td></tr>

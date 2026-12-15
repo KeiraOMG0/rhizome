@@ -1,11 +1,13 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import { ogCard } from "../data/site";
 ---
 <Layout
   title="Rhizome terms of use: root-first Android device administration"
   description="Terms of use for the Rhizome website: the software's GPL-3.0 license, rooting at your own risk, no warranty, limits of liability and downloads from GitHub."
-  path="/terms.html"
+  path="/terms"
   current="terms"
+  ogImage={ogCard("terms", "Rhizome terms of use: free software under GPL-3.0, provided without warranty.")}
   crumb="Terms of use"
   themeColor={false}
   mainClass="legal"
@@ -61,7 +63,7 @@ import Layout from "../layouts/Layout.astro";
       owners. Rhizome is an independent project and is not affiliated with or endorsed by them.</p>
 
     <h2 id="privacy">8. Privacy</h2>
-    <p>See the <a href="privacy.html">privacy policy</a>: no cookies, and visit statistics only if you
+    <p>See the <a href="privacy">privacy policy</a>: no cookies, and visit statistics only if you
       opt in.</p>
 
     <h2 id="changes">9. Changes</h2>

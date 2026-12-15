@@ -2,7 +2,7 @@
 import Layout from "../layouts/Layout.astro";
 import Cmd from "../components/Cmd.astro";
 import Status from "../components/Status.astro";
-import { VERSION } from "../data/site";
+import { VERSION, ogCard } from "../data/site";
 import { PROVIDERS, providerKind } from "../lib/readme";
 import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
 ---
@@ -11,6 +11,7 @@ import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
   description="Install Rhizome on Windows, macOS or Linux and on an arm64 Android phone: one-line installers, packages, root provider support and how to verify downloads."
   path="/install"
   current="install"
+  ogImage={ogCard("install", "Install Rhizome: one-line installers and packages for Windows, macOS and Linux, and the phone module. A terminal line reads rhizome install-module.")}
   crumb="Install"
 >
 <section class="page-head" aria-labelledby="page-title">

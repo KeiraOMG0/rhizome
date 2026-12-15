@@ -32,15 +32,17 @@ export const CHANGELOG_URL = `${REPO}/blob/master/CHANGELOG.md#${CHANGELOG_ANCHO
 export const TAGLINE = "root-first Android device administration";
 
 /**
- * Shared Open Graph / Twitter card (1200x630 PNG), used by every page unless it passes its own
- * `ogImage` to the layout.
- * TODO(owner): design per-page cards (1200x630 PNG in public/img/, e.g. og-install.png) and pass
- * them from each page as `ogImage={{ src: `${SITE_URL}/img/og-install.png`, alt: "..." }}`.
- * Until then every page uses this one.
+ * Open Graph / Twitter cards (1200x630 PNG in public/img/, drawn by scripts/og_cards.py). The
+ * landing page's card is the default; every other page passes its own with ogCard().
  */
 export const OG_IMAGE = `${SITE_URL}/img/og-card.png`;
 export const OG_IMAGE_ALT =
-  "Rhizome: administer a rooted Android phone with typed, permissioned operations, not shell scraping. A terminal line reads rhizome device info --json.";
+  "Rhizome: manage a rooted Android phone with clear, permissioned commands, not shell scripts. A terminal line reads rhizome device info --json.";
+
+/** A page's own card, public/img/og-<page>.png; `alt` describes what the card shows. */
+export function ogCard(page: string, alt: string): { src: string; alt: string } {
+  return { src: `${SITE_URL}/img/og-${page}.png`, alt };
+}
 
 /** Keys for aria-current="page" in the header and footer. */
 export type PageKey = "home" | "features" | "install" | "safety" | "faq" | "privacy" | "terms";
@@ -65,8 +67,8 @@ export const SITEMAP: { path: string; lastmod: string }[] = [
   "/install",
   "/safety",
   "/faq",
-  "/privacy.html",
-  "/terms.html",
+  "/privacy",
+  "/terms",
 ].map((path) => ({ path, lastmod: RELEASE_DATE }));
 
 /** schema.org BreadcrumbList for a page one level below the landing page. */

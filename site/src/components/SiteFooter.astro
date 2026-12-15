@@ -10,14 +10,14 @@ const here = (key: PageKey) => (key === current ? "page" : undefined);
 ---
 <footer class="site-footer">
   <div class="wrap">
-    <p>Rhizome is free software under the <a href={`${REPO}/blob/master/LICENSE`}>GNU General Public License v3.0</a> (or any later version). Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>. No cookies, ads or third-party trackers; anonymous visit statistics only if you opt in (<a href="privacy.html">privacy</a>).</p>
+    <p>Rhizome is free software under the <a href={`${REPO}/blob/master/LICENSE`}>GNU General Public License v3.0</a> (or any later version). Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>. No cookies, ads or third-party trackers; anonymous visit statistics only if you opt in (<a href="privacy">privacy</a>).</p>
     <ul>
       <li><a href={REPO}>GitHub</a></li>
       <li><a href={RELEASE_URL}>Releases</a></li>
       <li><a href={CHANGELOG_URL}>Changelog: {VERSION_LABEL}</a></li>
       <li><a href={`${REPO}/issues`}>Issues</a></li>
-      <li><a href="privacy.html" aria-current={here("privacy")}>Privacy</a></li>
-      <li><a href="terms.html" aria-current={here("terms")}>Terms</a></li>
+      <li><a href="privacy" aria-current={here("privacy")}>Privacy</a></li>
+      <li><a href="terms" aria-current={here("terms")}>Terms</a></li>
     </ul>
   </div>
 </footer>

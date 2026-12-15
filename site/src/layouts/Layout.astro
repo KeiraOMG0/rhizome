@@ -11,7 +11,7 @@ interface Props {
   title: string;
   /** Meta description, 120-160 characters, specific to the page. */
   description: string;
-  /** Canonical path, e.g. "/", "/features" or "/privacy.html". */
+  /** Canonical path, clean form: "/", "/features", "/privacy". */
   path: string;
   /** Marks this page in the header or footer navigation. */
   current?: PageKey;
@@ -19,7 +19,7 @@ interface Props {
   og?: { title?: string; description?: string };
   /**
    * The link-preview image (absolute URL of a 1200x630 PNG) and its alt text. Defaults to the
-   * shared card; see the TODO at OG_IMAGE in src/data/site.ts for per-page cards.
+   * landing page's card; other pages pass ogCard() from src/data/site.ts.
    */
   ogImage?: { src: string; alt: string };
   /** theme-color meta tags (light and dark). */
