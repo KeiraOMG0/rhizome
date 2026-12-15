@@ -693,3 +693,19 @@ tbody th { font-weight: 650; white-space: nowrap; }
 }
 
 tbody th .sub { display: block; font-weight: 400; font-size: 0.85rem; color: var(--muted); }
+
+/* Print: light colours, no navigation or decoration, cards kept whole, external link targets shown
+   after links in running text. */
+@media print {
+  :root {
+    --bg: #ffffff; --bg-raised: #ffffff; --surface: #ffffff; --border: #c8d0cb; --border-strong: #9aa7a0;
+    --text: #000000; --muted: #333333; --accent: #0d5a29; --accent-strong: #0d5a29; --info: #155f8c;
+    --warn: #6b4600; --code-bg: #f3f5f4; --shadow: none;
+  }
+  .skip-link, .site-nav, .hero-roots, .cta-row, .copy-btn, .nav-toggle { display: none !important; }
+  section, .hero { padding: 24px 0; }
+  .card, .callout, .node, .faq > div, .news li, figure, tr { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  pre, .terminal pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  p a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 0.85em; color: var(--muted); overflow-wrap: anywhere; }
+}
