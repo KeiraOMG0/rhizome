@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rhizome: root-first Android device administration over stock ADB</title>
-<meta name="description" content="Rhizome is a free, GPL-3.0 root framework for Android: a Rust daemon on the phone, a typed capability-gated protocol over stock adb, a manager app, plugin modules, a rhizome CLI with --json everywhere and Rhizome Desktop.">
+<title>Rhizome for Android: manage a rooted phone from your computer</title>
+<meta name="description" content="Free, open-source tool to manage a rooted Android phone from a CLI, a desktop app or an on-device app. Works over stock adb with KernelSU, Magisk or APatch.">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0a0d0c" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
 <link rel="canonical" href="https://rhizome.idlesys.xyz/">
+<link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
 <link rel="icon" type="image/png" sizes="128x128" href="img/icon-128.png">
 <link rel="apple-touch-icon" href="img/icon-256.png">
@@ -24,7 +25,10 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Rhizome: administer a rooted Android phone with typed, permissioned operations, not shell scraping. A terminal line reads rhizome device info --json.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css?v=9">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Rhizome","alternateName":"Rhizome for Android","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux, Android 10+","softwareVersion":"0.14.0","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://rhizome.idlesys.xyz/","downloadUrl":"https://github.com/KeiraOMG0/rhizome/releases","codeRepository":"https://github.com/KeiraOMG0/rhizome","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
+<link rel="stylesheet" href="style.css?v=10">
 <script src="site.js?v=1"></script>
 <script src="consent.js?v=1" defer></script>
 </head>
@@ -48,11 +52,12 @@
     <nav class="site-nav" aria-label="Main">
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-list"><svg aria-hidden="true" focusable="false"><use href="#i-menu"/></svg>Menu</button>
       <ul id="nav-list">
+        <li><a href="#use">Why Rhizome</a></li>
+        <li><a href="#start">Quick start</a></li>
         <li><a href="#how">How it works</a></li>
         <li><a href="#features">Features</a></li>
         <li><a href="#screenshots">Screenshots</a></li>
         <li><a href="#install">Install</a></li>
-        <li><a href="#safety">Safety</a></li>
         <li><a href="#faq">FAQ</a></li>
         <li><a href="#docs">Docs</a></li>
         <li><a class="nav-gh" href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
@@ -82,13 +87,18 @@
   <div class="wrap hero-grid">
     <div>
       <p class="eyebrow"><a class="pill pill-accent pill-link" href="#new">v0.14.0<span class="visually-hidden">: what's new</span></a> <span>early, under active development</span></p>
-      <h1>Administer a rooted Android phone with <span class="accent">typed, permissioned operations</span>, not shell scraping.</h1>
-      <p class="lede">Rhizome is a root-first device-administration framework that runs on top of stock ADB and your root provider (KernelSU, Magisk or APatch). A native daemon on the phone, a <code class="nb">rhizome</code> CLI with <code class="nb">--json</code> everywhere, a desktop app and an on-device manager.</p>
+      <h1>Manage a rooted Android phone with <span class="accent">clear, permissioned commands</span>, not shell scripts.</h1>
+      <p class="lede">Control a rooted Android phone from your computer or from the phone itself. Every action is a clear command with its own permission, not a fragile shell script. Use the <code class="nb">rhizome</code> command line (with <code class="nb">--json</code> for scripts), the desktop app or the manager app on the phone.</p>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://github.com/KeiraOMG0/rhizome/releases/tag/v0.14.0"><svg aria-hidden="true" focusable="false"><use href="#i-download"/></svg>Download v0.14.0</a>
         <a class="btn btn-ghost" href="https://github.com/KeiraOMG0/rhizome"><svg aria-hidden="true" focusable="false"><use href="#i-github"/></svg>Source on GitHub</a>
       </div>
-      <p class="hero-note">Free software under GPL-3.0. Windows, macOS and Linux on the computer; an arm64 phone with Android 10 or newer.</p>
+      <ul class="needs" aria-label="Requirements">
+        <li>An arm64 phone with Android 10 or newer</li>
+        <li>KernelSU, Magisk or APatch (or the reduced <a href="#faq-noroot">no-root mode</a>)</li>
+        <li>Windows, macOS or Linux with adb (Android platform-tools)</li>
+      </ul>
+      <p class="hero-note">Free software under GPL-3.0. Rolling releases: a new version every few days.</p>
     </div>
     <div class="terminal" role="group" aria-label="Example CLI session">
       <div class="terminal-bar"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span class="title">rhizome</span></div>
@@ -106,7 +116,49 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
   </div>
 </div>
 
-<section id="how" aria-labelledby="how-title">
+<section id="use" aria-labelledby="use-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">why rhizome</p>
+      <h2 id="use-title">Things you can do with it</h2>
+      <p>Plain <code class="nb">adb shell</code> gives you text to parse and no guard rails; a root manager app only gives root to other apps. Rhizome adds a small daemon on the phone that does the work itself and answers in structured data, and every action needs a permission.</p>
+    </div>
+    <ul class="uses">
+      <li><h3>Back up an app with its data</h3><p>One archive per app, restorable later, inspectable offline.</p><p class="cmd">rhizome backup &lt;pkg&gt; -o backups</p></li>
+      <li><h3>Find out why the phone is hot or slow</h3><p>CPU per core, thermals, power and the busiest processes in one snapshot, or a live view.</p><p class="cmd">rhizome perf --top 5</p></li>
+      <li><h3>Script the phone from your computer</h3><p>Every command has <code class="nb">--json</code> output and structured errors, so scripts do not break on wording changes.</p><p class="cmd">rhizome device info --json</p></li>
+      <li><h3>Give an app powerful access, safely</h3><p>Apps get nothing until you approve them, with a chosen set of permissions you can revoke.</p><p class="cmd">rhizome grant &lt;pkg&gt; --caps ...</p></li>
+      <li><h3>Recover from a bad module</h3><p>See why the last boot failed and switch off misbehaving modules, even when the daemon is down.</p><p class="cmd">rhizome rescue status</p></li>
+      <li><h3>Look around without the terminal</h3><p>Files, apps, processes, logs and diagnostics in Rhizome Desktop or the manager app, with the same permissions as the CLI.</p><p class="cmd"><a href="#screenshots">see the screenshots</a></p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="start" class="alt" aria-labelledby="start-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">quick start</p>
+      <h2 id="start-title">Running in three steps</h2>
+      <p>With the phone connected over adb (USB debugging on) and KernelSU, Magisk or APatch installed. Back up your phone first.</p>
+    </div>
+    <ol class="steps">
+      <li><h3>Install the CLI on your computer</h3>
+        <p>Windows, in PowerShell:</p>
+        <pre class="cmdline"><code>irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1 | iex</code></pre>
+        <p>Linux or macOS:</p>
+        <pre class="cmdline"><code>curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh</code></pre>
+        <p class="small">Takes the newest release and checks it against its published checksums. Want the desktop app too, or only the files? See <a href="#oneline">the options</a>.</p></li>
+      <li><h3>Put Rhizome on the phone</h3>
+        <pre class="cmdline"><code>rhizome install-module</code></pre>
+        <p class="small">Installs the module through your root provider over adb, shows what will change and asks before rebooting.</p></li>
+      <li><h3>Try it</h3>
+        <pre class="cmdline"><code>rhizome device info</code></pre>
+        <p class="small">Then <code class="nb">rhizome --help</code>, or open Rhizome Desktop. Not connecting? <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/TROUBLESHOOTING.md">Troubleshooting</a>.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section id="how" class="alt" aria-labelledby="how-title">
   <div class="wrap">
     <div class="section-head">
       <p class="kicker">how it works</p>
@@ -146,114 +198,126 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
   </div>
 </section>
 
-<section id="features" class="alt" aria-labelledby="features-title">
+<section id="features" aria-labelledby="features-title">
   <div class="wrap">
     <div class="section-head">
       <p class="kicker">features</p>
       <h2 id="features-title">What it does today</h2>
       <p>Each area is available in the CLI, Rhizome Desktop and the manager app. The tag on each card says how far it has been tested, straight from the project's status table.</p>
     </div>
-    <ul class="legend" aria-label="Status legend">
+    <p class="legend-title" id="legend-title">How far each feature is tested</p>
+    <ul class="legend" aria-labelledby="legend-title">
       <li class="status status-device">verified on a real phone</li>
       <li class="status status-emu">verified on the emulator</li>
       <li class="status status-wip">built, not yet usable or tested</li>
     </ul>
+    <h3 class="group-title">Inspect</h3>
     <ul class="grid">
       <li class="card">
-        <h3>Device diagnostics</h3>
+        <h4>Device diagnostics</h4>
         <p>Security, properties, mounts, services, battery, thermal, display, storage and network, each saying which source answered.</p>
         <p class="cmd">rhizome device security</p>
-        <span class="status status-device">verified on device</span>
+        <span class="status status-device">verified on a real phone</span>
       </li>
       <li class="card">
-        <h3>Performance and Perfetto</h3>
+        <h4>Performance and Perfetto</h4>
         <p>CPU per core with frequencies, memory, GPU, disks, power, thermals and busiest processes; live view and system traces with the device's own Perfetto.</p>
         <p class="cmd">rhizome perf trace --duration 10s</p>
-        <span class="status status-device">verified on device</span>
+        <span class="status status-device">verified on a real phone</span>
       </li>
       <li class="card">
-        <h3>Processes</h3>
+        <h4>Processes</h4>
         <p>List, filter and sort, tree, details and a live monitor. Kill works on app processes only.</p>
         <p class="cmd">rhizome process list --sort cpu</p>
-        <span class="status status-device">verified on device</span>
+        <span class="status status-device">verified on a real phone</span>
       </li>
       <li class="card">
-        <h3>Apps</h3>
-        <p>List and inspect packages, permissions and storage; install, uninstall, enable, disable and force-stop. Listing, inspecting and stopping also work for other Android users.</p>
-        <p class="cmd">rhizome apps info &lt;pkg&gt;</p>
-        <span class="status status-device">verified on device</span>
-      </li>
-      <li class="card">
-        <h3>Files</h3>
-        <p>Browse with mode, owner, SELinux context and mount; pull and atomic push. System partitions and other sensitive paths are refused for writes.</p>
-        <p class="cmd">rhizome fs ls /data/local/tmp</p>
-        <span class="status status-device">verified on device</span>
-      </li>
-      <li class="card">
-        <h3>Logs</h3>
+        <h4>Logs</h4>
         <p>Operation, daemon, crash, supervisor, helper and module logs through the daemon, or over adb when the daemon is down.</p>
         <p class="cmd">rhizome logs daemon</p>
-        <span class="status status-device">verified on device</span>
+        <span class="status status-device">verified on a real phone</span>
+      </li>
+    </ul>
+    <h3 class="group-title">Manage</h3>
+    <ul class="grid">
+      <li class="card">
+        <h4>Apps</h4>
+        <p>List and inspect packages, permissions and storage; install, uninstall, enable, disable and force-stop. Listing, inspecting and stopping also work for other Android users.</p>
+        <p class="cmd">rhizome apps info &lt;pkg&gt;</p>
+        <span class="status status-device">verified on a real phone</span>
       </li>
       <li class="card">
-        <h3>App access grants</h3>
-        <p>Apps get nothing unless you approve them. The manager shows a prompt; grant and revoke per app from any front-end.</p>
-        <p class="cmd">rhizome grant &lt;pkg&gt; --caps ...</p>
-        <span class="status status-device">verified on device</span>
+        <h4>Files</h4>
+        <p>Browse with mode, owner, SELinux context and mount; pull and atomic push. System partitions and other sensitive paths are refused for writes.</p>
+        <p class="cmd">rhizome fs ls /data/local/tmp</p>
+        <span class="status status-device">verified on a real phone</span>
       </li>
       <li class="card">
-        <h3>Plugin modules</h3>
-        <p>APKs that add operations, enabled per app with their own capabilities and optional root worker; no code hooking.</p>
-        <p class="cmd">rhizome modules enable &lt;pkg&gt; --confirm</p>
-        <span class="status status-device">verified on device</span>
-      </li>
-      <li class="card">
-        <h3>Module store</h3>
-        <p>Install and update modules from signed repositories, and publish your own. There is no public repository yet.</p>
-        <p class="cmd">rhizome store search</p>
-        <span class="status status-wip">built, no public repository yet</span>
-      </li>
-      <li class="card">
-        <h3>Backup and restore</h3>
+        <h4>Backup and restore</h4>
         <p>Apps with their data as <code class="nb">.rzb</code> archives, optionally with external data and OBB; inspect a backup offline.</p>
         <p class="cmd">rhizome backup &lt;pkg&gt; -o dir</p>
         <span class="status status-emu">verified on the emulator</span>
       </li>
       <li class="card">
-        <h3>Settings</h3>
-        <p>The daemon's config file from any front-end; a change, also a hand edit, applies when saved.</p>
+        <h4>Settings</h4>
+        <p>Change the daemon's settings from any front-end. Changes apply as soon as they are saved, including edits made to the file by hand.</p>
         <p class="cmd">rhizome settings set &lt;key&gt; &lt;value&gt;</p>
         <span class="status status-emu">verified on the emulator</span>
       </li>
       <li class="card">
-        <h3>Shizuku-compatible server</h3>
-        <p>Apps built on the Shizuku API get shell or root through Rhizome, approved per app; steps aside for the real Shizuku.</p>
-        <p class="cmd">rhizome shizuku allow &lt;pkg&gt;</p>
-        <span class="status status-emu">verified on the emulator with a test client</span>
-      </li>
-      <li class="card">
-        <h3>No-root mode</h3>
-        <p>On an unrooted phone, a reduced daemon runs as shell, started from a computer (or through Shizuku, still untested).</p>
-        <p class="cmd">rhizome noroot start</p>
-        <span class="status status-emu">verified on the emulator</span>
-      </li>
-      <li class="card">
-        <h3>Boot and rescue</h3>
-        <p>Boot timeline and reasons, earlier boots' logs, disabling bad modules, undo and a kill switch, also without the daemon.</p>
-        <p class="cmd">rhizome rescue status</p>
-        <span class="status status-device">boot report on device; rescue actions on the emulator</span>
-      </li>
-      <li class="card">
-        <h3>Terminal</h3>
+        <h4>Terminal</h4>
         <p>A shell or root shell on the device. Advanced tier: off unless the daemon config enables it, audited, never grantable to apps.</p>
         <p class="cmd">rhizome shell --root</p>
         <span class="status status-emu">verified on the emulator</span>
       </li>
+    </ul>
+    <h3 class="group-title">Extend and share</h3>
+    <ul class="grid">
       <li class="card">
-        <h3>Install the module from your PC</h3>
-        <p>Release builds carry the module of their own version: install or update it through the root provider over adb, no daemon needed, then choose whether to reboot.</p>
+        <h4>App access grants</h4>
+        <p>Apps get nothing unless you approve them. The manager shows a prompt; grant and revoke per app from any front-end.</p>
+        <p class="cmd">rhizome grant &lt;pkg&gt; --caps ...</p>
+        <span class="status status-device">verified on a real phone</span>
+      </li>
+      <li class="card">
+        <h4>Plugin modules</h4>
+        <p>APKs that add operations, enabled per app with their own capabilities and optional root worker; no code hooking.</p>
+        <p class="cmd">rhizome modules enable &lt;pkg&gt; --confirm</p>
+        <span class="status status-device">verified on a real phone</span>
+      </li>
+      <li class="card">
+        <h4>Shizuku-compatible server</h4>
+        <p>Apps built on the Shizuku API get shell or root through Rhizome, approved per app; steps aside for the real Shizuku. Tested with a test client.</p>
+        <p class="cmd">rhizome shizuku allow &lt;pkg&gt;</p>
+        <span class="status status-emu">verified on the emulator</span>
+      </li>
+      <li class="card">
+        <h4>Module store</h4>
+        <p>Install and update modules from signed repositories, and publish your own. There is no public repository yet, so it cannot be used today.</p>
+        <p class="cmd">rhizome store search</p>
+        <span class="status status-wip">built, not yet usable or tested</span>
+      </li>
+    </ul>
+    <h3 class="group-title">Set up and recover</h3>
+    <ul class="grid">
+      <li class="card">
+        <h4>Module install over adb</h4>
+        <p>Release builds carry the module of their own version: install or update it through the root provider over adb, no daemon needed, then choose whether to reboot. Tested with Magisk, KernelSU, KernelSU Next and SukiSU.</p>
         <p class="cmd">rhizome install-module --dry-run</p>
-        <span class="status status-emu">verified on the emulator with several providers</span>
+        <span class="status status-emu">verified on the emulator</span>
+      </li>
+      <li class="card">
+        <h4>Boot and rescue</h4>
+        <p>Boot timeline and reasons, earlier boots' logs, disabling bad modules, undoing rescue changes and a kill switch, all working even when the daemon is down. The boot report is verified on a real phone, the rescue actions on the emulator.</p>
+        <p class="cmd">rhizome rescue status</p>
+        <span class="status status-device">verified on a real phone</span>
+        <span class="status status-emu">verified on the emulator</span>
+      </li>
+      <li class="card">
+        <h4>No-root mode</h4>
+        <p>On an unrooted phone, a reduced daemon runs as shell, started from a computer (or through Shizuku, still untested).</p>
+        <p class="cmd">rhizome noroot start</p>
+        <span class="status status-emu">verified on the emulator</span>
       </li>
     </ul>
   </div>
@@ -264,31 +328,31 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
     <div class="section-head">
       <p class="kicker">screenshots</p>
       <h2 id="shots-title">The manager app and Rhizome Desktop</h2>
-      <p>Taken on a Pixel 8 Pro (manager) and against an emulator (desktop). Select an image to open it at full size.</p>
+      <p>Taken on a Pixel 8 Pro (manager) and against an emulator (desktop). Select an image to open it at full size (PNG).</p>
     </div>
     <ul class="shots">
       <li><figure>
-        <a href="img/home.png"><img src="img/home-540.webp" srcset="img/home-270.webp 270w, img/home-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 172px" width="540" height="1088" loading="lazy" decoding="async" alt="Manager home screen: connected, with manager and daemon version, root provider KernelSU, Pixel 8 Pro, Android 16, SELinux enforcing, and a capabilities summary."></a>
+        <a href="img/home.png"><img src="img/home-540.webp" srcset="img/home-270.webp 270w, img/home-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt="Manager home screen: connected, with manager and daemon version, root provider KernelSU, Pixel 8 Pro, Android 16, SELinux enforcing, and a capabilities summary."></a>
         <figcaption>Home</figcaption>
       </figure></li>
       <li><figure>
-        <a href="img/device.png"><img src="img/device-540.webp" srcset="img/device-270.webp 270w, img/device-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 172px" width="540" height="1088" loading="lazy" decoding="async" alt="Device overview: per-core CPU bars, memory, power, GPU, busiest processes and a security panel with SELinux, verified boot, bootloader and patch levels."></a>
+        <a href="img/device.png"><img src="img/device-540.webp" srcset="img/device-270.webp 270w, img/device-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt="Device overview: per-core CPU bars, memory, power, GPU, busiest processes and a security panel with SELinux, verified boot, bootloader and patch levels."></a>
         <figcaption>Device overview</figcaption>
       </figure></li>
       <li><figure>
-        <a href="img/performance.png"><img src="img/performance-540.webp" srcset="img/performance-270.webp 270w, img/performance-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 172px" width="540" height="1088" loading="lazy" decoding="async" alt="Performance tab: live refresh every two seconds, a Record a Perfetto trace panel, and per-core CPU usage with frequencies and governor."></a>
+        <a href="img/performance.png"><img src="img/performance-540.webp" srcset="img/performance-270.webp 270w, img/performance-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt="Performance tab: live refresh every two seconds, a Record a Perfetto trace panel, and per-core CPU usage with frequencies and governor."></a>
         <figcaption>Performance and Perfetto</figcaption>
       </figure></li>
       <li><figure>
-        <a href="img/files.png"><img src="img/files-540.webp" srcset="img/files-270.webp 270w, img/files-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 172px" width="540" height="1088" loading="lazy" decoding="async" alt="File browser at the root directory, each entry with mode, owner, modification time and SELinux context."></a>
+        <a href="img/files.png"><img src="img/files-540.webp" srcset="img/files-270.webp 270w, img/files-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt="File browser at the root directory, each entry with mode, owner, modification time and SELinux context."></a>
         <figcaption>File browser</figcaption>
       </figure></li>
       <li><figure>
-        <a href="img/more.png"><img src="img/more-540.webp" srcset="img/more-270.webp 270w, img/more-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 172px" width="540" height="1088" loading="lazy" decoding="async" alt="More menu listing processes, modules, logs, capabilities, app access, advanced mode, store, boot and rescue, backup and restore, and terminal."></a>
+        <a href="img/more.png"><img src="img/more-540.webp" srcset="img/more-270.webp 270w, img/more-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt="More menu listing processes, modules, logs, capabilities, app access, advanced mode, store, boot and rescue, backup and restore, and terminal."></a>
         <figcaption>Feature menu</figcaption>
       </figure></li>
       <li><figure>
-        <a href="img/rescue.png"><img src="img/rescue-540.webp" srcset="img/rescue-270.webp 270w, img/rescue-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 172px" width="540" height="1088" loading="lazy" decoding="async" alt="Boot and rescue screen: kill switch off, reboot guard, installed root modules, and buttons to disable modules, undo the last rescue and turn on the kill switch."></a>
+        <a href="img/rescue.png"><img src="img/rescue-540.webp" srcset="img/rescue-270.webp 270w, img/rescue-540.webp 540w" sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt="Boot and rescue screen: kill switch off, reboot guard, installed root modules, and buttons to disable modules, undo the last rescue and turn on the kill switch."></a>
         <figcaption>Boot and rescue</figcaption>
       </figure></li>
     </ul>
@@ -299,29 +363,52 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
   </div>
 </section>
 
-<section id="new" class="alt" aria-labelledby="new-title">
+<section id="providers" class="alt" aria-labelledby="providers-title">
   <div class="wrap">
     <div class="section-head">
-      <p class="kicker">release notes</p>
-      <h2 id="new-title">What's new in v0.14.0</h2>
-      <p>Released 2026-12-15. The highlights; the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/CHANGELOG.md#v0140-2026-12-15">full v0.14.0 changelog</a> has every change.</p>
+      <p class="kicker">root providers</p>
+      <h2 id="providers-title">Which root providers it works with</h2>
+      <p>Rhizome runs on top of a root provider; it is never one itself. Reports from Magisk and APatch users are very welcome: the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROVIDERS.md#tester-checklist-magisk--apatch">tester checklist</a> is in PROVIDERS.</p>
     </div>
-    <ul class="news">
-      <li><strong>Rhizome Desktop</strong>A desktop app (Tauri 2) that runs the CLI's own code in a window, so every CLI command has a screen; dangerous actions ask first.</li>
-      <li><strong>Installers</strong>A per-user Windows MSI (no admin), a universal macOS .pkg, .deb and .rpm packages for x86_64 and arm64, and Rhizome Desktop as an AppImage. Unsigned for now: <a href="#unsigned">why they are unsigned</a>.</li>
-      <li><strong>Module built in</strong>Release builds of the CLI and Rhizome Desktop carry the module of their own version: <code class="nb">rhizome install-module</code> installs it over adb, with no download and no daemon needed.</li>
-      <li><strong>Updates that fit the install</strong>Rhizome Desktop updates through its own installer and restarts; for an installer-managed CLI, <code class="nb">rhizome update install</code> changes nothing and names the right update command.</li>
-      <li><strong>Emulator test rigs per provider</strong>Magisk 31.1, KernelSU 3.3.1, KernelSU Next 3.4.2 and SukiSU 3.0.0 each installed the module and started the daemon on the Android emulator with SELinux enforcing.</li>
-    </ul>
+    <div class="table-wrap">
+      <table>
+        <caption>Root provider support in v0.14.0</caption>
+        <thead><tr><th scope="col">Provider</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">KernelSU <span class="sub">(incl. KernelSU Next)</span></th><td><span class="status status-device">verified</span></td><td>Used daily on a Pixel 8 Pro, Android 16, SELinux enforcing.</td></tr>
+          <tr><th scope="row">Magisk</th><td><span class="status status-wip">needs testing</span></td><td>Verified only on the Android emulator (Magisk 31.1); not yet tried on a real phone.</td></tr>
+          <tr><th scope="row">APatch</th><td><span class="status status-wip">needs testing</span></td><td>Built from APatch's sources and documentation, never run.</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </section>
 
-<section id="install" aria-labelledby="install-title">
+<section id="install" class="alt" aria-labelledby="install-title">
   <div class="wrap">
     <div class="section-head">
       <p class="kicker">install</p>
       <h2 id="install-title">Get it on your computer and your phone</h2>
-      <p>All files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases/tag/v0.14.0">latest release</a>; <code class="nb">X.Y.Z</code> stands for the version (0.14.0 today). The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
+      <p>The quickest way is one line that fetches the newest release. Installers and plain files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases">releases page</a>; in file names below, <code class="nb">X.Y.Z</code> is the version. The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
+    </div>
+
+    <div class="card oneline" id="oneline">
+      <h3>One line, newest release, no admin or root</h3>
+      <div class="oneline-cols">
+        <div>
+          <p class="small"><strong>Windows</strong> (PowerShell), the CLI:</p>
+          <pre class="cmdline"><code>irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1 | iex</code></pre>
+          <p class="small">With Rhizome Desktop (runs the per-user installer):</p>
+          <pre class="cmdline"><code>&amp; ([scriptblock]::Create((irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1))) -Desktop</code></pre>
+        </div>
+        <div>
+          <p class="small"><strong>Linux and macOS</strong>, the CLI:</p>
+          <pre class="cmdline"><code>curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh</code></pre>
+          <p class="small">With Rhizome Desktop (.deb, .rpm or AppImage on Linux, the .pkg on macOS):</p>
+          <pre class="cmdline"><code>curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh -s -- --desktop</code></pre>
+        </div>
+      </div>
+      <p class="small">The scripts take the newest full release (or the newest pre-release while there is none) and check every download against its <code class="nb">SHA256SUMS.txt</code>. More options: <code class="nb">-Phone</code> / <code class="nb">--phone</code> also downloads the phone files, <code class="nb">-DownloadOnly</code> / <code class="nb">--download-only</code> installs nothing, <code class="nb">-Version</code> / <code class="nb">--version</code> picks a release (<a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/UPDATES.md">all options</a>).</p>
     </div>
 
     <div class="install-grid">
@@ -332,15 +419,13 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
           <dd><code>rhizome-X.Y.Z-x64.msi</code>: per user, no admin, adds <code class="nb">rhizome</code> to your PATH. The optional feature Rhizome Desktop (on by default) needs WebView2, part of Windows 11 and current Windows 10.</dd>
           <dt>Plain files</dt>
           <dd><code>rhizome-cli-windows-x64-vX.Y.Z.exe</code>, <code>rhizome-desktop-windows-x64-vX.Y.Z.exe</code></dd>
-          <dt>One line in PowerShell</dt>
-          <dd><pre class="cmdline"><code>irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1 | iex</code></pre></dd>
         </dl>
       </div>
       <div class="card install-card">
         <h3>macOS <span class="pill">Apple silicon, Intel</span></h3>
         <dl>
           <dt>Installer</dt>
-          <dd><code class="nb">rhizome-X.Y.Z.pkg</code> (universal): <code>/usr/local/bin/rhizome</code>, removed with <code>sudo rhizome-uninstall</code>. The choice Rhizome Desktop installs <code>/Applications/Rhizome.app</code>.</dd>
+          <dd><code class="nb">rhizome-X.Y.Z.pkg</code> (universal): installs <code>/usr/local/bin/rhizome</code> (removed with <code>sudo rhizome-uninstall</code>) and, unless you untick it, Rhizome Desktop in <code>/Applications</code>.</dd>
           <dt>Plain files</dt>
           <dd><code>rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz</code></dd>
           <dt>Note</dt>
@@ -350,10 +435,10 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
       <div class="card install-card">
         <h3>Debian, Ubuntu <span class="pill">amd64, arm64</span></h3>
         <dl>
-          <dt>CLI</dt>
-          <dd><pre class="cmdline"><code>sudo apt install ./rhizome_X.Y.Z_amd64.deb</code></pre></dd>
+          <dt>CLI, in the folder with the download</dt>
+          <dd><pre class="cmdline"><code>sudo apt install ./rhizome_*_amd64.deb</code></pre></dd>
           <dt>Rhizome Desktop (needs WebKitGTK 4.1, apt installs it)</dt>
-          <dd><pre class="cmdline"><code>sudo apt install ./rhizome-desktop_X.Y.Z_amd64.deb</code></pre></dd>
+          <dd><pre class="cmdline"><code>sudo apt install ./rhizome-desktop_*_amd64.deb</code></pre></dd>
           <dt>arm64</dt>
           <dd><code>rhizome_X.Y.Z_arm64.deb</code>, <code>rhizome-desktop_X.Y.Z_arm64.deb</code></dd>
         </dl>
@@ -361,10 +446,10 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
       <div class="card install-card">
         <h3>Fedora, RHEL, openSUSE <span class="pill">x86_64, aarch64</span></h3>
         <dl>
-          <dt>CLI</dt>
-          <dd><pre class="cmdline"><code>sudo dnf install ./rhizome-X.Y.Z.x86_64.rpm</code></pre></dd>
+          <dt>CLI, in the folder with the download</dt>
+          <dd><pre class="cmdline"><code>sudo dnf install ./rhizome-[0-9]*.x86_64.rpm</code></pre></dd>
           <dt>Rhizome Desktop</dt>
-          <dd><pre class="cmdline"><code>sudo dnf install ./rhizome-desktop-X.Y.Z.x86_64.rpm</code></pre></dd>
+          <dd><pre class="cmdline"><code>sudo dnf install ./rhizome-desktop-*.x86_64.rpm</code></pre></dd>
           <dt>aarch64</dt>
           <dd><code>rhizome-X.Y.Z.aarch64.rpm</code>, <code>rhizome-desktop-X.Y.Z.aarch64.rpm</code></dd>
         </dl>
@@ -376,8 +461,6 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
           <dd><code>rhizome-desktop-linux-&lt;arch&gt;-vX.Y.Z.AppImage</code>: <code class="nb">chmod +x</code> it and run it.</dd>
           <dt>Static CLI</dt>
           <dd><code>rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz</code></dd>
-          <dt>One line, no root (Linux and macOS)</dt>
-          <dd><pre class="cmdline"><code>curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh</code></pre></dd>
         </dl>
       </div>
       <div class="card install-card">
@@ -408,36 +491,17 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
       </div>
       <div class="callout callout-accent">
         <h3>Check that a download is genuine</h3>
-        <p>Compare its hash with the release's <code class="nb">SHA256SUMS.txt</code>. On Windows, in PowerShell:</p>
-<pre class="cmdline"><code>Get-FileHash rhizome-X.Y.Z-x64.msi</code></pre>
-        <p>On macOS and Linux:</p>
-<pre class="cmdline"><code>shasum -a 256 rhizome-X.Y.Z.pkg</code></pre>
+        <p>The one-line scripts do this for you. By hand, download the release's <code class="nb">SHA256SUMS.txt</code> next to your files and compare. On Windows, in PowerShell:</p>
+<pre class="cmdline"><code>Get-FileHash .\rhizome-*; Get-Content .\SHA256SUMS.txt</code></pre>
+        <p>On Linux (checks every file you downloaded):</p>
+<pre class="cmdline"><code>sha256sum -c --ignore-missing SHA256SUMS.txt</code></pre>
+        <p>On macOS:</p>
+<pre class="cmdline"><code>shasum -a 256 rhizome-*; cat SHA256SUMS.txt</code></pre>
         <p>Every release asset also has a GitHub build attestation:</p>
 <pre class="cmdline"><code>gh attestation verify FILE <span class="nowrap">--repo</span> KeiraOMG0/rhizome</code></pre>
       </div>
     </div>
     <p>No root? <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md">No-root mode</a> runs a reduced daemon as shell. Full details, uninstalling and silent installs: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md">INSTALL</a> and <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md">DESKTOP</a>.</p>
-  </div>
-</section>
-
-<section id="providers" class="alt" aria-labelledby="providers-title">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="kicker">root providers</p>
-      <h2 id="providers-title">Where it has been tested</h2>
-      <p>Rhizome runs on top of a root provider; it is never one itself. Reports from Magisk and APatch users are very welcome: the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROVIDERS.md#tester-checklist-magisk--apatch">tester checklist</a> is in PROVIDERS.</p>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <caption>Root provider support in v0.14.0</caption>
-        <thead><tr><th scope="col">Provider</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">KernelSU <span class="sub">(incl. KernelSU Next)</span></th><td><span class="status status-device">verified</span></td><td>Used daily on a Pixel 8 Pro, Android 16, SELinux enforcing.</td></tr>
-          <tr><th scope="row">Magisk</th><td><span class="status status-wip">needs testing</span></td><td>Verified only on the Android emulator (Magisk 31.1); not yet tried on a real phone.</td></tr>
-          <tr><th scope="row">APatch</th><td><span class="status status-wip">needs testing</span></td><td>Built from APatch's sources and documentation, never run.</td></tr>
-        </tbody>
-      </table>
-    </div>
   </div>
 </section>
 
@@ -493,6 +557,14 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
         <p>Yes, for full use. Rhizome is never a root provider itself; it is installed as a module through yours. KernelSU (including KernelSU Next) is verified on a real phone, Magisk only on the emulator, and APatch is untested. See <a href="#providers">where it has been tested</a>.</p>
       </div>
       <div>
+        <h3>How is it different from adb shell scripts?</h3>
+        <p><code class="nb">adb shell</code> runs commands and gives back text that breaks when Android changes its wording. Rhizome's daemon does the work itself and answers with typed data (<code class="nb">--json</code> in the CLI) and clear errors, and each operation needs a permission. Stock adb keeps working next to it.</p>
+      </div>
+      <div>
+        <h3>How does it compare to Shizuku?</h3>
+        <p>Shizuku lets apps call Android system APIs with adb or root rights. Rhizome includes a <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SHIZUKU.md">Shizuku-compatible server</a> (and steps aside if the real Shizuku is installed), and adds its own daemon with a CLI, a desktop app, backups, diagnostics and rescue tools.</p>
+      </div>
+      <div id="faq-noroot">
         <h3>Can I use it without root?</h3>
         <p>Partly. <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md">No-root mode</a> starts a reduced daemon as the adb shell user from your computer (<code class="nb">rhizome noroot start</code>); anything shell cannot do is reported as "needs root". It is verified on the emulator, and it stops at the next reboot.</p>
       </div>
@@ -513,6 +585,10 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
         <p>An arm64 phone with Android 10 (API 29) or newer. It is used daily on a Pixel 8 Pro with Android 16 and SELinux enforcing.</p>
       </div>
       <div>
+        <h3>Who makes it, and what does "early" mean?</h3>
+        <p>One developer, <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>, builds Rhizome in the open and uses it daily on a Pixel 8 Pro. New versions come out every few days, and commands and the protocol can still change before 1.0. What stays: the module never modifies <code class="nb">/system</code>, the daemon never goes online, and every commit is built and tested in <a href="https://github.com/KeiraOMG0/rhizome/actions">CI</a>.</p>
+      </div>
+      <div>
         <h3>What does it cost?</h3>
         <p>Nothing. Rhizome is free software under the GPL-3.0 (or any later version), developed in the open on <a href="https://github.com/KeiraOMG0/rhizome">GitHub</a>. Bug reports go to the <a href="https://github.com/KeiraOMG0/rhizome/issues">issue tracker</a>.</p>
       </div>
@@ -520,7 +596,14 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
   </div>
 </section>
 
-<section id="docs" aria-labelledby="docs-title">
+<section id="new" class="compact" aria-labelledby="new-title">
+  <div class="wrap news-banner">
+    <h2 id="new-title"><span class="pill pill-accent">v0.14.0</span> What's new</h2>
+    <p>Rhizome Desktop, installers for Windows, macOS and Linux, and the phone module built into the CLI (<code class="nb">rhizome install-module</code>, no download). <a href="https://github.com/KeiraOMG0/rhizome/blob/master/CHANGELOG.md#v0140-2026-12-15">Full changelog</a>.</p>
+  </div>
+</section>
+
+<section id="docs" class="alt" aria-labelledby="docs-title">
   <div class="wrap">
     <div class="section-head">
       <p class="kicker">documentation</p>
@@ -529,55 +612,33 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
     </div>
     <div class="docs-groups">
       <div>
-        <h3>Get started</h3>
+        <h3>Using Rhizome</h3>
         <ul>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md"><strong>INSTALL</strong><span>Installers, one-liners, uninstalling</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/ONBOARDING.md"><strong>ONBOARDING</strong><span>Setup screen and bug reports</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md"><strong>DESKTOP</strong><span>Rhizome Desktop and its CLI parity</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MANAGER.md"><strong>MANAGER</strong><span>The on-device manager app</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/UPDATES.md"><strong>UPDATES</strong><span>Updating the CLI, app and module</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md"><strong>NOROOT</strong><span>No-root mode</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/TROUBLESHOOTING.md"><strong>TROUBLESHOOTING</strong><span>When something does not connect</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md"><strong>Install</strong><span>Installers, one-liners, uninstalling</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/ONBOARDING.md"><strong>First steps</strong><span>The setup screen and bug reports</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md"><strong>Rhizome Desktop</strong><span>The desktop app</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MANAGER.md"><strong>Manager app</strong><span>The app on the phone</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/UPDATES.md"><strong>Updates</strong><span>Updating the CLI, apps and module</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md"><strong>No-root mode</strong><span>A reduced daemon without root</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/TROUBLESHOOTING.md"><strong>Troubleshooting</strong><span>When something does not connect</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SECURITY.md"><strong>Security</strong><span>What Rhizome can and cannot do</span></a></li>
         </ul>
       </div>
       <div>
-        <h3>Features</h3>
+        <h3>Feature guides</h3>
         <ul>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DIAGNOSTICS.md"><strong>DIAGNOSTICS</strong><span>Device topics and their sources</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PERFORMANCE.md"><strong>PERFORMANCE</strong><span>Snapshots, live view, Perfetto</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/BACKUP.md"><strong>BACKUP</strong><span>App backup and restore</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MODULES.md"><strong>MODULES</strong><span>Plugin modules</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/STORE.md"><strong>STORE</strong><span>Signed module repositories</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SHIZUKU.md"><strong>SHIZUKU</strong><span>Shizuku-compatible server</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/TERMINAL.md"><strong>TERMINAL</strong><span>The advanced-tier shell</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SETTINGS.md"><strong>SETTINGS</strong><span>The daemon's config</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/RESCUE.md"><strong>RESCUE</strong><span>Boot report and recovery</span></a></li>
-        </ul>
-      </div>
-      <div>
-        <h3>Internals</h3>
-        <ul>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/ARCHITECTURE.md"><strong>ARCHITECTURE</strong><span>How the pieces fit</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROTOCOL.md"><strong>PROTOCOL</strong><span>The RPC wire protocol</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/CAPABILITIES.md"><strong>CAPABILITIES</strong><span>Every capability and its tier</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SECURITY.md"><strong>SECURITY</strong><span>Trust boundary and hardening</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROVIDERS.md"><strong>PROVIDERS</strong><span>KernelSU, Magisk, APatch details</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MANAGER_PARITY_CORE.md"><strong>MANAGER_PARITY_CORE</strong><span>Manager coverage: core</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MANAGER_PARITY_EXT.md"><strong>MANAGER_PARITY_EXT</strong><span>Manager coverage: extended</span></a></li>
-        </ul>
-      </div>
-      <div>
-        <h3>Build and contribute</h3>
-        <ul>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DEVELOPMENT.md"><strong>DEVELOPMENT</strong><span>Building from source</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MODULE_AUTHORS.md"><strong>MODULE_AUTHORS</strong><span>Writing a plugin module</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/TESTING_EMULATOR.md"><strong>TESTING_EMULATOR</strong><span>Emulator test rigs</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/TESTING_MAGISK_EMULATOR.md"><strong>TESTING_MAGISK_EMULATOR</strong><span>Magisk on the emulator</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/CI.md"><strong>CI</strong><span>Builds, releases, attestations</span></a></li>
-          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/ULTIMATE_ROOT_ECOSYSTEM_PROPOSAL.md"><strong>ECOSYSTEM PROPOSAL</strong><span>The long-term design proposal</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DIAGNOSTICS.md"><strong>Diagnostics</strong><span>Device topics and where they come from</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PERFORMANCE.md"><strong>Performance</strong><span>Snapshots, live view, Perfetto traces</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/BACKUP.md"><strong>Backup and restore</strong><span>App backups as .rzb archives</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/RESCUE.md"><strong>Boot and rescue</strong><span>Boot report, recovering from bad modules</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MODULES.md"><strong>Plugin modules</strong><span>Adding operations with an APK</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SHIZUKU.md"><strong>Shizuku server</strong><span>Shizuku apps through Rhizome</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/TERMINAL.md"><strong>Terminal</strong><span>The advanced-tier shell</span></a></li>
+          <li><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SETTINGS.md"><strong>Settings</strong><span>The daemon's settings</span></a></li>
         </ul>
       </div>
     </div>
+    <p class="dev-docs">Building, contributing or writing a module: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DEVELOPMENT.md">building from source</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MODULE_AUTHORS.md">writing a module</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/ARCHITECTURE.md">architecture</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROTOCOL.md">protocol</a> and <a href="https://github.com/KeiraOMG0/rhizome/tree/master/docs">all developer docs</a>.</p>
   </div>
 </section>
 

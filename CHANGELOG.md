@@ -30,6 +30,14 @@ New:
   kind of link clicked); no IP addresses, identifiers or per-visit records, kept 24 months,
   never sold or shared. The Download links now point at the v0.14.0 release (GitHub's "latest"
   skips pre-releases).
+- **Website rework** after an independent review: plain-language hero with the requirements,
+  "Things you can do with it" and a three-step quick start, a sticky header, features grouped
+  (inspect / manage / extend / recover) with one status wording, large readable screenshots,
+  root providers before Install, the one-line installers (with `-Desktop` / `--desktop`) at the
+  top of Install and only commands that run as pasted (no `X.Y.Z` placeholders), two new FAQ
+  answers (adb shell scripts, Shizuku) and a maintainer note, What's new as a short banner, user
+  docs with plain titles (developer docs behind one link), a shorter description, JSON-LD and a
+  favicon.ico.
 
 ## v0.14.0 (2026-12-15)
 
