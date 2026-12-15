@@ -928,6 +928,32 @@ table.maturity td:last-child { color: var(--muted); }
 /* === end Docs and changelog pages (AGENT-H) === */
 
 /* === Compare and screenshots pages (AGENT-I): /compare, /screenshots, the /features teaser === */
+.cmp-notes { padding-left: 1.2em; color: var(--muted); }
+.cmp-notes li { margin-bottom: var(--space-2); }
+table.compare { min-width: 0; table-layout: fixed; }
+table.compare thead th:first-child { width: 11%; }
+table.compare thead th:nth-child(2) { width: 29%; }
+table.compare tbody th { white-space: normal; }
+table.compare td, table.compare th { overflow-wrap: break-word; }
+table.compare td.cmp-rz { background: var(--bg-raised); }
+.cmp-src { display: block; margin-top: var(--space-2); font-size: 0.82rem; color: var(--muted); }
+.cmp-sources { margin-top: var(--space-4); }
+.cmp-which { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+.cmp-which li { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: var(--space-4); }
+.cmp-which h3 { font-size: 1.05rem; margin: 0 0 var(--space-2); }
+.cmp-which p { margin: 0; color: var(--muted); }
+/* Narrow screens: one block per aspect, each cell labelled with its column (the header row is
+   kept for screen readers, which also get the explicit table roles). */
+@media (max-width: 860px) {
+  table.compare, table.compare tbody { display: block; }
+  table.compare thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  table.compare caption { display: block; }
+  table.compare tr { display: block; border-top: 1px solid var(--border); padding: var(--space-3) var(--space-3) var(--space-2); }
+  table.compare tbody th { display: block; border: 0; padding: 0 0 var(--space-2); font-size: 1.02rem; }
+  table.compare td { display: block; border: 0; padding: var(--space-2) 0; }
+  table.compare td.cmp-rz { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); }
+  table.compare td::before { content: attr(data-label); content: attr(data-label) / ""; display: block; font-size: 0.8rem; font-weight: 650; color: var(--text); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 2px; }
+}
 .shots figure > img { border: 1px solid var(--border); border-radius: var(--radius); background: #000; }
 .shots-page figcaption strong, .shot-wide figcaption strong { color: var(--text); }
 @media (max-width: 400px) { .shots-page { grid-template-columns: 1fr; } }

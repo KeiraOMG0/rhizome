@@ -26,6 +26,7 @@ PAGES = {
     "card": (None, None, "rhizome device info --json"),
     "features": ("Features", ["What Rhizome does today, and how far", "each part is tested."], "rhizome --help"),
     "screenshots": ("Screenshots", ["Rhizome Desktop and the manager app", "on a Pixel 8 Pro."], None),
+    "compare": ("How Rhizome compares", ["With adb shell scripts, Shizuku and root", "managers, and when to use which."], None),
     "install": ("Install Rhizome", ["One-line installers and packages for Windows,", "macOS and Linux, and the phone module."], "rhizome install-module"),
     "safety": ("Safety", ["A capability check on every operation,", "no network listener, and rescue."], "rhizome rescue status"),
     "faq": ("FAQ", ["Root providers, Shizuku, no-root mode,", "unsigned installers, supported phones."], None),

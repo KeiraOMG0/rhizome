@@ -21,11 +21,11 @@ export const FAQ: Faq[] = [
   },
   {
     q: "How is it different from adb shell scripts?",
-    a: "<code class=\"nb\">adb shell</code> runs commands and gives back text that breaks when Android changes its wording. Rhizome's daemon does the work itself and answers with typed data (<code class=\"nb\">--json</code> in the CLI) and clear errors, and each operation needs a permission. Stock adb keeps working next to it.",
+    a: "<code class=\"nb\">adb shell</code> runs commands and gives back text that breaks when Android changes its wording. Rhizome's daemon does the work itself and answers with typed data (<code class=\"nb\">--json</code> in the CLI) and clear errors, and each operation needs a permission. Stock adb keeps working next to it. <a href=\"compare\">Side-by-side comparison</a>.",
   },
   {
     q: "How does it compare to Shizuku?",
-    a: "Shizuku lets apps call Android system APIs with adb or root rights. Rhizome includes a <a href=\"https://github.com/KeiraOMG0/rhizome/blob/master/docs/SHIZUKU.md\">Shizuku-compatible server</a> (and steps aside if the real Shizuku is installed), and adds its own daemon with a CLI, a desktop app, backups, diagnostics and rescue tools.",
+    a: "Shizuku lets apps call Android system APIs with adb or root rights. Rhizome includes a <a href=\"https://github.com/KeiraOMG0/rhizome/blob/master/docs/SHIZUKU.md\">Shizuku-compatible server</a> (and steps aside if the real Shizuku is installed), and adds its own daemon with a CLI, a desktop app, backups, diagnostics and rescue tools. <a href=\"compare\">Side-by-side comparison</a>.",
   },
   {
     id: "faq-noroot",

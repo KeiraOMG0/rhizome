@@ -1,0 +1,180 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { REPO, VERSION_LABEL, ogCard } from "../data/site";
+import { STATUS_LABELS } from "../data/status";
+
+// Rhizome compared with plain adb shell scripts, Shizuku and root managers.
+// Every Rhizome cell names the repository document it comes from (`src`); the other columns state
+// only general, well-known facts about those projects, with their official sites listed under the
+// table. Where a fact is not certain, the cell says "Not applicable" or the row leaves it out.
+// HTML in the cells is our own text (set:html).
+
+const doc = (file: string, anchor = "") => `${REPO}/blob/master/${file}${anchor ? `#${anchor}` : ""}`;
+const src = (...links: [string, string][]) =>
+  `<span class="cmp-src">Source: ${links.map(([label, href]) => `<a href="${href}">${label}</a>`).join(", ")}</span>`;
+
+const README = doc("README.md");
+const SECURITY = doc("docs/SECURITY.md");
+const ARCH = doc("docs/ARCHITECTURE.md", "13-who-may-connect-peer-classes");
+const CAPS = doc("docs/CAPABILITIES.md");
+const RESCUE = doc("docs/RESCUE.md");
+const NOROOT = doc("docs/NOROOT.md");
+const SHIZUKU = doc("docs/SHIZUKU.md");
+const PROTOCOL = doc("docs/PROTOCOL.md");
+const PROVIDERS = doc("docs/PROVIDERS.md");
+
+interface Row {
+  aspect: string;
+  rhizome: string;
+  adb: string;
+  shizuku: string;
+  root: string;
+}
+
+/** A tier label inside a sentence: "verified on the emulator or in CI". */
+const lc = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
+
+const NA = `<span class="muted">Not applicable</span>`;
+
+const ROWS: Row[] = [
+  {
+    aspect: "What it is",
+    rhizome: `A daemon on the phone (written in Rust) with a command-line tool, a desktop app and a manager app. It is installed as a module through a root manager and is not a root manager itself. ${src(["README", README])}`,
+    adb: "Shell commands sent from a computer with <code>adb shell</code>, usually collected in a script.",
+    shizuku: "An app and a background service that let other apps use Android's system APIs with adb-level or root-level privileges.",
+    root: "Apps that provide root access (<code>su</code>) on the phone, decide which apps get it, and install and manage modules.",
+  },
+  {
+    aspect: "What it needs",
+    rhizome: `An arm64 phone with Android 10 or newer, rooted with KernelSU, Magisk or APatch for full use. The computer side needs adb (Android platform-tools) with a running adb server. Without root, a reduced no-root mode runs as the adb shell user. ${src(["README", README], ["NOROOT", NOROOT])}`,
+    adb: "No root. USB or wireless debugging turned on, and the computer authorized on the phone.",
+    shizuku: "No root: started from a computer over adb, or on the phone with wireless debugging (Android 11 and later). On a rooted phone it can be started with root instead. Started without root, it has to be started again after each reboot.",
+    root: "An unlocked bootloader and a patched boot (or init_boot) image or kernel. Supported devices and Android versions differ per project; see each project's site.",
+  },
+  {
+    aspect: "How apps and scripts get privileged access",
+    rhizome: `The computer connects through adbd; ADB host authorization is the trust boundary. Apps connect to the daemon's local socket and ask for named capabilities; the manager app shows a prompt, and a grant is pinned to the app's package name and signing certificate. Apps built on the Shizuku API can be served by Rhizome's own Shizuku-compatible server (rooted phones; off by default), approved per app at shell or root level. ${src(["SECURITY", SECURITY], ["ARCHITECTURE", ARCH], ["SHIZUKU", SHIZUKU])}`,
+    adb: "Commands run as the shell user (uid 2000). Root only through <code>su</code> on a rooted phone, or where adbd itself runs as root (debug builds).",
+    shizuku: "An app asks Shizuku for permission, then calls system APIs through Shizuku's binder service, which runs as the shell user (adb mode) or as root.",
+    root: "An app runs <code>su</code>; the root manager asks the user and keeps a per-app allow or deny decision.",
+  },
+  {
+    aspect: "Structured output and errors",
+    rhizome: `A versioned protobuf protocol: every request carries an ID and gets one response with the same ID; errors are structured (for example <code>PERMISSION_DENIED</code>). Every CLI command accepts <code>--json</code>. ${src(["PROTOCOL", PROTOCOL], ["README", README])}`,
+    adb: "The text that each command prints, plus its exit code. Scripts parse the text, whose wording can differ between Android versions and devices.",
+    shizuku: "Apps call Android's own Java APIs, so results are those APIs' return values and exceptions.",
+    root: "<code>su</code> runs commands; the output is whatever those commands print.",
+  },
+  {
+    aspect: "Permission model",
+    rhizome: `Every operation sits behind a capability that is detected at runtime. Dangerous capabilities must be named in the handshake and also need an explicit CLI flag such as <code>--confirm</code>. The computer and root get all detected capabilities; other shell-user clients only <code>device.read</code>; apps nothing unless the user grants it. The manager app needs advanced mode (off by default) for changing actions. ${src(["CAPABILITIES", CAPS], ["SECURITY", SECURITY])}`,
+    adb: "Whatever the shell user may do. No per-command permission.",
+    shizuku: "Per-app permission given in Shizuku; an allowed app gets the service's privilege level (adb or root).",
+    root: "Per-app allow or deny of <code>su</code>; an allowed app gets root. KernelSU can also limit an app's root with App Profiles.",
+  },
+  {
+    aspect: "What runs on the phone",
+    rhizome: `<code>rhizome-daemon</code> as root, started late in boot by its module in the background with a crash-loop guard; a framework helper; the manager app; and, only when switched on, the Shizuku-compatible servers. In no-root mode the daemon runs as the shell user until the next reboot. ${src(["README", README], ["SECURITY", doc("docs/SECURITY.md", "boot-safety")], ["NOROOT", NOROOT])}`,
+    adb: "Nothing extra: adbd is part of Android.",
+    shizuku: "The Shizuku app and its server process (as the shell user or as root).",
+    root: "The manager app, the root implementation itself and any installed modules.",
+  },
+  {
+    aspect: "Network exposure",
+    rhizome: `The daemon listens on a UNIX socket only, with no TCP listener on any interface, and never uses the network itself. The computer side opens no TCP listener either; it uses the adb server's transport. ${src(["SECURITY", SECURITY])}`,
+    adb: "The adb server on the computer listens on a local port (5037 by default). With wireless debugging on, adbd on the phone is reachable over the local network.",
+    shizuku: "When started with wireless debugging, adbd is reachable over the local network while wireless debugging is on.",
+    root: NA,
+  },
+  {
+    aspect: "Recovery and rescue",
+    rhizome: `<code>rhizome rescue</code> disables Rhizome's or the root provider's modules, undoes that, or turns on a kill switch, also over adb when the daemon is down (as root through adbd or <code>su</code>). A reboot-loop guard turns the daemon off after 3 short boots in a row. Rescue status: ${lc(STATUS_LABELS.device)}; disable, undo and kill switch: ${lc(STATUS_LABELS.emu)}. ${src(["RESCUE", RESCUE], ["README", doc("README.md", "what-works")])}`,
+    adb: NA,
+    shizuku: NA,
+    root: `Each has a safe mode that disables all modules for a boot, triggered with the volume keys, and on Magisk also automatically after failed boots (as described in Rhizome's <a href="${RESCUE}">RESCUE</a> guide, with links to each project's page).`,
+  },
+  {
+    aspect: "Front-ends",
+    rhizome: `The <code>rhizome</code> CLI for Windows, macOS and Linux, Rhizome Desktop, and the manager app on the phone, all using the same daemon operations. The Linux CLI is tested in WSL and CI; the macOS builds have never run on a real Mac. ${src(["README", README], ["SECURITY", doc("docs/SECURITY.md", "rhizome-desktop")])}`,
+    adb: "The <code>adb</code> command from Android platform-tools, on Windows, macOS and Linux.",
+    shizuku: "The Shizuku app on the phone; the apps built on its API are the front-ends.",
+    root: "A manager app on the phone, and command-line tools in a root shell (for example <code>ksud</code> and <code>magisk</code>).",
+  },
+  {
+    aspect: "Maturity",
+    rhizome: `${VERSION_LABEL}: early software from one developer; commands and the protocol can still change before 1.0. With KernelSU: ${lc(STATUS_LABELS.device)}; Magisk: ${lc(STATUS_LABELS.emu)}; APatch: ${lc(STATUS_LABELS.wip)}. <a href="features#maturity">How far each part is tested</a>. ${src(["README", README], ["PROVIDERS", PROVIDERS])}`,
+    adb: "Part of the Android SDK platform-tools, maintained by Google.",
+    shizuku: "An open-source project; many apps are built on its API.",
+    root: "Open-source projects, each with its own release history.",
+  },
+];
+
+const COLS: { key: keyof Omit<Row, "aspect">; label: string }[] = [
+  { key: "rhizome", label: "Rhizome" },
+  { key: "adb", label: "Plain adb shell scripts" },
+  { key: "shizuku", label: "Shizuku" },
+  { key: "root", label: "Root managers (KernelSU, Magisk, APatch)" },
+];
+---
+<Layout
+  title="Rhizome compared: root-first Android device administration"
+  description="How Rhizome differs from plain adb shell scripts, Shizuku and root managers such as KernelSU, Magisk and APatch, and when to use which."
+  path="/compare"
+  current="compare"
+  ogImage={ogCard("compare", "Rhizome compared with adb shell scripts, Shizuku and root managers, and when to use which.")}
+  crumb="Compare"
+>
+<section class="page-head" aria-labelledby="page-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h1 id="page-title">How Rhizome compares</h1>
+      <p>Rhizome is often mentioned next to adb shell scripts, Shizuku and root managers. They do different jobs, and Rhizome is used together with them rather than instead of them:</p>
+      <ul class="cmp-notes">
+        <li><strong>Root managers:</strong> Rhizome is not one. It runs on top of KernelSU, Magisk or APatch, is installed as a module through it, and needs one for full use.</li>
+        <li><strong>adb:</strong> Rhizome's computer side talks to the phone through the stock adb server and adbd; every <code class="nb">adb</code> command keeps working on its own.</li>
+        <li><strong>Shizuku:</strong> on a rooted phone, Rhizome can serve apps built on the Shizuku API itself and by default steps aside while the real Shizuku app or Sui runs (<a href={SHIZUKU}>details</a>; {lc(STATUS_LABELS.emu)} with a test client, not yet with real Shizuku apps). Without root, Rhizome's <a href={NOROOT}>no-root mode</a> can be started from a computer ({lc(STATUS_LABELS.emu)}) or through the Shizuku app ({lc(STATUS_LABELS.wip)}); it can do only what the shell user can, and apps get no access to it.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="table" aria-labelledby="table-title">
+  <div class="wrap">
+    <h2 id="table-title" class="visually-hidden">Comparison table</h2>
+    <div class="table-wrap compare-wrap">
+      <!-- Explicit roles: the narrow-screen CSS changes the rows' display, which can drop table semantics. -->
+      <table class="compare" role="table" aria-labelledby="compare-caption">
+        <caption id="compare-caption">Rhizome, plain adb shell scripts, Shizuku and root managers, compared by aspect. Every Rhizome entry names the document in the repository it comes from.</caption>
+        <thead role="rowgroup">
+          <tr role="row"><th scope="col" role="columnheader">Aspect</th>{COLS.map((c) => <th scope="col" role="columnheader">{c.label}</th>)}</tr>
+        </thead>
+        <tbody role="rowgroup">
+          {ROWS.map((row) => (
+            <tr role="row">
+              <th scope="row" role="rowheader">{row.aspect}</th>
+              {COLS.map((c) => <td role="cell" data-label={c.label} class={c.key === "rhizome" ? "cmp-rz" : undefined} set:html={row[c.key]} />)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="small cmp-sources">The adb, Shizuku and root-manager columns state general facts only; for details see each project's own documentation: <a href="https://developer.android.com/tools/adb">Android Debug Bridge</a>, <a href="https://shizuku.rikka.app/">Shizuku</a> (<a href="https://github.com/RikkaApps/Shizuku">source</a>), <a href="https://kernelsu.org/">KernelSU</a>, <a href="https://github.com/topjohnwu/Magisk">Magisk</a>, <a href="https://apatch.dev/">APatch</a>.</p>
+  </div>
+</section>
+
+<section id="which" class="alt" aria-labelledby="which-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h2 id="which-title">When to use which</h2>
+      <p>These tools are not exclusive; many setups use several of them at once.</p>
+    </div>
+    <ul class="cmp-which">
+      <li><h3>Plain adb shell scripts</h3><p>For one-off commands, a phone without root, or a computer that has only platform-tools. Nothing needs to be installed on the phone.</p></li>
+      <li><h3>Shizuku</h3><p>When an app you want to use is built on the Shizuku API and the phone is not rooted, or you prefer not to give that app root.</p></li>
+      <li><h3>A root manager</h3><p>Whenever you want root at all: it provides <code class="nb">su</code> and the modules. Rhizome needs one for full use.</p></li>
+      <li><h3>Rhizome</h3><p>On a rooted arm64 phone with Android 10 or newer, when you want typed commands with <code class="nb">--json</code> from a computer, a permission for every action, and backups, diagnostics and rescue in one tool, and you accept that it is early software that is still being tested (<a href="features#maturity">maturity</a>).</p></li>
+    </ul>
+    <p class="section-more"><a href="faq">FAQ</a> · <a href="safety">Safety</a> · <a href="install">Install</a></p>
+  </div>
+</section>
+</Layout>

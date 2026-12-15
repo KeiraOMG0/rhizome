@@ -18,6 +18,7 @@ const here = (key: PageKey) => (key === current ? "page" : undefined);
       <li><a href={RELEASE_URL}>Releases</a></li>
       <li><a href={`${root}docs`} aria-current={here("docs")}>Docs</a></li>
       <li><a href={`${root}screenshots`} aria-current={here("screenshots")}>Screenshots</a></li>
+      <li><a href={`${root}compare`} aria-current={here("compare")}>Compare</a></li>
       <li><a href={`${root}${CHANGELOG_PATH}`}>Changelog: {VERSION_LABEL}</a></li>
       <li><a href={`${REPO}/issues`}>Issues</a></li>
       <li><a href={`${root}privacy`} aria-current={here("privacy")}>Privacy</a></li>
