@@ -6,6 +6,11 @@ module and the manager app of the same version.
 ## Unreleased
 
 New:
+- **A Rhizome app icon everywhere**: the "R-root" mark (an R whose leg turns into a root), picked
+  from five concepts, on the desktop app (Windows, macOS, Linux icon sets), the manager app (which
+  had Android's default icon until now; an adaptive icon with a monochrome layer for Android 13+
+  themed icons), and the website (icons, favicon, link-preview card). Drawn by
+  `scripts/design_icons.py`, written by `scripts/apply_icon.py`.
 - **The one-line installers do more**: `install.ps1` / `install.sh` prefer the newest full release
   over a pre-release (the newest pre-release only while no full release exists, or with
   `-Pre` / `--pre`), and take options: `-Desktop` / `--desktop` (Windows: the per-user .msi with

@@ -42,3 +42,7 @@ kernel.log
 *~
 .DS_Store
 Thumbs.db
+
+# icon concept exports (scripts/design_icons.py); only the comparison sheet is kept
+/design/icon-concepts/*/
+/design/icon-concepts/applied-preview.png

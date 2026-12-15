@@ -314,10 +314,17 @@ def build_app(name, android_jar, bt, proto_jar, gen, ks, pw, assets=None, slim=F
         src.append(ROOT / "android" / "helper" / "src")
     work, dex = compile_dex(name, src, android_jar, bt, proto_jar, gen)
 
+    # Resources (the manager's adaptive launcher icon, scripts/apply_icon.py): compiled when the
+    # app has a res/ folder. No R class is generated; the manifest is the only user.
+    res_args = []
+    if (APPS / name / "res").is_dir():
+        res_zip = work / "res.zip"
+        run([tool(bt, "aapt2"), "compile", "--dir", APPS / name / "res", "-o", res_zip])
+        res_args = [res_zip]
     unsigned = work / "unsigned.apk"
     run([tool(bt, "aapt2"), "link", "-o", unsigned, "--manifest", APPS / name / "AndroidManifest.xml",
          "-I", android_jar, "--min-sdk-version", MIN_SDK, "--target-sdk-version", TARGET_SDK,
-         "--version-code", VERSION_CODE, "--version-name", VERSION] + (["-A", assets] if assets else []))
+         "--version-code", VERSION_CODE, "--version-name", VERSION] + (["-A", assets] if assets else []) + res_args)
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as z:
         for d in sorted(dex.glob("*.dex")):
             z.write(d, d.name)

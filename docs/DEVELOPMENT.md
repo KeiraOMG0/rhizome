@@ -81,6 +81,14 @@ Sources: `android/apps/common` (DaemonClient, the socket client for apps),
 `android/apps/manager` (grant list + prompt), `android/apps/demo` (example client),
 `android/helper` (root framework helper for apps.*, run with app_process; see ARCHITECTURE §2).
 
+App icon: one drawing in `scripts/design_icons.py` (the R-root mark; the script also renders all
+the concepts it was picked from into `design/icon-concepts/`). `python scripts/apply_icon.py`
+writes it everywhere: the desktop icon set (`crates/desktop/icons/`: png, .ico, .icns), the
+manager's adaptive launcher icon (`android/apps/manager/res/`: background, foreground and the
+monochrome layer for Android 13+ themed icons; `build_apks.py` compiles `res/` with aapt2 when an
+app has one) and the website (`site/img/icon-*.png`, `site/favicon.ico`, `site/img/og-card.png`).
+Sizes up to 32 px use a simpler, thicker R. Pillow is the only dependency.
+
 On a device without the module, put `helper.jar` next to the daemon binary (the daemon looks for
 `<dir of its executable>/helper.jar`); `packages.*` are only advertised when it is there.
 
