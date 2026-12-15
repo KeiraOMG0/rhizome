@@ -148,7 +148,7 @@ export const FEATURE_GROUPS: { title: string; features: Feature[] }[] = [
       },
       {
         title: "Boot and rescue",
-        desc: "Boot timeline and reasons, earlier boots' logs, disabling bad modules, undoing rescue changes and a kill switch, all working even when the daemon is down. The boot report is verified on a real phone, the rescue actions on the emulator.",
+        desc: "Boot timeline and reasons, earlier boots' logs, disabling bad modules, undoing rescue changes and a kill switch, all working even when the daemon is down. The boot report is verified on real hardware, the rescue actions on the emulator.",
         cmd: "rhizome rescue status",
         status: "device",
         readme: [R_RESCUE],

@@ -3,7 +3,7 @@
 // The table is generated at build time from README.md "## What works" (src/lib/readme.ts): every
 // row, in order, with the README's own wording. The build fails if that table cannot be read.
 import Status from "../Status.astro";
-import { STATUS_SHORT, STATUS_KEY, type StatusKind } from "../../data/status";
+import { STATUS_KEY, type StatusKind } from "../../data/status";
 import { WORKS } from "../../lib/readme";
 import { REPO } from "../../data/site";
 
@@ -14,7 +14,7 @@ const doc = (file: string) => `${REPO}/blob/master/${file}`;
     <p>Every row of the project's status table, as the <a href={doc("README.md#what-works")}>README</a> states it. The Status column says where each part was checked; the Details column keeps the README's own words, so a part that is only partly tested says which part.</p>
     <dl class="maturity-key">
       {KINDS.map((kind) => (
-        <div><dt><Status kind={kind} label={STATUS_SHORT[kind]} /></dt><dd>{STATUS_KEY[kind]}</dd></div>
+        <div><dt><Status kind={kind} /></dt><dd>{STATUS_KEY[kind]}</dd></div>
       ))}
     </dl>
     <div class="table-wrap maturity-wrap">
@@ -24,7 +24,7 @@ const doc = (file: string) => `${REPO}/blob/master/${file}`;
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Feature</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Details</th></tr></thead>
         <tbody role="rowgroup">
           {WORKS.map((row) => (
-            <tr role="row"><th scope="row" role="rowheader">{row.area}</th><td role="cell"><Status kind={row.status} label={STATUS_SHORT[row.status]} /></td><td role="cell">{row.detail}</td></tr>
+            <tr role="row"><th scope="row" role="rowheader">{row.area}</th><td role="cell"><Status kind={row.status} /></td><td role="cell">{row.detail}</td></tr>
           ))}
         </tbody>
       </table>

@@ -16,7 +16,7 @@ export const FAQ: Faq[] = [
   },
   {
     q: "Do I still need KernelSU, Magisk or APatch?",
-    a: "Yes, for full use. Rhizome is never a root provider itself; it is installed as a module through yours. KernelSU (including KernelSU Next) is verified on a real phone, Magisk only on the emulator, and APatch is untested. See <a href=\"install#providers\">where it has been tested</a>.",
+    a: "Yes, for full use. Rhizome is never a root provider itself; it is installed as a module through yours. KernelSU (including KernelSU Next) is verified on real hardware, Magisk is verified on the emulator only, and APatch is built, untested. See <a href=\"install#providers\">where it has been tested</a>.",
     home: true,
   },
   {

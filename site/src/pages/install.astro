@@ -3,7 +3,7 @@ import Layout from "../layouts/Layout.astro";
 import Cmd from "../components/Cmd.astro";
 import Status from "../components/Status.astro";
 import { VERSION } from "../data/site";
-import { PROVIDERS } from "../lib/readme";
+import { PROVIDERS, providerKind } from "../lib/readme";
 import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
 ---
 <Layout
@@ -204,7 +204,7 @@ import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
             return (
               <tr>
                 <th scope="row">{m ? <Fragment>{m[1]} <span class="sub">{m[2]}</span></Fragment> : p.provider}</th>
-                <td><Status kind={p.status === "verified" ? "device" : "wip"} label={p.status === "verified" ? "verified" : "needs testing"} /></td>
+                <td><Status kind={providerKind(p)} /></td>
                 <td>{detail.endsWith(".") ? detail : detail + "."}</td>
               </tr>
             );

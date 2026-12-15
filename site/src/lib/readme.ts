@@ -222,3 +222,13 @@ export function worksRow(area: string): WorksRow {
   if (!row) throw new ReadmeError(`section "${WORKS_HEADING}" has no row with Area "${area}"`);
   return row;
 }
+
+/**
+ * The site's test tier for a provider row, so the provider table uses the same labels as the
+ * maturity table: ✅ verified -> device; ⚠️ needs testing -> emu when its README detail says it was
+ * verified on the emulator, otherwise wip (built, never run).
+ */
+export function providerKind(row: ProviderRow): StatusKind {
+  if (row.status === "verified") return "device";
+  return /verified[^.]*emulator/i.test(row.detail) ? "emu" : "wip";
+}
