@@ -15,13 +15,16 @@ const jsonLd = {
   name: "Rhizome",
   alternateName: "Rhizome for Android",
   applicationCategory: "DeveloperApplication",
-  operatingSystem: "Windows, macOS, Linux, Android 10+",
+  // Computer side (CLI, Rhizome Desktop) and phone side (daemon module, manager app), as in README.md.
+  operatingSystem: "Windows, macOS, Linux; Android 10+ (arm64)",
   softwareVersion: VERSION,
   releaseNotes: `${SITE_URL}/${CHANGELOG_PATH}`,
+  // GPL-3.0-or-later (README.md, License).
   license: "https://www.gnu.org/licenses/gpl-3.0.html",
   url: `${SITE_URL}/`,
   downloadUrl: `${REPO}/releases`,
   codeRepository: REPO,
+  sameAs: REPO,
   isAccessibleForFree: true,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
 };
