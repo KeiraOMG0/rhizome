@@ -2,12 +2,38 @@
 import Layout from "../layouts/Layout.astro";
 import FaqItem from "../components/FaqItem.astro";
 import { FAQ } from "../data/faq";
+
+/** An answer's HTML as plain text, for the FAQPage data. */
+function plain(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: FAQ.map(({ q, a }) => ({
+    "@type": "Question",
+    name: q,
+    acceptedAnswer: { "@type": "Answer", text: plain(a) },
+  })),
+};
 ---
 <Layout
-  title="FAQ · Rhizome"
+  title="Rhizome FAQ: root-first Android device administration"
   description="Answers about Rhizome: adb, root providers, Shizuku, no-root mode, safety, unsigned installers, supported phones, who makes it and what it costs."
   path="/faq"
   current="faq"
+  crumb="FAQ"
+  jsonLd={jsonLd}
 >
 <section id="faq" class="page-head" aria-labelledby="faq-title">
   <div class="wrap">

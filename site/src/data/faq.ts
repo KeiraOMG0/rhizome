@@ -39,7 +39,7 @@ export const FAQ: Faq[] = [
   },
   {
     q: "Why does Windows or macOS warn about the installer?",
-    a: "The installers are not code-signed, because certificates cost money and Rhizome is a free hobby project. You can check any download against the release's <code class=\"nb\">SHA256SUMS.txt</code> and its GitHub build attestation: <a href=\"install#verify\">how to get past the warning and verify a file</a>.",
+    a: "The installers are not code-signed, because certificates cost money and Rhizome is an independent open-source project. You can check any download against the release's <code class=\"nb\">SHA256SUMS.txt</code> and its GitHub build attestation: <a href=\"install#verify\">how to get past the warning and verify a file</a>.",
   },
   {
     q: "Does it hook apps like Xposed or LSPosed?",
@@ -51,7 +51,7 @@ export const FAQ: Faq[] = [
   },
   {
     q: "Who makes it, and what does \"early\" mean?",
-    a: "One developer, <a href=\"https://github.com/KeiraOMG0\">KeiraOMG0</a>, builds Rhizome in the open and uses it daily on a Pixel 8 Pro. New versions come out every few days, and commands and the protocol can still change before 1.0. What stays: the module never modifies <code class=\"nb\">/system</code>, the daemon never goes online, and every commit is built and tested in <a href=\"https://github.com/KeiraOMG0/rhizome/actions\">CI</a>.",
+    a: "One developer, <a href=\"https://github.com/KeiraOMG0\">KeiraOMG0</a>, builds Rhizome in the open and uses it daily on a Pixel 8 Pro. Actively developed; frequent releases. Commands and the protocol can still change before 1.0. What stays: the module never modifies <code class=\"nb\">/system</code>, the daemon never goes online, and every commit is built and tested in <a href=\"https://github.com/KeiraOMG0/rhizome/actions\">CI</a>.",
   },
   {
     q: "What does it cost?",

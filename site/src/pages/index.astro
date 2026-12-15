@@ -7,7 +7,7 @@ import HeroDemo from "../components/slots/HeroDemo.astro";
 import TrustStrip from "../components/slots/TrustStrip.astro";
 import QuickstartInstall from "../components/slots/QuickstartInstall.astro";
 import { FAQ } from "../data/faq";
-import { RELEASE_URL, REPO, SITE_URL, VERSION } from "../data/site";
+import { CHANGELOG_URL, RELEASE_URL, REPO, SITE_URL, VERSION, VERSION_LABEL } from "../data/site";
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -17,6 +17,7 @@ const jsonLd = {
   applicationCategory: "DeveloperApplication",
   operatingSystem: "Windows, macOS, Linux, Android 10+",
   softwareVersion: VERSION,
+  releaseNotes: CHANGELOG_URL,
   license: "https://www.gnu.org/licenses/gpl-3.0.html",
   url: `${SITE_URL}/`,
   downloadUrl: `${REPO}/releases`,
@@ -26,14 +27,12 @@ const jsonLd = {
 };
 ---
 <Layout
-  title="Rhizome for Android: manage a rooted phone from your computer"
+  title="Rhizome: root-first Android device administration"
   description="Free, open-source tool to manage a rooted Android phone from a CLI, a desktop app or an on-device app. Works over stock adb with KernelSU, Magisk or APatch."
   path="/"
   current="home"
   og={{
-    title: "Rhizome: root-first Android device administration",
     description: "A Rust daemon on the phone, a typed capability-gated protocol over stock adb, a manager app, plugin modules, a CLI and a desktop app. Free software, GPL-3.0.",
-    imageAlt: "Rhizome: administer a rooted Android phone with typed, permissioned operations, not shell scraping. A terminal line reads rhizome device info --json.",
   }}
   jsonLd={jsonLd}
 >
@@ -55,7 +54,7 @@ const jsonLd = {
   </svg>
   <div class="wrap hero-grid">
     <div>
-      <p class="eyebrow"><a class="pill pill-accent pill-link" href="#new">v{VERSION}<span class="visually-hidden">: what's new</span></a> <span>early, under active development</span></p>
+      <p class="eyebrow"><a class="pill pill-accent pill-link" href={CHANGELOG_URL}>{VERSION_LABEL}<span class="visually-hidden">: changelog</span></a> <span>early, under active development</span></p>
       <h1>Manage a rooted Android phone with <span class="accent">clear, permissioned commands</span>, not shell scripts.</h1>
       <p class="lede">Control a rooted Android phone from your computer or from the phone itself. Every action is a clear command with its own permission, not a fragile shell script. Use the <code class="nb">rhizome</code> command line (with <code class="nb">--json</code> for scripts), the desktop app or the manager app on the phone.</p>
       <div class="cta-row">
@@ -67,7 +66,7 @@ const jsonLd = {
         <li>KernelSU, Magisk or APatch (or the reduced <a href="faq#faq-noroot">no-root mode</a>)</li>
         <li>Windows, macOS or Linux with adb (Android platform-tools)</li>
       </ul>
-      <p class="hero-note">Free software under GPL-3.0. Rolling releases: a new version every few days.</p>
+      <p class="hero-note">Free software under GPL-3.0. Actively developed; frequent releases.</p>
     </div>
     <div class="terminal" role="group" aria-label="Example CLI session">
       <div class="terminal-bar"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span class="title">rhizome</span></div>
@@ -77,7 +76,7 @@ ID                Model         Android   Backend    State
 
 <span class="prompt">$ </span>rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: {VERSION}
 
 <span class="dim"># every command: --json, --device SERIAL, --timeout N</span>
 <span class="dim"># errors: {'{"error":"PERMISSION_DENIED", ...}'}</span></code></pre>
@@ -125,7 +124,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
         <Cmd cmd="rhizome device info" />
         <p class="small">Then <code class="nb">rhizome --help</code>, or open Rhizome Desktop. Not connecting? <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/TROUBLESHOOTING.md">Troubleshooting</a>.</p></li>
     </ol>
-    <p class="news-line" id="new"><span class="pill pill-accent">v{VERSION}</span> <strong>What's new:</strong> Rhizome Desktop, and installers for Windows, macOS and Linux. The CLI now carries the phone module, so <code class="nb">rhizome install-module</code> needs no download. <a href="https://github.com/KeiraOMG0/rhizome/blob/master/CHANGELOG.md#v0140-2026-12-15">Full changelog</a>.</p>
+    <p class="news-line" id="new"><span class="pill pill-accent">v{VERSION}</span> <strong>What's new:</strong> Rhizome Desktop, and installers for Windows, macOS and Linux. The CLI now carries the phone module, so <code class="nb">rhizome install-module</code> needs no download. <a href={CHANGELOG_URL}>Full changelog</a>.</p>
   </div>
 </section>
 

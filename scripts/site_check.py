@@ -10,6 +10,9 @@ Checks every site/dist/*.html page:
     features.html, as the server does) and #anchors on the same or the target page
   - every <img> has an alt attribute; one <h1> per page; heading levels never skip (h2 -> h4)
   - <title>, meta description and canonical are present and unique per page
+  - SEO (every page except 404.html): <title> and og:title contain TAGLINE; meta description and
+    og:description are 50-170 characters; og:image is present
+  - every <script type="application/ld+json"> block is valid JSON
   - sitemap.xml lists every page except 404.html
   - no inline JavaScript (the production CSP allows only script files from the site): every
     <script> has a src, except <script type="application/ld+json"> data blocks
@@ -18,6 +21,7 @@ Then runs any generator in scripts/ named site_*.py (except this file) with --ch
 regions (maturity table, version badge, sitemap) must be up to date.
 Exit code 0 when clean, 1 with a list of problems.
 """
+import json
 import re
 import shutil
 import subprocess
@@ -28,6 +32,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "site"
 SITE = PROJECT / "dist"
+# Every indexable page's <title> and og:title must contain this (TAGLINE in site/src/data/site.ts).
+TAGLINE = "root-first Android device administration"
+DESC_MIN, DESC_MAX = 50, 170
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
         "path", "circle", "use", "rect", "line", "polyline", "polygon", "ellipse", "stop"}
 
@@ -37,8 +44,11 @@ class Page(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.stack, self.errors, self.ids, self.links, self.imgs, self.heads = [], [], [], [], [], []
         self.title, self.desc, self.canon = None, None, None
+        self.og = {}
         self.inline_scripts, self.external = [], []
+        self.ld = []  # (line, text) of each ld+json block
         self._in_title = False
+        self._in_ld = None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -55,6 +65,10 @@ class Page(HTMLParser):
             self.title = ""
         if tag == "meta" and a.get("name") == "description":
             self.desc = a.get("content")
+        if tag == "meta" and (a.get("property") or "").startswith("og:"):
+            self.og[a["property"]] = a.get("content")
+        if tag == "script" and a.get("type") == "application/ld+json":
+            self._in_ld = (self.getpos()[0], "")
         if tag == "link" and a.get("rel") == "canonical":
             self.canon = a.get("href")
         if tag == "script" and not a.get("src") and a.get("type") != "application/ld+json":
@@ -74,6 +88,9 @@ class Page(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
+        if tag == "script" and self._in_ld:
+            self.ld.append(self._in_ld)
+            self._in_ld = None
         if tag in VOID:
             return
         if self.stack and self.stack[-1][0] == tag:
@@ -84,6 +101,8 @@ class Page(HTMLParser):
     def handle_data(self, data):
         if self._in_title:
             self.title += data
+        if self._in_ld:
+            self._in_ld = (self._in_ld[0], self._in_ld[1] + data)
 
 
 def target(href, here):
@@ -161,6 +180,19 @@ def main():
             for what, val in (("<title>", p.title), ("meta description", p.desc), ("canonical", p.canon)):
                 if not val:
                     e(f"{name}: no {what}")
+            for what, val in (("<title>", p.title), ("og:title", p.og.get("og:title"))):
+                if TAGLINE not in (val or ""):
+                    e(f"{name}: {what} {val!r} does not contain {TAGLINE!r}")
+            for what, val in (("meta description", p.desc), ("og:description", p.og.get("og:description"))):
+                if not DESC_MIN <= len(val or "") <= DESC_MAX:
+                    e(f"{name}: {what} is {len(val or '')} characters (want {DESC_MIN}-{DESC_MAX}): {val!r}")
+            if not p.og.get("og:image"):
+                e(f"{name}: no og:image")
+        for line, text in p.ld:
+            try:
+                json.loads(text)
+            except ValueError as err:
+                e(f"{name}:{line}: ld+json block is not valid JSON: {err}")
         for href, line in p.links:
             t = target(href, name)
             if not t:

@@ -4,34 +4,46 @@
 import IconSprite from "../components/IconSprite.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import SiteFooter from "../components/SiteFooter.astro";
-import { OG_IMAGE, SITE_URL, type PageKey } from "../data/site";
+import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, breadcrumb, type PageKey } from "../data/site";
 
 interface Props {
-  /** <title>. */
+  /** <title>; must contain TAGLINE from src/data/site.ts (scripts/site_check.py checks it). */
   title: string;
-  /** Meta description. */
+  /** Meta description, 120-160 characters, specific to the page. */
   description: string;
   /** Canonical path, e.g. "/", "/features" or "/privacy.html". */
   path: string;
   /** Marks this page in the header or footer navigation. */
   current?: PageKey;
+  /** Open Graph and Twitter card title and description; both default to the page's own. */
+  og?: { title?: string; description?: string };
   /**
-   * Open Graph and Twitter card tags. Title and description default to the page's own.
-   * `imageAlt` also adds the image's type, size and alt text. `false` writes no card tags.
+   * The link-preview image (absolute URL of a 1200x630 PNG) and its alt text. Defaults to the
+   * shared card; see the TODO at OG_IMAGE in src/data/site.ts for per-page cards.
    */
-  og?: { title?: string; description?: string; imageAlt?: string } | false;
+  ogImage?: { src: string; alt: string };
   /** theme-color meta tags (light and dark). */
   themeColor?: boolean;
-  /** schema.org data, written as a <script type="application/ld+json"> block. */
-  jsonLd?: Record<string, unknown>;
+  /** schema.org data, each object written as a <script type="application/ld+json"> block. */
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+  /** Adds a schema.org BreadcrumbList "Rhizome > crumb" for this page. */
+  crumb?: string;
   /** Class on <main>. */
   mainClass?: string;
   /** Sets data-no-banner on <body>: consent.js then shows no statistics banner. */
   noBanner?: boolean;
 }
 
-const { title, description, path, current, og = {}, themeColor = true, jsonLd, mainClass, noBanner = false } = Astro.props;
+const {
+  title, description, path, current, og = {}, ogImage = { src: OG_IMAGE, alt: OG_IMAGE_ALT },
+  themeColor = true, jsonLd, crumb, mainClass, noBanner = false,
+} = Astro.props;
 const canonical = `${SITE_URL}${path}`;
+const ogTitle = og.title ?? title;
+const ogDescription = og.description ?? description;
+const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, path)] : [])]
+  // "<" escaped so no string in the data can end the <script> element early.
+  .map((block) => JSON.stringify(block).replace(/</g, "\\u003c"));
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -51,22 +63,22 @@ const canonical = `${SITE_URL}${path}`;
 <link rel="icon" type="image/png" sizes="128x128" href="img/icon-128.png">
 <link rel="apple-touch-icon" href="img/icon-256.png">
 <link rel="manifest" href="manifest.webmanifest">
-{og && <>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Rhizome">
-<meta property="og:title" content={og.title ?? title}>
-<meta property="og:description" content={og.description ?? description}>
+<meta property="og:title" content={ogTitle}>
+<meta property="og:description" content={ogDescription}>
 <meta property="og:url" content={canonical}>
-<meta property="og:image" content={OG_IMAGE}>
-{og.imageAlt && <>
+<meta property="og:image" content={ogImage.src}>
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content={og.imageAlt}>
-</>}
+<meta property="og:image:alt" content={ogImage.alt}>
 <meta name="twitter:card" content="summary_large_image">
-</>}
-{jsonLd && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+<meta name="twitter:title" content={ogTitle}>
+<meta name="twitter:description" content={ogDescription}>
+<meta name="twitter:image" content={ogImage.src}>
+<meta name="twitter:image:alt" content={ogImage.alt}>
+{ld.map((json) => <script is:inline type="application/ld+json" set:html={json} />)}
 <link rel="stylesheet" href="style.css?v=14">
 <script is:inline src="site.js?v=1"></script>
 <script is:inline src="consent.js?v=1" defer></script>
