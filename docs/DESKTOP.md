@@ -150,7 +150,8 @@ the command it is going to run, and only then adds the flag. The app never adds 
   channels.
 - The page (`crates/desktop/ui`) is plain JavaScript modules, no framework and no build step,
   type-checked with `tsc --checkJs` (JSDoc types). xterm.js 6.0.0 and its fit addon are vendored
-  in `ui/vendor/xterm` (MIT, `SOURCE.txt` has the npm integrity hashes).
+  in `ui/vendor/xterm` (MIT, `SOURCE.txt` has the npm integrity hashes and the one-line patch that
+  lets xterm.js load under `freezePrototype`).
 
 ## Security
 

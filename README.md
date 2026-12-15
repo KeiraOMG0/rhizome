@@ -64,7 +64,7 @@ Everything else from the [Releases](../../releases) page:
 | `rhizome-module-vX.Y.Z.zip` | The root module: the daemon (arm64), its helper and the Shizuku server. Install it in KernelSU / Magisk / APatch, then reboot. From v0.12 it also installs the matching manager app after the reboot (when it's missing or older). |
 | `rhizome-manager-vX.Y.Z.apk` | The manager app (install like any APK). It carries the matching module zip: if the module is missing, its setup screen lets you save the zip and flash it. |
 | `rhizome-daemon-arm64-vX.Y.Z` | The daemon binary on its own (the module already contains it; for manual setups). |
-| `rhizome-cli-windows-x64-vX.Y.Z.exe` | The computer-side CLI (talks to the phone over stock `adb`). |
+| `rhizome-cli-windows-x64-vX.Y.Z.exe` | The computer-side CLI (talks to the phone over stock `adb`). Like every release CLI (and Rhizome Desktop) from v0.14 it carries the module zip of its version for `rhizome install-module`. |
 | `rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz` | The CLI for Linux x86_64 (static, any distro). Unpack, put `rhizome` on your PATH; needs a running adb server. |
 | `rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz` | The CLI for Linux arm64 (static, any distro). |
 | `rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz` | The CLI for macOS on Apple silicon (not yet tested on a Mac). |
@@ -125,7 +125,9 @@ Reports from Magisk and APatch users are very welcome: the checklist is in
 ## What still needs doing
 
 - **Magisk and APatch need testing on real phones** (see above).
-- **On-device tests** of backup/restore, the terminal, and everything new in v0.11.
+- **On-device tests** of backup/restore, the terminal, and the write features new since v0.11.
+- **Rhizome Desktop on a real Mac and a real Linux desktop** (CI builds and smoke-tests it; it is
+  tested by hand on Windows against a real phone).
 - **Shizuku with real apps** (aShell, Canta, Hail, Inure) and next to the real Shizuku app.
 - **No-root mode started through Shizuku** from the manager.
 - **A public module repository** (the scaffolding is in `examples/store-pages`).

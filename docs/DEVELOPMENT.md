@@ -156,9 +156,15 @@ small modules, docs updated with architecture changes.
 | `rhizome-X.Y.Z.pkg` | `scripts/build_installers.py pkg` (macOS, universal) |
 | `rhizome_X.Y.Z_amd64.deb`, `rhizome_X.Y.Z_arm64.deb`, `rhizome-X.Y.Z.x86_64.rpm`, `rhizome-X.Y.Z.aarch64.rpm` | `scripts/build_installers.py linux` (nfpm, any OS) |
 | `rhizome-desktop-windows-x64-vX.Y.Z.exe` | `cargo build --release -p rhizome-desktop` (raw .exe; from `dist/desktop/<triple>/` locally) |
-| `rhizome-desktop-linux-x86_64-vX.Y.Z.tar.gz` | the same on Linux (glibc, WebKitGTK); tar.gz with `rhizome-desktop` + LICENSE |
-| `rhizome-desktop_X.Y.Z_amd64.deb`, `rhizome-desktop-X.Y.Z.x86_64.rpm` | `scripts/build_installers.py linux --desktop x86_64=PATH` |
+| `rhizome-desktop-linux-x86_64-vX.Y.Z.tar.gz`, `...-aarch64-...` | the same on Linux (glibc, WebKitGTK); tar.gz with `rhizome-desktop` + LICENSE |
+| `rhizome-desktop-linux-x86_64-vX.Y.Z.AppImage`, `...-aarch64-...` | `.github/scripts/build-appimage.sh` (Tauri's AppImage bundler; Linux only) |
+| `rhizome-desktop_X.Y.Z_amd64.deb` / `_arm64.deb`, `rhizome-desktop-X.Y.Z.x86_64.rpm` / `.aarch64.rpm` | `scripts/build_installers.py linux --desktop x86_64=PATH --desktop aarch64=PATH` |
 | `SHA256SUMS.txt` | release.py |
+
+Built-in module: with `RHIZOME_EMBED_MODULE=path/to/rhizome-module-vX.Y.Z.zip` set while building,
+`crates/cli/build.rs` builds that zip into the CLI (and so into Rhizome Desktop) for
+`install-module`'s built-in source; the release workflow always sets it. Without it the build has
+no built-in module and `install-module` downloads one.
 
 Each tar.gz holds `rhizome-cli-<platform>-vX.Y.Z/rhizome` (mode 0755) and `.../LICENSE`; entries
 are owned by 0:0 with the commit time (or `$SOURCE_DATE_EPOCH`), so they are reproducible.

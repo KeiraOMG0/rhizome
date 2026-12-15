@@ -8,7 +8,9 @@ mode, backup & restore, the Shizuku-compatible server (with coexistence), the mo
 advanced-tier terminal, boot & rescue, setup screen and bug reports, no-root mode, settings,
 Linux/macOS CLIs built by CI, installers (MSI, .pkg, .deb/.rpm) and Rhizome Desktop (Tauri 2;
 every read-only screen compared with the CLI on the owner's Pixel 8 Pro). Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
-enforcing) up to v0.10.0; v0.11.0 to v0.13.0 are verified on the emulator and await the on-device pass.
+enforcing) up to v0.10.0; the phone runs v0.13.1, whose read paths (device topics, processes, apps,
+files, logs, grants, modules, settings, Shizuku, boot report) were checked there on 2026-12-15;
+the v0.11–v0.13 write features are verified on the emulator and await the on-device pass.
 Magisk is verified on the emulator only; APatch is untested. See "Milestones" below for the
 status table and what is still open.
 
@@ -64,8 +66,8 @@ Every milestone must: compile · install · run · have a clear test · not regr
 ## Architecture
 
 ```
-PC: rhizome CLI (/ GUI later)
-        │  core lib → RPC client
+PC: rhizome CLI  /  Rhizome Desktop (Tauri 2; runs the CLI's code in-process)
+        │  rhizome_cli lib → RPC client
         ▼
    ADB transport (stock adb server / adbd)
         ▼
@@ -103,7 +105,7 @@ The rest of the code talks to a generic privilege/capability interface. Provider
 | Android daemon | Rust (target `aarch64-linux-android`) |
 | Optional APK | Kotlin. The daemon must **not** depend on it. |
 | Protocol | Protobuf, versioned, capability-based |
-| GUI | Decide later (Tauri / Qt / native). Not before M9. |
+| GUI | On the phone: the manager app (Java). On the computer: Rhizome Desktop, Tauri 2 (`crates/desktop`, plain JS page, no framework), a thin front-end over the `rhizome_cli` library. |
 
 ---
 
@@ -112,16 +114,15 @@ The rest of the code talks to a generic privilege/capability interface. Provider
 ```
 rhizome/
 ├── Cargo.toml            # workspace
-├── crates/
-│   ├── core/  protocol/  adb/  transport/  device/
-│   ├── packages/  filesystem/  processes/  logs/
-│   ├── diagnostics/  profiling/  cli/
+├── crates/               # as built: core/ (adb + transport + RPC client), protocol/, store/,
+│   │                     #   cli/ (rhizome_cli library + `rhizome` binary), desktop/
+│   │                     # (planned split into device/ packages/ ... was not needed)
 ├── android/daemon/
 ├── module/               # KernelSU/Magisk module packaging
 ├── proto/
 ├── docs/   README ARCHITECTURE PROTOCOL CAPABILITIES DEVELOPMENT SECURITY TROUBLESHOOTING
 ├── tests/
-└── gui/                  # empty until M9
+└── crates/desktop/       # Rhizome Desktop (Tauri 2), see docs/DESKTOP.md
 ```
 
 ### Module layout (UNVERIFIED — check current KernelSU/Magisk docs before use)
@@ -230,7 +231,7 @@ Research and answer these, then record the answers in `docs/ARCHITECTURE.md`:
 | M6 | Performance + Perfetto traces | ✅ Done, verified on the Pixel |
 | M7 | Magisk + APatch providers | ✅ Built. Magisk verified on the emulator (Magisk 31.1); **real Magisk phones and APatch need testing** |
 | M8 | Shizuku | ✅ Done both ways: Rhizome implements the Shizuku server API (shell or root level per app, steps aside for the real Shizuku), and since v0.11 no-root mode can start the daemon through Shizuku (emulator-verified from a computer; the Shizuku-started path is untested). |
-| M9 | GUI | The manager app is the on-device GUI (mirrors the CLI). A desktop GUI is not planned yet. |
+| M9 | GUI | ✅ The manager app is the on-device GUI (mirrors the CLI). Rhizome Desktop (v0.14.0) is the desktop GUI: every CLI command, compared screen by screen with the CLI on the Pixel (docs/DESKTOP.md). |
 
 Added beyond the original plan (v0.6–v0.11): LSPosed-style modules (normal + root workers),
 the all-in-one manager, manager advanced mode, app backup & restore (`.rzb`), module store
@@ -244,7 +245,10 @@ setup screen and bug reports, settings, update check, multi-user backup, CI rele
   brightness/SSID, boot report, rescue status and advanced mode are verified on the device, 2026-12-03).
 - Manager APK size (~6 MB: the daemon is in both the bundled zip and lib/ for no-root mode).
 - A public module repository (scaffolding in examples/store-pages).
-- macOS CLI never run on a real Mac (CI builds and tests it).
+- macOS CLI and Rhizome Desktop never run on a real Mac, Rhizome Desktop never on a real Linux
+  desktop (CI builds them, runs their tests and smoke-tests the installers).
+- Rhizome Desktop's installer self-update (download, close, install, reopen) can first be tested
+  end to end with the release after v0.14.0.
 - Magisk on real phones; APatch anywhere (needs a KernelPatch device). Left to community testers.
 
 ### v0.11.0 (2026-12-10)

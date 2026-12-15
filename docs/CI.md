@@ -276,4 +276,5 @@ commit), replace the SHA and the comment, and run actionlint.
   nothing on both workflows; `.github/scripts/install-nfpm.sh` and `packaging/macos/rhizome-uninstall`
   pass shellcheck. The MSI, .deb and .rpm steps were run locally the same way
   (`build_installers.py` + `smoke_installers.py`, [INSTALL](INSTALL.md#tested)); the macOS .pkg
-  job can only run on GitHub (not yet run when this was written).
+  job can only run on GitHub; it has passed there on every push since (installs, checks and
+  uninstalls the .pkg on the macOS runner).

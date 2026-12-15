@@ -1,8 +1,10 @@
-# Architecture — M1 proposal
+# Architecture
 
-> **Status: PROPOSAL, awaiting approval.** Host-side code and a daemon that runs on the device
-> exist and are tested (see §8), but nothing is installed on a real device yet. Sections
-> marked **DECISION** need a yes/no before M1 device work continues.
+> **Status (v0.14.0):** this began as the M1 proposal (2026-11-27). Its decisions were approved
+> and built, and the daemon has run on the reference phone since M1 (accepted 2026-11-27). The
+> sections marked **DECISION** record the choice and why; later milestones add their own notes.
+> Front-ends on the computer: the `rhizome` CLI and Rhizome Desktop, both over the `rhizome_cli`
+> library (§7, [DESKTOP](DESKTOP.md)).
 
 Research date: 2026-11-27. Reference device: Pixel 8 Pro (husky), Android 16 / API 36,
 kernel 6.1.145-android14-11, **KernelSU Next** (ksud 3.4.2, uapi 5), SELinux enforcing.

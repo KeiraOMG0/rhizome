@@ -123,7 +123,9 @@ skip it). Remove with `sudo apt remove rhizome` / `sudo dnf remove rhizome`.
 
 **Rhizome Desktop** is its own package, so the CLI package stays small and usable without a
 desktop: `sudo apt install ./rhizome-desktop_X.Y.Z_amd64.deb` / `sudo dnf install
-./rhizome-desktop-X.Y.Z.x86_64.rpm` (x86_64 only). It installs `/usr/bin/rhizome-desktop`,
+./rhizome-desktop-X.Y.Z.x86_64.rpm` (arm64: `_arm64.deb` / `.aarch64.rpm`, v0.14+). Or, on any
+distribution, the self-contained `rhizome-desktop-linux-<arch>-vX.Y.Z.AppImage` (`chmod +x`, run;
+it carries its own WebKitGTK, so it is large, about 88 MB). The package installs `/usr/bin/rhizome-desktop`,
 `/usr/share/rhizome-desktop/installed-by`, a menu entry (`dev.rhizome.desktop.desktop`) and icons,
 depends on WebKitGTK 4.1 and GTK 3 (Ubuntu 22.04+, Debian 12+, current Fedora) and recommends
 `rhizome` and adb. Remove with `sudo apt remove rhizome-desktop` / `sudo dnf remove rhizome-desktop`.

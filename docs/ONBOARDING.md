@@ -46,7 +46,8 @@ in this order:
    permission; the manager already has it for the store, nothing changed).
 
 **From a computer** (no app step at all): with the phone on adb, `rhizome install-module`
-downloads the newest module zip (checked against SHA256SUMS.txt), finds the root provider,
+(or Rhizome Desktop's **Install module**) uses the module built into the CLI (release builds,
+v0.14+; else it downloads the newest module zip, checked against SHA256SUMS.txt), finds the root provider,
 installs the zip with the provider's own installer and asks whether to reboot. It needs no daemon,
 so it works for the first install; on Magisk / APatch accept the root prompt for the shell on the
 phone ([UPDATES](UPDATES.md#updating-the-module-from-your-pc)).

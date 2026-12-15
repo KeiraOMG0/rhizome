@@ -66,6 +66,10 @@ SecurityException. This is what makes the brightness setting and the Wi-Fi SSID 
   `backlight_device` are the raw panel values from `/sys/class/backlight/<device>`
   (`panel0-backlight` preferred), reported as is: the framework's mapping to the panel is not
   linear, so they are not converted.
+- **Interface rx/tx bytes** (`NetInterface`): `TrafficStats.getRxBytes(iface)` /
+  `getTxBytes(iface)`; on Android 16 they answer 0 for the helper, so it falls back to
+  `/sys/class/net/<iface>/statistics/{rx,tx}_bytes` and then `/proc/net/dev` (v0.14.0; the
+  Pixel showed 0 for every interface before).
 - **Wi-Fi SSID** (`NetworkInfo`): `IWifiManager.getConnectionInfo("root", null)` directly.
   WifiServiceImpl un-redacts SSID/BSSID when `enforceCanAccessScanResults` passes (checkPackage,
   then the NETWORK_SETTINGS bypass, which uid 0 holds). `WifiManager` from the system context

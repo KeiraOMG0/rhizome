@@ -218,8 +218,10 @@ detection of each provider, the leftover-ksud-plus-running-Magisk choice, ambigu
 providers, `--provider`, install / reinstall / refused downgrade, installer failure (exit code 1,
 zip deleted, no reboot), not a console without `--yes`, no root over adb (adbd not root, no
 `su -c`), the reboot prompt answered no, a real `--reboot`, and the GitHub download with its
-SHA256SUMS.txt check (refused on the x86_64 emulator because release zips are arm64). Not yet run
-against a real KernelSU / Magisk / APatch install: reports welcome.
+SHA256SUMS.txt check (refused on the x86_64 emulator because release zips are arm64). On a real
+KernelSU phone (Pixel 8 Pro, KernelSU Next, 2026-12-15) the dry run with the built-in module
+detected the provider and the installed v0.13.1 and offered the update to v0.14.0; a real install
+on KernelSU, and anything on real Magisk / APatch phones, is not yet reported: reports welcome.
 
 ## Version comparison
 
