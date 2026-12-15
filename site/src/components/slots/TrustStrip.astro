@@ -27,7 +27,7 @@ const onDevice = WORKS.filter((r) => r.status === "device").length;
 const items: Item[] = [
   { text: "GPL-3.0, source on GitHub", href: REPO },
   ...(providerItem ? [providerItem] : []),
-  { text: `${onDevice} of ${WORKS.length} parts verified on a real device`, href: "features#maturity" },
+  { text: `${onDevice} of ${WORKS.length} areas verified on real hardware`, href: "features#maturity" },
   { text: "Checksums and build attestations on every release", href: "install#verify" },
   { text: "No network listener on the phone, UNIX socket only", href: "safety#guard-rails" },
 ];
