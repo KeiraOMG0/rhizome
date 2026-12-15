@@ -3,6 +3,15 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
+## Unreleased
+
+New:
+- **Project website** (https://rhizome.idlesys.xyz): a static one-page site in `site/` (plain
+  HTML and CSS, no build step, no scripts, no remote fonts or trackers, relative links only so it
+  works from any host) with how it works, features and their test status, screenshots, install
+  per platform (incl. the unsigned-installer warnings and SHA256SUMS.txt / attestation check),
+  root-provider status, safety principles and links to every doc; plus `site/404.html`.
+
 ## v0.14.0 (2026-12-15)
 
 New:
