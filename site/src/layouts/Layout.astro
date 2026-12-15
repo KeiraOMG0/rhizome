@@ -80,7 +80,7 @@ const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, p
 <meta name="twitter:image:alt" content={ogImage.alt}>
 {ld.map((json) => <script is:inline type="application/ld+json" set:html={json} />)}
 <link rel="stylesheet" href="style.css?v=14">
-<script is:inline src="site.js?v=1"></script>
+<script is:inline src="site.js?v=2"></script>
 <script is:inline src="consent.js?v=1" defer></script>
 </head>
 <body data-no-banner={noBanner ? "" : undefined}>
