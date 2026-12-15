@@ -19,16 +19,23 @@ New:
   `--download-only` with `-Dir` / `--dir`, and `-Version` / `--version`. Every download is checked
   against the release's SHA256SUMS.txt. Tested on Windows and Ubuntu (WSL); the .msi, .deb/.rpm and
   macOS .pkg paths are not run yet.
-- **Project website** (https://rhizome.idlesys.xyz): a static one-page site in `site/` (plain
-  HTML and CSS, no build step, no remote fonts or trackers, relative links only so it
-  works from any host) with how it works, features and their test status, screenshots, what's
-  new in the release, install per platform (incl. the unsigned-installer warnings and
-  SHA256SUMS.txt / attestation check), root-provider status, safety principles, an FAQ and links
-  to every doc; plus `site/404.html`. One small optional script (`site.js`: a menu button on
-  narrow screens, copy buttons for commands; the page works without it), responsive WebP
-  screenshots, a 1200x630 link-preview image, a web manifest, `robots.txt`, `sitemap.xml` and
-  print styles. Checked at 320 to 1920 px, light and dark, keyboard only, WCAG 2.2 AA contrast.
-- **Website privacy policy and terms of use** (`site/privacy.html`, `site/terms.html`) and
+- **Project website** (https://rhizome.idlesys.xyz), built with Astro from `site/` (TypeScript,
+  static pages, no JavaScript framework, no remote fonts or trackers; the only scripts are the
+  small `site.js` and `consent.js`): a landing page plus Features, Install, Safety and FAQ pages,
+  privacy policy and terms. One maturity table at `/features#maturity` and the root-provider
+  table on `/install` are generated from the README's status tables at build time, the version
+  badge ("v0.14.0 (pre-release)", linking its CHANGELOG entry) from `version.env`; the build fails
+  if they drift. Install by progressive disclosure (one-liners on the landing page, every option
+  and the checksum / attestation / unsigned-installer steps at `/install#verify`), a short trust
+  strip of checkable facts, per-page titles and descriptions, FAQ and breadcrumb structured data,
+  a sitemap, and a slot for a demo recording. On-site documentation (`/docs`, with troubleshooting,
+  backup and security pages generated from `docs/`), a changelog page and Atom feed generated from
+  this file, a comparison with plain adb scripts, Shizuku and root managers (`/compare`), a
+  screenshots page, one set of test-status labels everywhere, a link-preview image per page, and
+  redirects from the old one-page links. `scripts/site_check.py` builds and lints it (links
+  and anchors, headings, SEO tags, no inline JavaScript); `.github/workflows/site.yml` runs it
+  on every change. Checked at 320 to 1920 px, light and dark, keyboard only, WCAG 2.2 AA contrast.
+- **Website privacy policy and terms of use** (`/privacy`, `/terms` on the website) and
   **opt-in visit statistics**, off by default: a small banner asks once (`site/consent.js`; the
   choice stays in the browser's localStorage, no cookies). With a "yes", the site's own server
   counts daily totals only (page, referring domain, country, browser/OS family, device class,

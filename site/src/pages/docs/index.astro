@@ -1,0 +1,48 @@
+---
+// /docs: every doc in the repository's docs/ folder, grouped (src/data/docs.ts). Titles and one-line
+// summaries come from the docs themselves (src/lib/docs.ts). Docs with an on-site page link to it,
+// the others to GitHub.
+import Layout from "../../layouts/Layout.astro";
+import { CHANGELOG_FEED, DOCS_CARD_ALT, REPO, ogCard } from "../../data/site";
+import { docGroups } from "../../lib/docs";
+
+const groups = docGroups();
+// Links are relative to this page (/docs): on-site pages "docs/backup", the root "./".
+const link = (page: string | undefined, github: string) => (page ? page.slice(1) : github);
+---
+<Layout
+  title="Rhizome docs: root-first Android device administration"
+  description="Rhizome's documentation: installing, first steps, troubleshooting, the manager and desktop apps, backups, rescue, modules, security and the protocol."
+  path="/docs"
+  current="docs"
+  ogImage={ogCard("docs", DOCS_CARD_ALT)}
+  crumb="Docs"
+  mainClass="legal"
+  alternates={[{ type: "application/atom+xml", title: "Rhizome releases", href: CHANGELOG_FEED }]}
+>
+  <div class="wrap">
+    <div class="prose">
+      <h1>Docs</h1>
+      <p>Rhizome's documentation lives in the repository's <a href={`${REPO}/tree/master/docs`}>docs folder</a>.
+        Some guides are also published here; the others open on GitHub. The
+        <a href={`${REPO}/blob/master/README.md`}>README</a> lists every CLI command, and the
+        <a href="changelog">changelog</a> every release.</p>
+    </div>
+    <nav class="legal-nav docs-toc" aria-label="On this page">
+      <ul>
+        {groups.map((g) => <li><a href={`#${g.id}`}>{g.title}</a></li>)}
+      </ul>
+    </nav>
+    {groups.map((g) => (
+      <section class="docs-index" aria-labelledby={g.id}>
+        <h2 id={g.id}>{g.title}</h2>
+        {g.contributors && <p class="muted">Building Rhizome, its tests and release automation, and design records. These open on GitHub.</p>}
+        <ul class="docs-groups docs-list">
+          {g.docs.map((d) => (
+            <li><a href={link(d.page, d.github)}><strong>{d.title}</strong>{!d.page && <span class="visually-hidden"> (on GitHub)</span>}<span>{d.summary}</span></a></li>
+          ))}
+        </ul>
+      </section>
+    ))}
+  </div>
+</Layout>

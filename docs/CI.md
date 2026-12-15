@@ -1,11 +1,12 @@
 # CI and release automation (GitHub Actions)
 
-Two workflows in `.github/workflows/` plus one local composite action:
+Three workflows in `.github/workflows/` plus one local composite action:
 
 | File | Runs on | What it does |
 |---|---|---|
 | `ci.yml` | every branch push, every pull request, `workflow_dispatch`, and as a reusable workflow from `release.yml` | host clippy + tests (Linux, Windows, macOS; Rhizome Desktop included), Android daemon clippy + build, Java unit tests + APKs (throwaway key), module zip, the installers with the CLI and Rhizome Desktop (MSI, deb/rpm, pkg; built and smoke-tested, not published), actionlint, the desktop page's type check |
 | `release.yml` | a pushed tag `v*` | runs `ci.yml`, builds every asset, signs the apps with the release key from encrypted secrets, collects with `scripts/release.py --collect-only`, attests build provenance, publishes a pre-release |
+| `site.yml` | pushes and pull requests that touch `site/`, `README.md`, `version.env`, `CHANGELOG.md` or `scripts/site_check.py`; `workflow_dispatch` | builds the website (Astro, Node 24, `npm ci` in `site/`), `npm run check` (types) and `python3 scripts/site_check.py` (links, anchors, headings, SEO tags, no inline JavaScript or external resources). Read-only; it does not deploy |
 | `.github/actions/setup-protoc/` | used by both | downloads protoc 36.0 from the protobuf GitHub release, checks a pinned SHA-256, puts it on `PATH` and in `$PROTOC` |
 | `.github/scripts/install-nfpm.sh` | used by both (Linux installer jobs) | downloads nfpm 2.49.2 (Linux x86_64) from its GitHub release, checks a pinned SHA-256, puts it on `PATH` |
 | `.github/scripts/install-webkitgtk.sh` | used by both (Linux jobs that build Rhizome Desktop) | apt-installs the WebKitGTK 4.1 / GTK 3 headers Tauri needs ([DESKTOP](DESKTOP.md)) |

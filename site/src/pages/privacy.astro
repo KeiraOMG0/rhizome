@@ -1,35 +1,18 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Privacy policy · Rhizome</title>
-<meta name="description" content="What the Rhizome website collects: nothing unless you opt in to anonymous visit statistics, which are kept as daily totals only and never sold or shared.">
-<meta name="color-scheme" content="dark light">
-<link rel="canonical" href="https://rhizome.idlesys.xyz/privacy.html">
-<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
-<link rel="stylesheet" href="style.css?v=9">
-<script src="consent.js?v=1" defer></script>
-</head>
-<body data-no-banner>
-<a class="skip-link" href="#main">Skip to content</a>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="./" aria-label="Rhizome home">
-      <img src="img/icon-32.png" width="32" height="32" alt="">
-      <span>Rhizome</span>
-    </a>
-    <nav class="site-nav legal-nav" aria-label="Main">
-      <ul>
-        <li><a href="./">Home</a></li>
-        <li><a href="terms.html">Terms</a></li>
-        <li><a class="nav-gh" href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
-      </ul>
-    </nav>
-  </div>
-</header>
-
-<main id="main" class="legal">
+---
+import Layout from "../layouts/Layout.astro";
+import { ogCard } from "../data/site";
+---
+<Layout
+  title="Rhizome privacy policy: root-first Android device administration"
+  description="What the Rhizome website collects: nothing unless you opt in to anonymous visit statistics, which are kept as daily totals only and never sold or shared."
+  path="/privacy"
+  current="privacy"
+  ogImage={ogCard("privacy", "Rhizome privacy policy: no cookies; visit statistics only if you opt in, kept as daily totals.")}
+  crumb="Privacy policy"
+  themeColor={false}
+  mainClass="legal"
+  noBanner
+>
   <div class="wrap prose">
     <h1>Privacy policy</h1>
     <p class="muted">Last updated: 15 December 2026. Applies to the website <strong>rhizome.idlesys.xyz</strong>.</p>
@@ -53,11 +36,16 @@
       <li><strong>Cloudflare.</strong> The site is reached through Cloudflare's network (a Cloudflare
         Tunnel), so Cloudflare handles your connection, including your IP address, under
         <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>. That is
-        how most websites are delivered. Cloudflare may insert its own small security script into
-        pages to detect automated traffic (bots); it is Cloudflare's, runs for Cloudflare's purposes,
-        and the site's content security policy is set to allow only this site's own scripts. This site
-        receives no data from Cloudflare except, for opted-in visits only, the country code described
-        below.</li>
+        how most websites are delivered. On the way to your browser, Cloudflare adds two scripts of its
+        own to the pages: a small inline script that detects automated traffic (bots), and a tag that
+        would load Cloudflare's Web Analytics script from <code>static.cloudflareinsights.com</code>.
+        The site's Content Security Policy only allows scripts from the site's own files, so browsers
+        that enforce it block both: when we checked in Chrome, neither ran and no request reached
+        Cloudflare's analytics server. Cloudflare also tells your browser to fetch a short list of
+        prefetch hints from <code>/cdn-cgi/speculation</code> on this site's address, and its
+        response headers ask browsers to report failed connections to Cloudflare (Network Error
+        Logging). This site receives no data from Cloudflare except, for opted-in visits only, the
+        country code described below.</li>
       <li><strong>Your statistics choice</strong> is remembered in your browser's local storage (the
         key <code>rz-stats</code>), never on the server. If you have not chosen, the site asks once
         with a small banner.</li>
@@ -76,7 +64,7 @@
     <table class="data-table">
       <thead><tr><th scope="col">Counted</th><th scope="col">Example</th><th scope="col">Not collected</th></tr></thead>
       <tbody>
-        <tr><td>Page viewed</td><td><code>/</code>, <code>/privacy.html</code></td><td>query strings, anything you type</td></tr>
+        <tr><td>Page viewed</td><td><code>/</code>, <code>/privacy</code></td><td>query strings, anything you type</td></tr>
         <tr><td>Referring website (domain only)</td><td><code>github.com</code>, or "direct"</td><td>the full address of the page that linked here</td></tr>
         <tr><td>Country</td><td><code>DE</code> (from Cloudflare's country header)</td><td>your IP address, city or location</td></tr>
         <tr><td>Browser and operating system family</td><td>Firefox, Android</td><td>versions, the full user-agent string, fingerprints</td></tr>
@@ -125,7 +113,7 @@
     <h2 id="changes">Changes</h2>
     <p>If this policy changes, the new version is published on this page with a new date. The history
       of every change is public in the
-      <a href="https://github.com/KeiraOMG0/rhizome/commits/master/site/privacy.html">project's repository</a>.
+      <a href="https://github.com/KeiraOMG0/rhizome/commits/master/site/src/pages/privacy.astro">project's repository</a>.
       If what is counted ever grows, the site will ask for your consent again.</p>
 
     <h2 id="contact">Contact</h2>
@@ -134,18 +122,4 @@
       personal information there; for a private matter, open an issue asking for a private way to get in
       touch.</p>
   </div>
-</main>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <p>Rhizome is free software under the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/LICENSE">GNU General Public License v3.0</a>. Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>.</p>
-    <ul>
-      <li><a href="./">Home</a></li>
-      <li><a href="privacy.html" aria-current="page">Privacy</a></li>
-      <li><a href="terms.html">Terms</a></li>
-      <li><a href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
-    </ul>
-  </div>
-</footer>
-</body>
-</html>
+</Layout>

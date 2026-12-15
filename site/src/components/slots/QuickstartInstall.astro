@@ -1,0 +1,22 @@
+---
+// SLOT quickstart-install (landing page, quick start step 1: install the CLI).
+// Only the one-line installer per OS; the full matrix and verification live on /install.
+import Cmd from "../Cmd.astro";
+import { PS_CLI, SH_CLI } from "../install/commands";
+---
+<!-- SLOT:quickstart-install -->
+        <div class="qs-os">
+          <p class="qs-os-label"><strong>Windows</strong>, in PowerShell:</p>
+          <Cmd cmd={PS_CLI} />
+        </div>
+        <div class="qs-os">
+          <p class="qs-os-label"><strong>macOS</strong>, in Terminal:</p>
+          <Cmd cmd={SH_CLI} />
+        </div>
+        <div class="qs-os">
+          <p class="qs-os-label"><strong>Linux</strong>, in a terminal:</p>
+          <Cmd cmd={SH_CLI} />
+        </div>
+        <p class="small">The scripts take the newest release and check every download against its published checksums (<a href="install#verify">how to verify by hand</a>).</p>
+        <p class="small"><a href="install">All install options</a>: Rhizome Desktop, installers and plain files per OS, package managers and script options.</p>
+<!-- /SLOT:quickstart-install -->

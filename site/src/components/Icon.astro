@@ -1,0 +1,8 @@
+---
+// One icon from IconSprite.astro, decorative (the text next to it carries the meaning).
+interface Props {
+  name: "github" | "download" | "laptop" | "menu" | "phone";
+}
+const { name } = Astro.props;
+---
+<svg aria-hidden="true" focusable="false"><use href={`#i-${name}`}/></svg>

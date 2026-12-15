@@ -1,0 +1,22 @@
+---
+// One feature card on the Features page (data in src/data/features.ts). Its single status line
+// links to the maturity table, where the README's own wording for the row is shown.
+import Status from "./Status.astro";
+import { STATUS_LABELS } from "../data/status";
+import type { Feature } from "../data/features";
+import { worksRow } from "../lib/readme";
+
+interface Props {
+  feature: Feature;
+}
+const { title, desc, cmd, status, readme } = Astro.props.feature;
+// "with limits" when any mapped README row says more than the plain verified wording.
+const limited = readme.some((area) => worksRow(area).qualified);
+const label = STATUS_LABELS[status] + (limited && status !== "wip" ? ", with limits" : "");
+---
+<li class="card">
+  <h4>{title}</h4>
+  <p set:html={desc} />
+  <p class="cmd">{cmd}</p>
+  <Status kind={status} label={label} href="#maturity" more="details" />
+</li>

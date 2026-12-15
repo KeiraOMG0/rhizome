@@ -7,7 +7,7 @@ Outputs:
   crates/desktop/icons/      32x32.png, 128x128.png, 128x128@2x.png, icon.png (512), icon.ico, icon.icns
   android/apps/manager/res/  adaptive icon: mipmap-anydpi/ic_launcher.xml + drawable-nodpi layers
                              (foreground, background, monochrome for Android 13+ themed icons)
-  site/                      img/icon-{32,128,192,256,512}.png, favicon.ico, img/og-card.png
+  site/public/               img/icon-{32,128,192,256,512}.png, favicon.ico, img/og-card.png
 Small sizes (16 to 32 px) use thicker strokes so the R stays readable.
 """
 import os
@@ -47,8 +47,18 @@ def font(sz, bold=False):
     return ImageFont.load_default()
 
 
-def og_card(fn, path):
-    """1200x630 link-preview card: icon, name, the site's headline, a command, the facts line."""
+WHITE, GREEN, MUTED = (232, 238, 234), (60, 207, 114), (163, 177, 169)
+# The landing page's headline: lines of (text, colour) runs.
+HOME_HEADLINE = [[("Manage a rooted Android", WHITE)],
+                 [("phone with ", WHITE), ("clear, permissioned", GREEN)],
+                 [("commands", GREEN), (", not shell scripts.", WHITE)]]
+FACTS = ["KernelSU · Magisk · APatch over stock adb", "Free software, GPL-3.0 · rhizome.idlesys.xyz"]
+
+
+def og_card(fn, path, headline=None, subtitle=None, cmd="rhizome device info --json", facts=FACTS):
+    """1200x630 link-preview card: icon, name, a headline, an optional subtitle (list of lines),
+    a command (None for none), the facts line. The defaults draw the landing page's card;
+    scripts/og_cards.py draws one per page with the same look."""
     W, H = 1200, 630
     card = Image.new("RGBA", (W, H), (10, 13, 12, 255))
     # faint roots in the background, as on the site
@@ -63,24 +73,27 @@ def og_card(fn, path):
     card.alpha_composite(ic, (72, 66))
     d = ImageDraw.Draw(card)
     d.text((166, 72), "Rhizome", font=font(40, True), fill=(232, 238, 234))
-    lines = [[("Manage a rooted Android", (232, 238, 234))],
-             [("phone with ", (232, 238, 234)), ("clear, permissioned", (60, 207, 114))],
-             [("commands", (60, 207, 114)), (", not shell scripts.", (232, 238, 234))]]
     y = 182
     f = font(64, True)
-    for parts in lines:
+    for parts in headline or HOME_HEADLINE:
         x = 72
         for text, col in parts:
             d.text((x, y), text, font=f, fill=col)
             x += d.textlength(text, font=f)
         y += 82
-    d.rounded_rectangle((72, 470, 520, 538), radius=10, fill=(18, 23, 21), outline=(39, 50, 44), width=2)
-    m = font(26, "mono")
-    d.text((96, 488), "$", font=m, fill=(60, 207, 114))
-    d.text((124, 488), "rhizome device info --json", font=m, fill=(232, 238, 234))
+    sub = font(34)
+    for line in subtitle or []:
+        d.text((72, y + 6), line, font=sub, fill=MUTED)
+        y += 46
+    if cmd:
+        m = font(26, "mono")
+        box_w = max(448, int(d.textlength(cmd, font=m)) + 80)
+        d.rounded_rectangle((72, 470, 72 + box_w, 538), radius=10, fill=(18, 23, 21), outline=(39, 50, 44), width=2)
+        d.text((96, 488), "$", font=m, fill=GREEN)
+        d.text((124, 488), cmd, font=m, fill=WHITE)
     small = font(24)
-    for i, t in enumerate(["KernelSU · Magisk · APatch over stock adb", "Free software, GPL-3.0 · rhizome.idlesys.xyz"]):
-        d.text((W - 72 - d.textlength(t, font=small), 498 + i * 34), t, font=small, fill=(163, 177, 169))
+    for i, t in enumerate(facts):
+        d.text((W - 72 - d.textlength(t, font=small), 498 + i * 34), t, font=small, fill=MUTED)
     card.convert("RGB").save(path, optimize=True)
 
 
@@ -120,7 +133,7 @@ def main():
     di.mark(fn, 432, scale=di.SAFE, mono=True).save(res / "drawable-nodpi" / "ic_launcher_monochrome.png", optimize=True)
     print("android adaptive icon:", res)
 
-    site = ROOT / "site"
+    site = ROOT / "site" / "public"
     for s in (32, 128, 192, 256, 512):
         (sizes[s] if s in sizes else di.icon(fn, s)).save(site / "img" / f"icon-{s}.png", optimize=True)
     sizes[48].save(site / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)], append_images=[sizes[16], sizes[32]])

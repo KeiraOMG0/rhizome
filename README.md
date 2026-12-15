@@ -39,7 +39,7 @@ feature of the MSI (needs WebView2, part of Windows 11 / current Windows 10) and
 `rhizome-desktop_X.Y.Z_amd64.deb` / `rhizome-desktop-X.Y.Z.x86_64.rpm` (or arm64 / aarch64; needs
 WebKitGTK 4.1), or the AppImage for any Linux.
 
-> **Why your OS warns about the installers:** Rhizome is a free hobby project, and code-signing
+> **Why your OS warns about the installers:** Rhizome is an independent open-source project, and code-signing
 > certificates cost money (a Windows certificate, or Apple's $99/year developer account for
 > notarization), so the installers and apps are **not signed**. Windows shows "Windows protected
 > your PC" (**More info › Run anyway**); macOS says the developer can't be verified

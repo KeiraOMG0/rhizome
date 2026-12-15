@@ -86,7 +86,7 @@ the concepts it was picked from into `design/icon-concepts/`). `python scripts/a
 writes it everywhere: the desktop icon set (`crates/desktop/icons/`: png, .ico, .icns), the
 manager's adaptive launcher icon (`android/apps/manager/res/`: background, foreground and the
 monochrome layer for Android 13+ themed icons; `build_apks.py` compiles `res/` with aapt2 when an
-app has one) and the website (`site/img/icon-*.png`, `site/favicon.ico`, `site/img/og-card.png`).
+app has one) and the website (`site/public/img/icon-*.png`, `site/public/favicon.ico`, `site/public/img/og-card.png`).
 Sizes up to 32 px use a simpler, thicker R. Pillow is the only dependency.
 
 On a device without the module, put `helper.jar` next to the daemon binary (the daemon looks for
@@ -126,6 +126,44 @@ adb -s emulator-5580 emu kill    # shut down
 
 **Windows / Git Bash:** set `MSYS_NO_PATHCONV=1`, or MSYS rewrites `/data/...` arguments into
 `C:/Program Files/Git/data/...`.
+
+## Website
+
+The site at https://rhizome.idlesys.xyz is an [Astro](https://astro.build) project in `site/`
+(TypeScript, static output, no JavaScript framework). Pages are `site/src/pages/*.astro`, the
+shared head, header and footer are `site/src/layouts/Layout.astro`, files served as they are
+(CSS, `site.js`, `consent.js`, images) live in `site/public/`.
+
+```
+cd site
+npm ci
+npm run dev        # http://localhost:4321, reloads on save
+npm run build      # static site in site/dist
+python ../scripts/site_check.py    # build + lint (what CI runs)
+```
+
+Some content is generated at build time from the repository, so it cannot drift from it:
+
+- the maturity table (`/features#maturity`) and the root-provider table (`/install#providers`)
+  from README's "What works" and "Root provider support" tables (`site/src/lib/readme.ts`);
+- the version from `version.env`, and the badge's link to its CHANGELOG entry
+  (`site/src/lib/release.ts`);
+- `/docs/troubleshooting`, `/docs/backup` and `/docs/security` from the files in `docs/` (an
+  Astro content collection, `site/src/content.config.ts`; the list of docs with their own page is
+  `DOC_PAGES` in `site/src/data/docs.ts`, one line per page; other docs link to GitHub), and
+  `/changelog` plus its Atom feed `/changelog.xml` from `CHANGELOG.md`. Links between docs are
+  rewritten to the on-site pages or to GitHub (`site/src/lib/repo-html.ts`).
+
+The link-preview images (`site/public/img/og-*.png`, 1200x630, one per page) are drawn by
+`python scripts/og_cards.py` (Pillow) in the style of `apply_icon.py`'s card; run it after adding
+a page. `site_check.py` also fails on links or anchors that do not resolve, missing images, titles
+without the tagline, canonical or sitemap URLs that are not on https://rhizome.idlesys.xyz, and
+development addresses or TODOs in the built pages. Old one-page links (`/#install`, `/#verify`,
+...) are redirected by a table in `site/public/site.js`.
+
+The build fails when those sources change shape, when a feature card's status disagrees with its
+README row, or when the version has no CHANGELOG heading. When a full (non-pre-) release ships,
+set `PRERELEASE = false` in `site/src/data/site.ts`.
 
 ## Code rules
 See `RHIZOME.md` (project instructions). Key points: no output scraping where a structured

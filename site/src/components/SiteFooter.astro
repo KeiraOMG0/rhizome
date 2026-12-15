@@ -1,0 +1,28 @@
+---
+import { CHANGELOG_PATH, RELEASE_URL, REPO, VERSION_LABEL, type PageKey } from "../data/site";
+
+interface Props {
+  /** The page being shown, marked with aria-current="page" in the footer links. */
+  current?: PageKey | undefined;
+  /** Prefix that leads to the site root from this page: "" or "../" (see Layout.astro). */
+  root?: string;
+}
+const { current, root = "" } = Astro.props;
+const here = (key: PageKey) => (key === current ? "page" : undefined);
+---
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Rhizome is free software under the <a href={`${REPO}/blob/master/LICENSE`}>GNU General Public License v3.0</a> (or any later version). Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>. No cookies, ads or third-party trackers; anonymous visit statistics only if you opt in (<a href={`${root}privacy`}>privacy</a>).</p>
+    <ul>
+      <li><a href={REPO}>GitHub</a></li>
+      <li><a href={RELEASE_URL}>Releases</a></li>
+      <li><a href={`${root}docs`} aria-current={here("docs")}>Docs</a></li>
+      <li><a href={`${root}screenshots`} aria-current={here("screenshots")}>Screenshots</a></li>
+      <li><a href={`${root}compare`} aria-current={here("compare")}>Compare</a></li>
+      <li><a href={`${root}${CHANGELOG_PATH}`}>Changelog: {VERSION_LABEL}</a></li>
+      <li><a href={`${REPO}/issues`}>Issues</a></li>
+      <li><a href={`${root}privacy`} aria-current={here("privacy")}>Privacy</a></li>
+      <li><a href={`${root}terms`} aria-current={here("terms")}>Terms</a></li>
+    </ul>
+  </div>
+</footer>

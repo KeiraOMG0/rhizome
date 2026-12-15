@@ -1,0 +1,107 @@
+---
+// The page shell: <head> (from props), skip link, icon sprite, header, <main>, footer.
+// Every page except 404 uses it. Head tags are generated here only, so SEO changes are made once.
+import IconSprite from "../components/IconSprite.astro";
+import SiteHeader from "../components/SiteHeader.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, breadcrumb, type PageKey } from "../data/site";
+
+interface Props {
+  /** <title>; must contain TAGLINE from src/data/site.ts (scripts/site_check.py checks it). */
+  title: string;
+  /** Meta description, 120-160 characters, specific to the page. */
+  description: string;
+  /** Canonical path, clean form: "/", "/features", "/privacy". */
+  path: string;
+  /** Marks this page in the header or footer navigation. */
+  current?: PageKey;
+  /** Open Graph and Twitter card title and description; both default to the page's own. */
+  og?: { title?: string; description?: string };
+  /**
+   * The link-preview image (absolute URL of a 1200x630 PNG) and its alt text. Defaults to the
+   * landing page's card; other pages pass ogCard() from src/data/site.ts.
+   */
+  ogImage?: { src: string; alt: string };
+  /** theme-color meta tags (light and dark). */
+  themeColor?: boolean;
+  /** schema.org data, each object written as a <script type="application/ld+json"> block. */
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+  /** Adds a schema.org BreadcrumbList "Rhizome > crumb" for this page. */
+  crumb?: string;
+  /** Class on <main>. */
+  mainClass?: string;
+  /** Sets data-no-banner on <body>: consent.js then shows no statistics banner. */
+  noBanner?: boolean;
+  /** For a page below the top level (/docs/backup): the parent's breadcrumb name and path. */
+  crumbParent?: { name: string; path: string };
+  /** <link rel="alternate"> tags, e.g. the changelog's Atom feed (href relative to the site root). */
+  alternates?: { type: string; title: string; href: string }[];
+}
+
+const {
+  title, description, path, current, og = {}, ogImage = { src: OG_IMAGE, alt: OG_IMAGE_ALT },
+  themeColor = true, jsonLd, crumb, mainClass, noBanner = false, crumbParent, alternates = [],
+} = Astro.props;
+// Links in the shell are relative, so the site also works below a base path. A page in a folder
+// (/docs/backup) prefixes them with "../" per level.
+const root = "../".repeat(Math.max(0, path.split("/").length - 2));
+const canonical = `${SITE_URL}${path}`;
+const ogTitle = og.title ?? title;
+const ogDescription = og.description ?? description;
+const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, path, crumbParent)] : [])]
+  // "<" escaped so no string in the data can end the <script> element early.
+  .map((block) => JSON.stringify(block).replace(/</g, "\\u003c"));
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content={description}>
+<meta name="color-scheme" content="dark light">
+{themeColor && <>
+<meta name="theme-color" content="#0a0d0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
+</>}
+<link rel="canonical" href={canonical}>
+<link rel="icon" href={`${root}favicon.ico`} sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href={`${root}img/icon-32.png`}>
+<link rel="icon" type="image/png" sizes="128x128" href={`${root}img/icon-128.png`}>
+<link rel="apple-touch-icon" href={`${root}img/icon-256.png`}>
+<link rel="manifest" href={`${root}manifest.webmanifest`}>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rhizome">
+<meta property="og:title" content={ogTitle}>
+<meta property="og:description" content={ogDescription}>
+<meta property="og:url" content={canonical}>
+<meta property="og:image" content={ogImage.src}>
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content={ogImage.alt}>
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content={ogTitle}>
+<meta name="twitter:description" content={ogDescription}>
+<meta name="twitter:image" content={ogImage.src}>
+<meta name="twitter:image:alt" content={ogImage.alt}>
+{ld.map((json) => <script is:inline type="application/ld+json" set:html={json} />)}
+{alternates.map((alt) => <link rel="alternate" type={alt.type} title={alt.title} href={`${root}${alt.href}`}>)}
+<link rel="stylesheet" href={`${root}style.css?v=16`}>
+<script is:inline src={`${root}site.js?v=3`}></script>
+<script is:inline src={`${root}consent.js?v=2`} defer></script>
+</head>
+<body data-no-banner={noBanner ? "" : undefined}>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<IconSprite />
+
+<SiteHeader current={current} root={root} />
+
+<main id="main" class={mainClass}>
+<slot />
+</main>
+
+<SiteFooter current={current} root={root} />
+</body>
+</html>

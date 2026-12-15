@@ -2,10 +2,35 @@
 // the full navigation shown and commands selectable by hand.
 //  - a "Menu" button that folds the navigation on narrow screens
 //  - a "Copy" button next to every command block (pre.cmdline)
+//  - old links into the former one-page site (/#install, /#verify, ...) go to the new pages
 // Loaded from <head> without defer so the "js" class is on <html> before the first paint (the
 // folded menu then causes no layout shift); everything else waits for DOMContentLoaded.
 "use strict";
 document.documentElement.classList.add("js");
+
+// Legacy section ids -> the page (and anchor) that now holds that section. Landing page only, and
+// only when the landing has no element with that id. Exception "faq": the landing keeps a short
+// FAQ teaser under that id, but old /#faq links meant the full FAQ, so it always redirects.
+// scripts/site_check.py reads this table and checks that every target exists.
+var LEGACY = {
+  // legacy-redirects-start
+  "features": "/features", "features-title": "/features", "legend-title": "/features#maturity",
+  "how": "/features#how", "screenshots": "/screenshots", "docs": "/docs",
+  "install": "/install", "install-title": "/install", "oneline": "/install#oneline",
+  "providers": "/install#providers", "providers-title": "/install#providers",
+  "unsigned": "/install#unsigned", "verify": "/install#verify",
+  "safety": "/safety", "safety-title": "/safety",
+  "faq": "/faq", "faq-title": "/faq", "faq-noroot": "/faq#faq-noroot"
+  // legacy-redirects-end
+};
+var LEGACY_FORCE = { "faq": true, "faq-title": true };
+var legacyRedirect = function () {
+  var id = location.hash.slice(1);
+  if (!/^\/(index(\.html)?)?$/.test(location.pathname) || !Object.prototype.hasOwnProperty.call(LEGACY, id)) return;
+  if (LEGACY_FORCE[id] || !document.getElementById(id)) location.replace(LEGACY[id]);
+};
+document.addEventListener("DOMContentLoaded", legacyRedirect);
+window.addEventListener("hashchange", legacyRedirect);
 
 document.addEventListener("DOMContentLoaded", function () {
   // Navigation disclosure (WAI-ARIA disclosure pattern).

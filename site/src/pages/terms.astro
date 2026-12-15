@@ -1,35 +1,17 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Terms of use · Rhizome</title>
-<meta name="description" content="Terms of use for the Rhizome website. The Rhizome software itself is licensed under the GNU GPL v3.0.">
-<meta name="color-scheme" content="dark light">
-<link rel="canonical" href="https://rhizome.idlesys.xyz/terms.html">
-<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
-<link rel="stylesheet" href="style.css?v=9">
-<script src="consent.js?v=1" defer></script>
-</head>
-<body>
-<a class="skip-link" href="#main">Skip to content</a>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="./" aria-label="Rhizome home">
-      <img src="img/icon-32.png" width="32" height="32" alt="">
-      <span>Rhizome</span>
-    </a>
-    <nav class="site-nav legal-nav" aria-label="Main">
-      <ul>
-        <li><a href="./">Home</a></li>
-        <li><a href="privacy.html">Privacy</a></li>
-        <li><a class="nav-gh" href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
-      </ul>
-    </nav>
-  </div>
-</header>
-
-<main id="main" class="legal">
+---
+import Layout from "../layouts/Layout.astro";
+import { ogCard } from "../data/site";
+---
+<Layout
+  title="Rhizome terms of use: root-first Android device administration"
+  description="Terms of use for the Rhizome website: the software's GPL-3.0 license, rooting at your own risk, no warranty, limits of liability and downloads from GitHub."
+  path="/terms"
+  current="terms"
+  ogImage={ogCard("terms", "Rhizome terms of use: free software under GPL-3.0, provided without warranty.")}
+  crumb="Terms of use"
+  themeColor={false}
+  mainClass="legal"
+>
   <div class="wrap prose">
     <h1>Terms of use</h1>
     <p class="muted">Last updated: 15 December 2026. Applies to the website <strong>rhizome.idlesys.xyz</strong>.</p>
@@ -81,29 +63,15 @@
       owners. Rhizome is an independent project and is not affiliated with or endorsed by them.</p>
 
     <h2 id="privacy">8. Privacy</h2>
-    <p>See the <a href="privacy.html">privacy policy</a>: no cookies, and visit statistics only if you
+    <p>See the <a href="privacy">privacy policy</a>: no cookies, and visit statistics only if you
       opt in.</p>
 
     <h2 id="changes">9. Changes</h2>
     <p>These terms may be updated; the current version is always on this page with its date, and every
-      change is public in the <a href="https://github.com/KeiraOMG0/rhizome/commits/master/site/terms.html">repository history</a>.</p>
+      change is public in the <a href="https://github.com/KeiraOMG0/rhizome/commits/master/site/src/pages/terms.astro">repository history</a>.</p>
 
     <h2 id="contact">10. Contact</h2>
     <p>Open an issue on <a href="https://github.com/KeiraOMG0/rhizome/issues">GitHub</a> (issues are
       public; do not post personal information there).</p>
   </div>
-</main>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <p>Rhizome is free software under the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/LICENSE">GNU General Public License v3.0</a>. Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>.</p>
-    <ul>
-      <li><a href="./">Home</a></li>
-      <li><a href="privacy.html">Privacy</a></li>
-      <li><a href="terms.html" aria-current="page">Terms</a></li>
-      <li><a href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
-    </ul>
-  </div>
-</footer>
-</body>
-</html>
+</Layout>

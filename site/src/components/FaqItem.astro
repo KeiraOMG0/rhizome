@@ -1,0 +1,15 @@
+---
+// One question and answer (data in src/data/faq.ts). `level` is the heading level on the page.
+import type { Faq } from "../data/faq";
+
+interface Props {
+  item: Faq;
+  level: 2 | 3;
+}
+const { item, level } = Astro.props;
+const H = `h${level}` as "h2" | "h3";
+---
+<div id={item.id}>
+  <H>{item.q}</H>
+  <p set:html={item.a} />
+</div>
