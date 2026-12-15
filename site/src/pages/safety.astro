@@ -43,7 +43,7 @@ import Layout from "../layouts/Layout.astro";
         <h3>Boot safety</h3>
         <p>The daemon starts in the non-blocking late_start stage, in the background, with a crash-loop guard (5 crashes in 60 s stop it until the next boot). The module never modifies <code class="nb">/system</code>.</p>
       </li>
-      <li class="card">
+      <li class="card" id="rescue">
         <h3>Rescue</h3>
         <p>Disable bad Rhizome or provider modules, undo exactly what rescue changed, or flip a kill switch, also when the daemon is down. Provider safe modes remain available.</p>
       </li>
