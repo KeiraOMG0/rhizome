@@ -3,6 +3,7 @@ import Layout from "../layouts/Layout.astro";
 import Cmd from "../components/Cmd.astro";
 import Status from "../components/Status.astro";
 import { VERSION } from "../data/site";
+import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
 ---
 <Layout
   title="Install · Rhizome"
@@ -14,59 +15,82 @@ import { VERSION } from "../data/site";
   <div class="wrap">
     <div class="section-head">
       <h1 id="page-title">Install Rhizome</h1>
-      <p>The <code class="nb">rhizome</code> CLI (and optionally Rhizome Desktop) goes on your computer, the root module and the manager app go on the phone. Back up your device before installing.</p>
+      <p>The <code class="nb">rhizome</code> CLI (and optionally Rhizome Desktop) goes on your computer, the root module and the manager app go on the phone. The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
+      <nav class="install-toc" aria-label="On this page">
+        <ol>
+          <li><a href="#oneline">One-line install</a></li>
+          <li><a href="#install">Installers and files</a></li>
+          <li><a href="#phone">The phone</a></li>
+          <li><a href="#providers">Root providers</a></li>
+          <li><a href="#verify">Verify downloads</a></li>
+          <li><a href="#more">No root, full docs</a></li>
+        </ol>
+      </nav>
     </div>
   </div>
 </section>
 
-<section id="providers" class="alt" aria-labelledby="providers-title">
+<section id="oneline" class="alt" aria-labelledby="oneline-title">
   <div class="wrap">
     <div class="section-head">
-      <p class="kicker">root providers</p>
-      <h2 id="providers-title">Which root providers it works with</h2>
-      <p>Rhizome runs on top of a root provider; it is never one itself. Reports from Magisk and APatch users are very welcome: the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROVIDERS.md#tester-checklist-magisk--apatch">tester checklist</a> is in PROVIDERS.</p>
+      <p class="kicker">quickest</p>
+      <h2 id="oneline-title">One line, newest release, no admin or root</h2>
+      <p>The scripts take the newest full release (or the newest pre-release while there is none) and check every download against its <code class="nb">SHA256SUMS.txt</code>. macOS and Linux use the same script.</p>
+    </div>
+    <div class="install-grid">
+      <div class="card install-card">
+        <h3>Windows <span class="pill">PowerShell</span></h3>
+        <dl>
+          <dt>The CLI</dt>
+          <dd><Cmd cmd={PS_CLI} /></dd>
+          <dt>With Rhizome Desktop (runs the per-user installer)</dt>
+          <dd><Cmd cmd={psWith("-Desktop")} /></dd>
+        </dl>
+      </div>
+      <div class="card install-card">
+        <h3>macOS <span class="pill">Terminal</span></h3>
+        <dl>
+          <dt>The CLI</dt>
+          <dd><Cmd cmd={SH_CLI} /></dd>
+          <dt>With Rhizome Desktop (the .pkg)</dt>
+          <dd><Cmd cmd={shWith("--desktop")} /></dd>
+        </dl>
+      </div>
+      <div class="card install-card">
+        <h3>Linux <span class="pill">sh</span></h3>
+        <dl>
+          <dt>The CLI</dt>
+          <dd><Cmd cmd={SH_CLI} /></dd>
+          <dt>With Rhizome Desktop (.deb, .rpm or AppImage)</dt>
+          <dd><Cmd cmd={shWith("--desktop")} /></dd>
+        </dl>
+      </div>
     </div>
     <div class="table-wrap">
       <table>
-        <caption>Root provider support in v{VERSION}</caption>
-        <thead><tr><th scope="col">Provider</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
+        <caption>Script options: add them the same way as <code class="nb">-Desktop</code> / <code class="nb">--desktop</code> above</caption>
+        <thead><tr><th scope="col">Windows</th><th scope="col">macOS, Linux</th><th scope="col">What it does</th></tr></thead>
         <tbody>
-          <tr><th scope="row">KernelSU <span class="sub">(incl. KernelSU Next)</span></th><td><Status kind="device" label="verified" /></td><td>Used daily on a Pixel 8 Pro, Android 16, SELinux enforcing.</td></tr>
-          <tr><th scope="row">Magisk</th><td><Status kind="wip" label="needs testing" /></td><td>Verified only on the Android emulator (Magisk 31.1); not yet tried on a real phone.</td></tr>
-          <tr><th scope="row">APatch</th><td><Status kind="wip" label="needs testing" /></td><td>Built from APatch's sources and documentation, never run.</td></tr>
+          <tr><th scope="row"><code class="nb">-Desktop</code></th><td><code class="nb">--desktop</code></td><td>Also installs Rhizome Desktop.</td></tr>
+          <tr><th scope="row"><code class="nb">-Phone</code></th><td><code class="nb">--phone</code></td><td>Also downloads the phone files (root module zip, manager APK).</td></tr>
+          <tr><th scope="row"><code class="nb">-DownloadOnly</code></th><td><code class="nb">--download-only</code></td><td>Downloads and checks the files, installs nothing.</td></tr>
+          <tr><th scope="row"><code class="nb">-Version {VERSION}</code></th><td><code class="nb">--version {VERSION}</code></td><td>Picks that release instead of the newest.</td></tr>
         </tbody>
       </table>
     </div>
+    <p class="install-note">Example, the CLI plus the phone files, on macOS or Linux:</p>
+    <Cmd cmd={shWith("--phone")} />
+    <p class="small">More options (folder, AppImage, pre-releases): <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/UPDATES.md">all options</a>.</p>
   </div>
 </section>
 
 <section id="install" aria-labelledby="install-title">
   <div class="wrap">
     <div class="section-head">
-      <p class="kicker">install</p>
-      <h2 id="install-title">Get it on your computer and your phone</h2>
-      <p>The quickest way is one line that fetches the newest release. Installers and plain files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases">releases page</a>; in file names below, <code class="nb">X.Y.Z</code> is the version. The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
+      <p class="kicker">or by hand</p>
+      <h2 id="install-title">Installers and plain files for your computer</h2>
+      <p>Installers and plain files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases">releases page</a>; in file names below, <code class="nb">X.Y.Z</code> is the version. The installers are not signed: <a href="#unsigned">what your OS will say</a>.</p>
     </div>
-
-    <div class="card oneline" id="oneline">
-      <h3>One line, newest release, no admin or root</h3>
-      <div class="oneline-cols">
-        <div>
-          <p class="small"><strong>Windows</strong> (PowerShell), the CLI:</p>
-          <Cmd cmd="irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1 | iex" />
-          <p class="small">With Rhizome Desktop (runs the per-user installer):</p>
-          <Cmd cmd="& ([scriptblock]::Create((irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1))) -Desktop" />
-        </div>
-        <div>
-          <p class="small"><strong>Linux and macOS</strong>, the CLI:</p>
-          <Cmd cmd="curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh" />
-          <p class="small">With Rhizome Desktop (.deb, .rpm or AppImage on Linux, the .pkg on macOS):</p>
-          <Cmd cmd="curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh -s -- --desktop" />
-        </div>
-      </div>
-      <p class="small">The scripts take the newest full release (or the newest pre-release while there is none) and check every download against its <code class="nb">SHA256SUMS.txt</code>. More options: <code class="nb">-Phone</code> / <code class="nb">--phone</code> also downloads the phone files, <code class="nb">-DownloadOnly</code> / <code class="nb">--download-only</code> installs nothing, <code class="nb">-Version</code> / <code class="nb">--version</code> picks a release (<a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/UPDATES.md">all options</a>).</p>
-    </div>
-
     <div class="install-grid">
       <div class="card install-card">
         <h3>Windows <span class="pill">x64</span></h3>
@@ -119,14 +143,22 @@ import { VERSION } from "../data/site";
           <dd><code>rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz</code></dd>
         </dl>
       </div>
+    </div>
+  </div>
+</section>
+
+<section id="phone" class="alt" aria-labelledby="phone-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">phone</p>
+      <h2 id="phone-title">Put Rhizome on the phone</h2>
+      <p>An arm64 phone with Android 10 or later and a root provider (<a href="#providers">which ones</a>). Use one of the three ways below.</p>
+    </div>
+    <div class="install-grid">
       <div class="card install-card">
-        <h3>The phone <span class="pill">arm64, Android 10+</span></h3>
+        <h3>From your computer <span class="pill">over adb</span></h3>
         <dl>
-          <dt>Root module</dt>
-          <dd><code>rhizome-module-vX.Y.Z.zip</code>: install it in KernelSU, Magisk or APatch, then reboot. It also installs the matching manager app after the reboot.</dd>
-          <dt>Manager app</dt>
-          <dd><code>rhizome-manager-vX.Y.Z.apk</code>: install like any APK; it carries the module zip and offers it when the module is missing.</dd>
-          <dt>Or from your PC, over adb</dt>
+          <dt>With the CLI installed</dt>
           <dd><Cmd cmd="rhizome install-module" />
             <ul>
               <li>Uses the module built into the CLI; <code class="nb">--download</code> or <code class="nb">--version</code> fetch one from GitHub.</li>
@@ -134,8 +166,42 @@ import { VERSION } from "../data/site";
             </ul></dd>
         </dl>
       </div>
+      <div class="card install-card">
+        <h3>Root module <span class="pill">arm64, Android 10+</span></h3>
+        <dl>
+          <dt>File</dt>
+          <dd><code>rhizome-module-vX.Y.Z.zip</code>: install it in KernelSU, Magisk or APatch, then reboot. It also installs the matching manager app after the reboot.</dd>
+        </dl>
+      </div>
+      <div class="card install-card">
+        <h3>Manager app <span class="pill">APK</span></h3>
+        <dl>
+          <dt>File</dt>
+          <dd><code>rhizome-manager-vX.Y.Z.apk</code>: install like any APK; it carries the module zip and offers it when the module is missing.</dd>
+        </dl>
+      </div>
     </div>
-    <p>No root? <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md">No-root mode</a> runs a reduced daemon as shell. Full details, uninstalling and silent installs: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md">INSTALL</a> and <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md">DESKTOP</a>.</p>
+  </div>
+</section>
+
+<section id="providers" aria-labelledby="providers-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">root providers</p>
+      <h2 id="providers-title">Which root providers it works with</h2>
+      <p>Rhizome runs on top of a root provider; it is never one itself. Reports from Magisk and APatch users are very welcome: the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROVIDERS.md#tester-checklist-magisk--apatch">tester checklist</a> is in PROVIDERS.</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption>Root provider support in v{VERSION}</caption>
+        <thead><tr><th scope="col">Provider</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">KernelSU <span class="sub">(incl. KernelSU Next)</span></th><td><Status kind="device" label="verified" /></td><td>Used daily on a Pixel 8 Pro, Android 16, SELinux enforcing.</td></tr>
+          <tr><th scope="row">Magisk</th><td><Status kind="wip" label="needs testing" /></td><td>Verified only on the Android emulator (Magisk 31.1); not yet tried on a real phone.</td></tr>
+          <tr><th scope="row">APatch</th><td><Status kind="wip" label="needs testing" /></td><td>Built from APatch's sources and documentation, never run.</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </section>
 
@@ -162,10 +228,19 @@ import { VERSION } from "../data/site";
 <Cmd cmd="sha256sum -c --ignore-missing SHA256SUMS.txt" />
         <p>On macOS:</p>
 <Cmd cmd="shasum -a 256 rhizome-*; cat SHA256SUMS.txt" />
-        <p>Every release asset also has a GitHub build attestation:</p>
-<Cmd>gh attestation verify FILE <span class="nowrap">--repo</span> KeiraOMG0/rhizome</Cmd>
+        <p>Every release asset also has a GitHub build attestation, checked with the <a href="https://cli.github.com/">GitHub CLI</a>. On Windows, in PowerShell:</p>
+<Cmd cmd="Get-ChildItem rhizome-* | ForEach-Object { gh attestation verify $_.FullName --repo KeiraOMG0/rhizome }" />
+        <p>On Linux and macOS:</p>
+<Cmd cmd={'for f in rhizome-*; do gh attestation verify "$f" --repo KeiraOMG0/rhizome; done'} />
       </div>
     </div>
+  </div>
+</section>
+
+<section id="more" class="compact" aria-labelledby="more-title">
+  <div class="wrap">
+    <h2 id="more-title">No root, and the full documentation</h2>
+    <p>No root? <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md">No-root mode</a> runs a reduced daemon as shell. Full details, uninstalling and silent installs: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md">INSTALL</a> and <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md">DESKTOP</a>.</p>
   </div>
 </section>
 </Layout>
