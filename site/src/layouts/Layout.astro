@@ -1,0 +1,87 @@
+---
+// The page shell: <head> (from props), skip link, icon sprite, header, <main>, footer.
+// Every page except 404 uses it. Head tags are generated here only, so SEO changes are made once.
+import IconSprite from "../components/IconSprite.astro";
+import SiteHeader from "../components/SiteHeader.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import { OG_IMAGE, SITE_URL, type PageKey } from "../data/site";
+
+interface Props {
+  /** <title>. */
+  title: string;
+  /** Meta description. */
+  description: string;
+  /** Canonical path, e.g. "/", "/features" or "/privacy.html". */
+  path: string;
+  /** Marks this page in the header or footer navigation. */
+  current?: PageKey;
+  /**
+   * Open Graph and Twitter card tags. Title and description default to the page's own.
+   * `imageAlt` also adds the image's type, size and alt text. `false` writes no card tags.
+   */
+  og?: { title?: string; description?: string; imageAlt?: string } | false;
+  /** theme-color meta tags (light and dark). */
+  themeColor?: boolean;
+  /** schema.org data, written as a <script type="application/ld+json"> block. */
+  jsonLd?: Record<string, unknown>;
+  /** Class on <main>. */
+  mainClass?: string;
+  /** Sets data-no-banner on <body>: consent.js then shows no statistics banner. */
+  noBanner?: boolean;
+}
+
+const { title, description, path, current, og = {}, themeColor = true, jsonLd, mainClass, noBanner = false } = Astro.props;
+const canonical = `${SITE_URL}${path}`;
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content={description}>
+<meta name="color-scheme" content="dark light">
+{themeColor && <>
+<meta name="theme-color" content="#0a0d0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
+</>}
+<link rel="canonical" href={canonical}>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
+<link rel="icon" type="image/png" sizes="128x128" href="img/icon-128.png">
+<link rel="apple-touch-icon" href="img/icon-256.png">
+<link rel="manifest" href="manifest.webmanifest">
+{og && <>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rhizome">
+<meta property="og:title" content={og.title ?? title}>
+<meta property="og:description" content={og.description ?? description}>
+<meta property="og:url" content={canonical}>
+<meta property="og:image" content={OG_IMAGE}>
+{og.imageAlt && <>
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content={og.imageAlt}>
+</>}
+<meta name="twitter:card" content="summary_large_image">
+</>}
+{jsonLd && <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+<link rel="stylesheet" href="style.css?v=11">
+<script is:inline src="site.js?v=1"></script>
+<script is:inline src="consent.js?v=1" defer></script>
+</head>
+<body data-no-banner={noBanner ? "" : undefined}>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<IconSprite />
+
+<SiteHeader current={current} />
+
+<main id="main" class={mainClass}>
+<slot />
+</main>
+
+<SiteFooter current={current} />
+</body>
+</html>

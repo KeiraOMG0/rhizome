@@ -1,0 +1,75 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+<Layout
+  title="Terms of use · Rhizome"
+  description="Terms of use for the Rhizome website. The Rhizome software itself is licensed under the GNU GPL v3.0."
+  path="/terms.html"
+  current="terms"
+  og={false}
+  themeColor={false}
+  mainClass="legal"
+>
+  <div class="wrap prose">
+    <h1>Terms of use</h1>
+    <p class="muted">Last updated: 15 December 2026. Applies to the website <strong>rhizome.idlesys.xyz</strong>.</p>
+
+    <p>By using this website you agree to these terms. They are short because the site is simple: it
+      describes a free, open-source project and links to its downloads.</p>
+
+    <h2 id="software">1. The software is licensed separately</h2>
+    <p>Rhizome (the daemon, module, manager app, CLI, desktop app and this website's source) is free
+      software under the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/LICENSE">GNU General
+      Public License v3.0</a> or any later version. Your rights to use, study, change and share the
+      software come from that license, not from these terms, and nothing here limits them. The website's
+      text and images are part of the same repository and are under the same license.</p>
+
+    <h2 id="risk">2. Rooting and system changes are at your own risk</h2>
+    <p>Rhizome works with root access on Android. Root access, modules and system-level changes can make
+      a device unstable, unable to boot, lose data or stop receiving updates, and may affect warranties,
+      banking or other apps that check device integrity. Rhizome is early software under active
+      development. <strong>Back up your device before installing</strong>, read the
+      <a href="https://github.com/KeiraOMG0/rhizome#readme">README</a> and the
+      <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/RESCUE.md">rescue guide</a>, and
+      only use it on devices you own or are allowed to administer.</p>
+
+    <h2 id="warranty">3. No warranty</h2>
+    <p>The website and the software are provided <strong>"as is", without warranty of any kind</strong>,
+      express or implied, including fitness for a particular purpose, to the extent the law allows (see
+      also sections 15 and 16 of the GPL). Information on this site may be incomplete or out of date; the
+      repository and its documentation are the reference.</p>
+
+    <h2 id="liability">4. Limitation of liability</h2>
+    <p>To the extent the law allows, the author is not liable for any damage or loss arising from using
+      this website or the software, including data loss, a device that no longer boots, or lost profits.
+      This does not limit liability that cannot be limited by law, and does not affect any mandatory
+      rights you have as a consumer where you live.</p>
+
+    <h2 id="use">5. Using the website</h2>
+    <p>Please do not attack, overload or try to break into the site or the computer it runs on, and do
+      not use it to distribute malware. Automated access is fine at a reasonable rate. Security problems
+      in the site or the software can be reported through the project's
+      <a href="https://github.com/KeiraOMG0/rhizome/security">security page</a> or an issue.</p>
+
+    <h2 id="downloads">6. Downloads and third-party sites</h2>
+    <p>Downloads are hosted on GitHub; check them against the release's <code>SHA256SUMS.txt</code>
+      as the site describes. Links to GitHub, Cloudflare and other sites are provided for convenience;
+      those sites have their own terms and privacy policies.</p>
+
+    <h2 id="names">7. Names</h2>
+    <p>Android, KernelSU, Magisk, APatch, Shizuku, LSPosed and other names belong to their respective
+      owners. Rhizome is an independent project and is not affiliated with or endorsed by them.</p>
+
+    <h2 id="privacy">8. Privacy</h2>
+    <p>See the <a href="privacy.html">privacy policy</a>: no cookies, and visit statistics only if you
+      opt in.</p>
+
+    <h2 id="changes">9. Changes</h2>
+    <p>These terms may be updated; the current version is always on this page with its date, and every
+      change is public in the <a href="https://github.com/KeiraOMG0/rhizome/commits/master/site/terms.html">repository history</a>.</p>
+
+    <h2 id="contact">10. Contact</h2>
+    <p>Open an issue on <a href="https://github.com/KeiraOMG0/rhizome/issues">GitHub</a> (issues are
+      public; do not post personal information there).</p>
+  </div>
+</Layout>

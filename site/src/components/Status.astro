@@ -1,0 +1,11 @@
+---
+// A test-status tag. The label defaults to the standard wording for the kind.
+import { STATUS_LABELS, type StatusKind } from "../data/status";
+
+interface Props {
+  kind: StatusKind;
+  label?: string;
+}
+const { kind, label } = Astro.props;
+---
+<span class={`status status-${kind}`}>{label ?? STATUS_LABELS[kind]}</span>

@@ -1,26 +1,33 @@
-"""Lint for the hand-written website in site/ (there is no build step; this is the check).
+"""Build the website (Astro project in site/) and lint the built pages in site/dist/.
 
-    python scripts/site_check.py
+    python scripts/site_check.py              # npm run build in site/, then check site/dist/
+    python scripts/site_check.py --no-build   # check the existing site/dist/ only
 
-Checks every site/*.html page:
+Installs the npm dependencies first (npm ci) when site/node_modules is missing.
+Checks every site/dist/*.html page:
   - tags balance, no duplicate ids
   - every internal link resolves: page links (clean URLs like "features" or "/features" map to
     features.html, as the server does) and #anchors on the same or the target page
   - every <img> has an alt attribute; one <h1> per page; heading levels never skip (h2 -> h4)
   - <title>, meta description and canonical are present and unique per page
   - sitemap.xml lists every page except 404.html
+  - no inline JavaScript (the production CSP allows only script files from the site): every
+    <script> has a src, except <script type="application/ld+json"> data blocks
+  - no external resources: scripts, stylesheets, icons, images and media load from the site itself
 Then runs any generator in scripts/ named site_*.py (except this file) with --check, so generated
 regions (maturity table, version badge, sitemap) must be up to date.
 Exit code 0 when clean, 1 with a list of problems.
 """
 import re
+import shutil
 import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SITE = ROOT / "site"
+PROJECT = ROOT / "site"
+SITE = PROJECT / "dist"
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
         "path", "circle", "use", "rect", "line", "polyline", "polygon", "ellipse", "stop"}
 
@@ -30,6 +37,7 @@ class Page(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.stack, self.errors, self.ids, self.links, self.imgs, self.heads = [], [], [], [], [], []
         self.title, self.desc, self.canon = None, None, None
+        self.inline_scripts, self.external = [], []
         self._in_title = False
 
     def handle_starttag(self, tag, attrs):
@@ -49,6 +57,12 @@ class Page(HTMLParser):
             self.desc = a.get("content")
         if tag == "link" and a.get("rel") == "canonical":
             self.canon = a.get("href")
+        if tag == "script" and not a.get("src") and a.get("type") != "application/ld+json":
+            self.inline_scripts.append(self.getpos()[0])
+        res = a.get("href") if tag == "link" and a.get("rel") != "canonical" else a.get("src")
+        if tag in ("script", "link", "img", "source", "iframe", "video", "audio", "embed") and res \
+                and re.match(r"^(https?:)?//", res):
+            self.external.append((tag, res, self.getpos()[0]))
         if tag not in VOID:
             self.stack.append((tag, self.getpos()[0]))
 
@@ -91,7 +105,28 @@ def target(href, here):
     return path, anchor
 
 
+def build():
+    """npm ci (when needed) and npm run build in site/; returns an error message or None."""
+    npm = shutil.which("npm")
+    if not npm:
+        return "npm not found: install Node.js (see site/package.json)"
+    steps = ([[npm, "ci"]] if not (PROJECT / "node_modules").is_dir() else []) + [[npm, "run", "build"]]
+    for cmd in steps:
+        r = subprocess.run(cmd, cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            return f"{' '.join(cmd[1:])} failed in site/:\n{(r.stdout + r.stderr).strip()[-2000:]}"
+    return None
+
+
 def main():
+    if "--no-build" not in sys.argv[1:]:
+        err = build()
+        if err:
+            print(err)
+            return 1
+    if not (SITE / "index.html").exists():
+        print("site/dist/index.html is missing: run without --no-build (or npm run build in site/)")
+        return 1
     problems = []
     pages = {}
     for f in sorted(SITE.glob("*.html")):
@@ -104,6 +139,10 @@ def main():
             e(f"{name}: {err}")
         if p.stack:
             e(f"{name}: unclosed {p.stack[-3:]}")
+        for line in p.inline_scripts:
+            e(f"{name}:{line}: inline <script> (no src); the CSP blocks it, use a file in site/public/")
+        for tag, res, line in p.external:
+            e(f"{name}:{line}: <{tag}> loads an external resource {res!r}")
         dup = {i for i in p.ids if p.ids.count(i) > 1}
         if dup:
             e(f"{name}: duplicate ids {sorted(dup)}")
@@ -160,7 +199,7 @@ def main():
         print("\n".join(problems))
         print(f"\n{len(problems)} problem(s)")
         return 1
-    print(f"site ok: {len(pages)} pages")
+    print(f"site ok: {len(pages)} pages in site/dist")
     return 0
 
 

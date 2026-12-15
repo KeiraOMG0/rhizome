@@ -1,0 +1,183 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Icon from "../components/Icon.astro";
+import FeatureCard from "../components/FeatureCard.astro";
+import Maturity from "../components/slots/Maturity.astro";
+import { FEATURE_GROUPS } from "../data/features";
+import { STATUS_LABELS, type StatusKind } from "../data/status";
+import { REPO } from "../data/site";
+
+const STATUS_KINDS: StatusKind[] = ["device", "emu", "wip"];
+
+// Phone screenshots: img/NAME.png (full size) with NAME-270.webp and NAME-540.webp.
+const SHOTS: { name: string; caption: string; alt: string }[] = [
+  { name: "home", caption: "Home", alt: "Manager home screen: connected, with manager and daemon version, root provider KernelSU, Pixel 8 Pro, Android 16, SELinux enforcing, and a capabilities summary." },
+  { name: "device", caption: "Device overview", alt: "Device overview: per-core CPU bars, memory, power, GPU, busiest processes and a security panel with SELinux, verified boot, bootloader and patch levels." },
+  { name: "performance", caption: "Performance and Perfetto", alt: "Performance tab: live refresh every two seconds, a Record a Perfetto trace panel, and per-core CPU usage with frequencies and governor." },
+  { name: "files", caption: "File browser", alt: "File browser at the root directory, each entry with mode, owner, modification time and SELinux context." },
+  { name: "more", caption: "Feature menu", alt: "More menu listing processes, modules, logs, capabilities, app access, advanced mode, store, boot and rescue, backup and restore, and terminal." },
+  { name: "rescue", caption: "Boot and rescue", alt: "Boot and rescue screen: kill switch off, reboot guard, installed root modules, and buttons to disable modules, undo the last rescue and turn on the kill switch." },
+];
+
+// User guides in the repository's docs/ folder.
+const DOC_GROUPS: { title: string; docs: { file: string; title: string; note: string }[] }[] = [
+  {
+    title: "Using Rhizome",
+    docs: [
+      { file: "INSTALL.md", title: "Install", note: "Installers, one-liners, uninstalling" },
+      { file: "ONBOARDING.md", title: "First steps", note: "The setup screen and bug reports" },
+      { file: "DESKTOP.md", title: "Rhizome Desktop", note: "The desktop app" },
+      { file: "MANAGER.md", title: "Manager app", note: "The app on the phone" },
+      { file: "UPDATES.md", title: "Updates", note: "Updating the CLI, apps and module" },
+      { file: "NOROOT.md", title: "No-root mode", note: "A reduced daemon without root" },
+      { file: "TROUBLESHOOTING.md", title: "Troubleshooting", note: "When something does not connect" },
+      { file: "SECURITY.md", title: "Security", note: "What Rhizome can and cannot do" },
+    ],
+  },
+  {
+    title: "Feature guides",
+    docs: [
+      { file: "DIAGNOSTICS.md", title: "Diagnostics", note: "Device topics and where they come from" },
+      { file: "PERFORMANCE.md", title: "Performance", note: "Snapshots, live view, Perfetto traces" },
+      { file: "BACKUP.md", title: "Backup and restore", note: "App backups as .rzb archives" },
+      { file: "RESCUE.md", title: "Boot and rescue", note: "Boot report, recovering from bad modules" },
+      { file: "MODULES.md", title: "Plugin modules", note: "Adding operations with an APK" },
+      { file: "SHIZUKU.md", title: "Shizuku server", note: "Shizuku apps through Rhizome" },
+      { file: "TERMINAL.md", title: "Terminal", note: "The advanced-tier shell" },
+      { file: "SETTINGS.md", title: "Settings", note: "The daemon's settings" },
+    ],
+  },
+];
+---
+<Layout
+  title="Features · Rhizome"
+  description="What Rhizome does today: diagnostics, performance, processes, logs, apps, files, backups, grants, plugin modules and rescue, with how far each is tested."
+  path="/features"
+  current="features"
+>
+<section class="page-head" aria-labelledby="page-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h1 id="page-title">Features</h1>
+      <p>What Rhizome does today, how it works, and how far each part has been tested. Every area is available in the <code class="nb">rhizome</code> CLI, Rhizome Desktop and the manager app.</p>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="alt" aria-labelledby="how-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">how it works</p>
+      <h2 id="how-title">One daemon on the phone, reached through the adb you already have</h2>
+      <p>Rhizome is not a GUI around <code class="nb">adb.exe</code> and never replaces Google's ADB: every stock <code class="nb">adb</code> command keeps working on its own. The computer talks to a native daemon on the phone through the stock adb transport, using a versioned protobuf RPC protocol.</p>
+    </div>
+
+    <div class="flow" role="group" aria-label="Diagram: computer, stock adb, phone">
+      <div class="node">
+        <h3><Icon name="laptop" />Your computer</h3>
+        <ul>
+          <li><strong class="mono">rhizome</strong> CLI <span class="sub">Windows, macOS, Linux; <code class="nb">--json</code> on every command</span></li>
+          <li><strong>Rhizome Desktop</strong> <span class="sub">Tauri 2 app running the CLI's own code in-process</span></li>
+        </ul>
+      </div>
+      <div class="link" aria-hidden="true">
+        <div class="link-label"><strong>stock adb</strong>adb server &rarr; adbd</div>
+      </div>
+      <div class="node node-phone">
+        <h3><Icon name="phone" />Your phone</h3>
+        <div class="stack">
+          <div class="layer">Manager app, approved apps, plugin modules <span class="sub">connect locally, each with its own grant</span></div>
+          <div class="layer layer-core"><strong>rhizome-daemon</strong> (Rust, root) <span class="sub">RPC server, capability detector, device / packages / processes / files / logs / diagnostics / perf; UNIX socket only</span></div>
+          <div class="layer">Root provider module <span class="sub">KernelSU, Magisk or APatch; Rhizome is never the root provider itself</span></div>
+          <div class="layer">Android framework, <code class="nb">/proc</code>, <code class="nb">/sys</code></div>
+        </div>
+      </div>
+    </div>
+    <p class="visually-hidden">The rhizome CLI and Rhizome Desktop on the computer talk through the stock adb server and adbd to rhizome-daemon on the phone. The manager app, approved apps and plugin modules connect to the same daemon locally. The daemon runs as root through the root provider's module and uses the Android framework and Linux interfaces.</p>
+
+    <ul class="facts">
+      <li><strong>Typed protocol</strong>Versioned protobuf messages; every operation has a request ID and returns structured errors.</li>
+      <li><strong>Capabilities, detected at runtime</strong>Each operation sits behind a capability; what a device supports is detected, never guessed from the Android version or provider.</li>
+      <li><strong>Plugin modules, no hooking</strong>Modules are APKs that add operations, enabled per app like LSPosed modules, without code injection.</li>
+      <li><strong>One core, thin front-ends</strong>CLI, desktop app and manager use the same daemon operations and the same confirmations.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">features</p>
+      <h2 id="features-title">What it does today</h2>
+      <p>Each area is available in the CLI, Rhizome Desktop and the manager app. The tag on each card says how far it has been tested, straight from the project's status table.</p>
+    </div>
+    <p class="legend-title" id="legend-title">How far each feature is tested</p>
+    <ul class="legend" aria-labelledby="legend-title">
+      {STATUS_KINDS.map((kind) => <li class={`status status-${kind}`}>{STATUS_LABELS[kind]}</li>)}
+    </ul>
+    {FEATURE_GROUPS.map((group) => (
+      <>
+        <h3 class="group-title">{group.title}</h3>
+        <ul class="grid">
+          {group.features.map((feature) => <FeatureCard feature={feature} />)}
+        </ul>
+      </>
+    ))}
+  </div>
+</section>
+
+<section id="maturity" class="alt" aria-labelledby="maturity-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">maturity</p>
+      <h2 id="maturity-title">How far each part is tested</h2>
+    </div>
+<Maturity />
+  </div>
+</section>
+
+<section id="screenshots" aria-labelledby="shots-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">screenshots</p>
+      <h2 id="shots-title">The manager app and Rhizome Desktop</h2>
+      <p>Taken on a Pixel 8 Pro (manager) and against an emulator (desktop). Select an image to open it at full size (PNG).</p>
+    </div>
+    <ul class="shots">
+      {SHOTS.map((shot) => (
+        <li><figure>
+          <a href={`img/${shot.name}.png`}><img src={`img/${shot.name}-540.webp`} srcset={`img/${shot.name}-270.webp 270w, img/${shot.name}-540.webp 540w`} sizes="(max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt={shot.alt}></a>
+          <figcaption>{shot.caption}</figcaption>
+        </figure></li>
+      ))}
+    </ul>
+    <figure class="shot-wide">
+      <a href="img/desktop-overview.png"><img src="img/desktop-overview-1216.webp" srcset="img/desktop-overview-608.webp 608w, img/desktop-overview-1216.webp 1216w" sizes="(max-width: 948px) calc(100vw - 32px), 900px" width="1216" height="839" loading="lazy" decoding="async" alt="Rhizome Desktop window: a sidebar with device, manage and system sections, and the Overview page showing device, root and daemon facts and the capabilities granted to the computer's session."></a>
+      <figcaption>Rhizome Desktop: the Overview screen, the same data as <code>rhizome device info</code></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="docs" class="alt" aria-labelledby="docs-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">documentation</p>
+      <h2 id="docs-title">Docs</h2>
+      <p>Everything lives in the repository; the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/README.md">README</a> lists every CLI command and the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/CHANGELOG.md">CHANGELOG</a> every release.</p>
+    </div>
+    <div class="docs-groups">
+      {DOC_GROUPS.map((group) => (
+        <div>
+          <h3>{group.title}</h3>
+          <ul>
+            {group.docs.map((doc) => (
+              <li><a href={`${REPO}/blob/master/docs/${doc.file}`}><strong>{doc.title}</strong><span>{doc.note}</span></a></li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+    <p class="dev-docs">Building, contributing or writing a module: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DEVELOPMENT.md">building from source</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/MODULE_AUTHORS.md">writing a module</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/ARCHITECTURE.md">architecture</a>, <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROTOCOL.md">protocol</a> and <a href="https://github.com/KeiraOMG0/rhizome/tree/master/docs">all developer docs</a>.</p>
+  </div>
+</section>
+</Layout>

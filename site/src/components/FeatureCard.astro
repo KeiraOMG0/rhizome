@@ -1,0 +1,16 @@
+---
+// One feature card on the Features page (data in src/data/features.ts).
+import Status from "./Status.astro";
+import type { Feature } from "../data/features";
+
+interface Props {
+  feature: Feature;
+}
+const { title, desc, cmd, status } = Astro.props.feature;
+---
+<li class="card">
+  <h4>{title}</h4>
+  <p set:html={desc} />
+  <p class="cmd">{cmd}</p>
+  {status.map((kind) => <Status kind={kind} />)}
+</li>

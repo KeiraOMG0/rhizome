@@ -1,0 +1,11 @@
+---
+// SLOT quickstart-install (landing page, quick start step 1: install the CLI).
+import Cmd from "../Cmd.astro";
+---
+<!-- SLOT:quickstart-install -->
+        <p>Windows, in PowerShell:</p>
+        <Cmd cmd="irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1 | iex" />
+        <p>Linux or macOS:</p>
+        <Cmd cmd="curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh" />
+        <p class="small">Takes the newest release and checks it against its published checksums. Want the desktop app too, or only the files? See <a href="install#oneline">the options</a>.</p>
+<!-- /SLOT:quickstart-install -->

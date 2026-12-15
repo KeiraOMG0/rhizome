@@ -1,0 +1,9 @@
+---
+// A copyable command block: site.js adds a "Copy" button to every pre.cmdline.
+// Pass the command as `cmd` (escaped for you) or as children when it needs markup.
+interface Props {
+  cmd?: string;
+}
+const { cmd } = Astro.props;
+---
+<pre class="cmdline"><code>{cmd}<slot /></code></pre>

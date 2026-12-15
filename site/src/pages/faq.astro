@@ -1,0 +1,22 @@
+---
+import Layout from "../layouts/Layout.astro";
+import FaqItem from "../components/FaqItem.astro";
+import { FAQ } from "../data/faq";
+---
+<Layout
+  title="FAQ · Rhizome"
+  description="Answers about Rhizome: adb, root providers, Shizuku, no-root mode, safety, unsigned installers, supported phones, who makes it and what it costs."
+  path="/faq"
+  current="faq"
+>
+<section id="faq" class="page-head" aria-labelledby="faq-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h1 id="faq-title">FAQ</h1>
+    </div>
+    <div class="faq">
+      {FAQ.map((item) => <FaqItem item={item} level={2} />)}
+    </div>
+  </div>
+</section>
+</Layout>

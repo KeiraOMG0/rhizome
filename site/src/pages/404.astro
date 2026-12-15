@@ -1,3 +1,7 @@
+---
+// The 404 page: self-contained (own small inline style, no header, footer or scripts), so it
+// works from any path. Links are root-absolute for the same reason.
+---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,7 +12,7 @@
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" type="image/png" sizes="32x32" href="/img/icon-32.png">
-<style>
+<style is:inline>
   :root { color-scheme: dark light; --bg: #0a0d0c; --surface: #151b18; --border: #27322c; --text: #e8eeea; --muted: #a3b1a9; --accent: #3ccf72; --on-accent: #04130a; --focus: #9cf0bb; }
   @media (prefers-color-scheme: light) { :root { --bg: #f6f8f7; --surface: #ffffff; --border: #d5ddd8; --text: #0f1613; --muted: #45524b; --accent: #127336; --on-accent: #ffffff; --focus: #0b5d2a; } }
   * { box-sizing: border-box; }
@@ -26,7 +30,7 @@
 </head>
 <body>
 <main>
-  <p class="code">{"error":"NOT_FOUND"}</p>
+  <p class="code">{'{"error":"NOT_FOUND"}'}</p>
   <h1>This page does not exist</h1>
   <p>The address may be mistyped, or the page has moved. The site has a few pages: <a href="/features">Features</a>, <a href="/install">Install</a>, <a href="/safety">Safety</a> and the <a href="/faq">FAQ</a>. The documentation lives in the repository.</p>
   <div class="row">
