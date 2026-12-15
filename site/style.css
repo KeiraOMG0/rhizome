@@ -96,7 +96,7 @@ code {
   padding: 0.05em 0.35em;
   overflow-wrap: break-word;
 }
-code.nb { white-space: nowrap; }
+code.nb, .nowrap { white-space: nowrap; }
 pre code { background: none; border: 0; padding: 0; overflow-wrap: normal; }
 
 h1, h2, h3 { line-height: 1.2; margin: 0 0 var(--space-3); text-wrap: balance; }
@@ -128,6 +128,7 @@ p { margin: 0 0 var(--space-4); }
 .visually-hidden {
   position: absolute !important;
   width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0);
   white-space: nowrap;
 }
@@ -184,6 +185,45 @@ p { margin: 0 0 var(--space-4); }
   .site-nav { flex-basis: 100%; }
   .site-nav ul { justify-content: flex-start; margin-left: calc(-1 * var(--space-3)); }
   .site-nav a { padding: 0 var(--space-2) 0 var(--space-3); font-size: 0.9rem; }
+}
+
+/* Menu button (site.js adds the "js" class): on narrow screens the list folds into a panel under
+   the header. Without JavaScript the full list stays visible as above. */
+.nav-toggle { display: none; }
+@media (max-width: 880px) {
+  .js .site-header { position: relative; }
+  .js .site-nav { flex: 0 0 auto; margin-left: auto; }
+  .js .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding: 0 var(--space-3);
+    font: 600 0.95rem var(--font-sans);
+    color: var(--text);
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .js .nav-toggle:hover { border-color: var(--accent); background: var(--bg-raised); }
+  .js .nav-toggle svg { width: 20px; height: 20px; }
+  .js .site-nav ul { display: none; }
+  .js .site-nav ul.open {
+    display: block;
+    position: absolute;
+    z-index: 5;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin: 0;
+    padding: var(--space-2) var(--space-4) var(--space-3);
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.25);
+  }
+  .js .site-nav ul.open li + li { border-top: 1px solid var(--border); }
+  .js .site-nav ul.open a { display: flex; min-height: 48px; padding: 0 var(--space-2); font-size: 1rem; color: var(--text); }
 }
 
 /* Buttons */
@@ -406,7 +446,7 @@ section { padding: var(--space-8) 0; border-bottom: 1px solid var(--border); scr
 
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: var(--space-4);
   margin: 0;
   padding: 0;
@@ -422,7 +462,7 @@ section { padding: var(--space-8) 0; border-bottom: 1px solid var(--border); scr
 /* Feature grid */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: var(--space-4);
   list-style: none;
   margin: 0;
@@ -436,6 +476,7 @@ section { padding: var(--space-8) 0; border-bottom: 1px solid var(--border); scr
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .card h3 { margin-bottom: var(--space-2); }
 .card p { color: var(--muted); font-size: 0.95rem; margin-bottom: var(--space-3); }
@@ -508,11 +549,10 @@ figcaption {
 /* Install */
 .install-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: var(--space-4);
   margin-bottom: var(--space-6);
 }
-@media (max-width: 400px) { .install-grid { grid-template-columns: 1fr; } }
 .install-card h3 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .install-card h3 .pill { font-weight: 400; }
 .install-card dl { margin: 0; }
@@ -521,15 +561,39 @@ figcaption {
 .install-card dd { margin: var(--space-1) 0 0; font-size: 0.95rem; }
 .install-card ul { margin: var(--space-2) 0 0; padding-left: 1.1em; color: var(--muted); font-size: 0.92rem; }
 
+/* Commands wrap instead of scrolling, so the whole line is visible in a narrow card; the copy
+   button (site.js) copies the exact text. */
 pre.cmdline {
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: var(--space-3) var(--space-4);
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 0.85rem;
   margin: var(--space-2) 0 0;
+  min-width: 0;
 }
+pre.cmdline code { overflow-wrap: anywhere; }
+pre.cmdline + p { margin-top: var(--space-3); }
+
+/* Copy buttons (site.js) */
+.copy-wrap { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-2) 0 0; min-width: 0; }
+.copy-wrap pre.cmdline { flex: 1 1 auto; margin: 0; }
+.copy-wrap + p { margin-top: var(--space-3); }
+.copy-btn {
+  flex: none;
+  min-width: 64px;
+  min-height: 46px;
+  padding: 0 var(--space-3);
+  font: 600 0.85rem var(--font-sans);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.copy-btn:hover { border-color: var(--accent); }
 
 .callout {
   border: 1px solid var(--border-strong);
@@ -538,6 +602,7 @@ pre.cmdline {
   background: var(--surface);
   padding: var(--space-5);
   margin-bottom: var(--space-5);
+  min-width: 0;
 }
 .callout h3 { color: var(--text); }
 .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
@@ -547,10 +612,9 @@ pre.cmdline {
 
 .two-col {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: var(--space-5);
 }
-@media (max-width: 400px) { .two-col { grid-template-columns: 1fr; } }
 
 /* Table */
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
@@ -559,11 +623,44 @@ caption { text-align: left; padding: var(--space-3) var(--space-4); color: var(-
 th, td { text-align: left; padding: var(--space-3) var(--space-4); vertical-align: top; border-top: 1px solid var(--border); }
 thead th { font-size: 0.85rem; color: var(--muted); font-weight: 600; background: var(--bg-raised); }
 tbody th { font-weight: 650; white-space: nowrap; }
+@media (max-width: 560px) {
+  table { min-width: 0; }
+  tbody th { white-space: normal; }
+  th, td { padding: var(--space-3); }
+}
+@media (max-width: 400px) {
+  table { font-size: 0.875rem; }
+  th, td { padding: var(--space-3) var(--space-2); }
+}
+
+/* What's new */
+.news {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.news li { border-left: 3px solid var(--accent); padding: var(--space-1) 0 var(--space-1) var(--space-4); color: var(--muted); }
+.news li strong { color: var(--text); display: block; }
+.pill-link { text-decoration: none; padding: 4px 10px; }
+.pill-link:hover { color: var(--accent-strong); border-color: var(--accent-strong); }
+
+/* FAQ */
+.faq {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: var(--space-5) var(--space-6);
+}
+.faq > div { border-top: 1px solid var(--border); padding-top: var(--space-4); min-width: 0; }
+.faq h3 { font-size: 1.05rem; }
+.faq p { color: var(--muted); margin: 0; }
 
 /* Docs */
 .docs-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: var(--space-5);
 }
 .docs-groups h3 { font-size: 0.95rem; font-family: var(--font-mono); color: var(--accent); }
@@ -596,3 +693,19 @@ tbody th { font-weight: 650; white-space: nowrap; }
 }
 
 tbody th .sub { display: block; font-weight: 400; font-size: 0.85rem; color: var(--muted); }
+
+/* Print: light colours, no navigation or decoration, cards kept whole, external link targets shown
+   after links in running text. */
+@media print {
+  :root {
+    --bg: #ffffff; --bg-raised: #ffffff; --surface: #ffffff; --border: #c8d0cb; --border-strong: #9aa7a0;
+    --text: #000000; --muted: #333333; --accent: #0d5a29; --accent-strong: #0d5a29; --info: #155f8c;
+    --warn: #6b4600; --code-bg: #f3f5f4; --shadow: none;
+  }
+  .skip-link, .site-nav, .hero-roots, .cta-row, .copy-btn, .nav-toggle { display: none !important; }
+  section, .hero { padding: 24px 0; }
+  .card, .callout, .node, .faq > div, .news li, figure, tr { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  pre, .terminal pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  p a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 0.85em; color: var(--muted); overflow-wrap: anywhere; }
+}
