@@ -4,6 +4,22 @@
     <loc>https://rhizome.idlesys.xyz/</loc>
     <lastmod>2026-12-15</lastmod>
   </url>
+  <url>
+    <loc>https://rhizome.idlesys.xyz/features</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://rhizome.idlesys.xyz/install</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://rhizome.idlesys.xyz/safety</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://rhizome.idlesys.xyz/faq</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
   <url><loc>https://rhizome.idlesys.xyz/privacy.html</loc></url>
   <url><loc>https://rhizome.idlesys.xyz/terms.html</loc></url>
 </urlset>

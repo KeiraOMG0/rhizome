@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install · Rhizome</title>
+<meta name="description" content="Install Rhizome on Windows, macOS or Linux and on an arm64 Android phone: one-line installers, packages, root provider support and how to verify downloads.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0d0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
+<link rel="canonical" href="https://rhizome.idlesys.xyz/install">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
+<link rel="icon" type="image/png" sizes="128x128" href="img/icon-128.png">
+<link rel="apple-touch-icon" href="img/icon-256.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rhizome">
+<meta property="og:title" content="Install · Rhizome">
+<meta property="og:description" content="Install Rhizome on Windows, macOS or Linux and on an arm64 Android phone: one-line installers, packages, root provider support and how to verify downloads.">
+<meta property="og:url" content="https://rhizome.idlesys.xyz/install">
+<meta property="og:image" content="https://rhizome.idlesys.xyz/img/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css?v=11">
+<script src="site.js?v=1"></script>
+<script src="consent.js?v=1" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-5-5m5 5 5-5M4 17v3h16v-3"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 5h16v10H4zM2 19h20"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm4 16h2"/></symbol>
+</svg>
+
+<!-- shared header: same on every page; mark the current page with aria-current="page" -->
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Rhizome home">
+      <img src="img/icon-32.png" width="32" height="32" alt="">
+      <span>Rhizome</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-list"><svg aria-hidden="true" focusable="false"><use href="#i-menu"/></svg>Menu</button>
+      <ul id="nav-list">
+        <li><a href="features">Features</a></li>
+        <li><a href="install" aria-current="page">Install</a></li>
+        <li><a href="safety">Safety</a></li>
+        <li><a href="faq">FAQ</a></li>
+        <li><a href="features#docs">Docs</a></li>
+        <li><a class="nav-gh" href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<!-- /shared header -->
+
+<main id="main">
+
+<section class="page-head" aria-labelledby="page-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h1 id="page-title">Install Rhizome</h1>
+      <p>The <code class="nb">rhizome</code> CLI (and optionally Rhizome Desktop) goes on your computer, the root module and the manager app go on the phone. Back up your device before installing.</p>
+    </div>
+  </div>
+</section>
+
+<section id="providers" class="alt" aria-labelledby="providers-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">root providers</p>
+      <h2 id="providers-title">Which root providers it works with</h2>
+      <p>Rhizome runs on top of a root provider; it is never one itself. Reports from Magisk and APatch users are very welcome: the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROVIDERS.md#tester-checklist-magisk--apatch">tester checklist</a> is in PROVIDERS.</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption>Root provider support in v0.14.0</caption>
+        <thead><tr><th scope="col">Provider</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">KernelSU <span class="sub">(incl. KernelSU Next)</span></th><td><span class="status status-device">verified</span></td><td>Used daily on a Pixel 8 Pro, Android 16, SELinux enforcing.</td></tr>
+          <tr><th scope="row">Magisk</th><td><span class="status status-wip">needs testing</span></td><td>Verified only on the Android emulator (Magisk 31.1); not yet tried on a real phone.</td></tr>
+          <tr><th scope="row">APatch</th><td><span class="status status-wip">needs testing</span></td><td>Built from APatch's sources and documentation, never run.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="install" aria-labelledby="install-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">install</p>
+      <h2 id="install-title">Get it on your computer and your phone</h2>
+      <p>The quickest way is one line that fetches the newest release. Installers and plain files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases">releases page</a>; in file names below, <code class="nb">X.Y.Z</code> is the version. The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
+    </div>
+
+    <div class="card oneline" id="oneline">
+      <h3>One line, newest release, no admin or root</h3>
+      <div class="oneline-cols">
+        <div>
+          <p class="small"><strong>Windows</strong> (PowerShell), the CLI:</p>
+          <pre class="cmdline"><code>irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1 | iex</code></pre>
+          <p class="small">With Rhizome Desktop (runs the per-user installer):</p>
+          <pre class="cmdline"><code>&amp; ([scriptblock]::Create((irm https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.ps1))) -Desktop</code></pre>
+        </div>
+        <div>
+          <p class="small"><strong>Linux and macOS</strong>, the CLI:</p>
+          <pre class="cmdline"><code>curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh</code></pre>
+          <p class="small">With Rhizome Desktop (.deb, .rpm or AppImage on Linux, the .pkg on macOS):</p>
+          <pre class="cmdline"><code>curl -fsSL https://raw.githubusercontent.com/KeiraOMG0/rhizome/master/install.sh | sh -s -- --desktop</code></pre>
+        </div>
+      </div>
+      <p class="small">The scripts take the newest full release (or the newest pre-release while there is none) and check every download against its <code class="nb">SHA256SUMS.txt</code>. More options: <code class="nb">-Phone</code> / <code class="nb">--phone</code> also downloads the phone files, <code class="nb">-DownloadOnly</code> / <code class="nb">--download-only</code> installs nothing, <code class="nb">-Version</code> / <code class="nb">--version</code> picks a release (<a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/UPDATES.md">all options</a>).</p>
+    </div>
+
+    <div class="install-grid">
+      <div class="card install-card">
+        <h3>Windows <span class="pill">x64</span></h3>
+        <dl>
+          <dt>Installer</dt>
+          <dd><code>rhizome-X.Y.Z-x64.msi</code>: per user, no admin, adds <code class="nb">rhizome</code> to your PATH. The optional feature Rhizome Desktop (on by default) needs WebView2, part of Windows 11 and current Windows 10.</dd>
+          <dt>Plain files</dt>
+          <dd><code>rhizome-cli-windows-x64-vX.Y.Z.exe</code>, <code>rhizome-desktop-windows-x64-vX.Y.Z.exe</code></dd>
+        </dl>
+      </div>
+      <div class="card install-card">
+        <h3>macOS <span class="pill">Apple silicon, Intel</span></h3>
+        <dl>
+          <dt>Installer</dt>
+          <dd><code class="nb">rhizome-X.Y.Z.pkg</code> (universal): installs <code>/usr/local/bin/rhizome</code> (removed with <code>sudo rhizome-uninstall</code>) and, unless you untick it, Rhizome Desktop in <code>/Applications</code>.</dd>
+          <dt>Plain files</dt>
+          <dd><code>rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz</code></dd>
+          <dt>Note</dt>
+          <dd>Built and tested in CI, not yet run on a real Mac.</dd>
+        </dl>
+      </div>
+      <div class="card install-card">
+        <h3>Debian, Ubuntu <span class="pill">amd64, arm64</span></h3>
+        <dl>
+          <dt>CLI, in the folder with the download</dt>
+          <dd><pre class="cmdline"><code>sudo apt install ./rhizome_*_amd64.deb</code></pre></dd>
+          <dt>Rhizome Desktop (needs WebKitGTK 4.1, apt installs it)</dt>
+          <dd><pre class="cmdline"><code>sudo apt install ./rhizome-desktop_*_amd64.deb</code></pre></dd>
+          <dt>arm64</dt>
+          <dd><code>rhizome_X.Y.Z_arm64.deb</code>, <code>rhizome-desktop_X.Y.Z_arm64.deb</code></dd>
+        </dl>
+      </div>
+      <div class="card install-card">
+        <h3>Fedora, RHEL, openSUSE <span class="pill">x86_64, aarch64</span></h3>
+        <dl>
+          <dt>CLI, in the folder with the download</dt>
+          <dd><pre class="cmdline"><code>sudo dnf install ./rhizome-[0-9]*.x86_64.rpm</code></pre></dd>
+          <dt>Rhizome Desktop</dt>
+          <dd><pre class="cmdline"><code>sudo dnf install ./rhizome-desktop-*.x86_64.rpm</code></pre></dd>
+          <dt>aarch64</dt>
+          <dd><code>rhizome-X.Y.Z.aarch64.rpm</code>, <code>rhizome-desktop-X.Y.Z.aarch64.rpm</code></dd>
+        </dl>
+      </div>
+      <div class="card install-card">
+        <h3>Any Linux <span class="pill">x86_64, aarch64</span></h3>
+        <dl>
+          <dt>Rhizome Desktop as an AppImage (needs FUSE 2)</dt>
+          <dd><code>rhizome-desktop-linux-&lt;arch&gt;-vX.Y.Z.AppImage</code>: <code class="nb">chmod +x</code> it and run it.</dd>
+          <dt>Static CLI</dt>
+          <dd><code>rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz</code></dd>
+        </dl>
+      </div>
+      <div class="card install-card">
+        <h3>The phone <span class="pill">arm64, Android 10+</span></h3>
+        <dl>
+          <dt>Root module</dt>
+          <dd><code>rhizome-module-vX.Y.Z.zip</code>: install it in KernelSU, Magisk or APatch, then reboot. It also installs the matching manager app after the reboot.</dd>
+          <dt>Manager app</dt>
+          <dd><code>rhizome-manager-vX.Y.Z.apk</code>: install like any APK; it carries the module zip and offers it when the module is missing.</dd>
+          <dt>Or from your PC, over adb</dt>
+          <dd><pre class="cmdline"><code>rhizome install-module</code></pre>
+            <ul>
+              <li>Uses the module built into the CLI; <code class="nb">--download</code> or <code class="nb">--version</code> fetch one from GitHub.</li>
+              <li>Shows what is installed and what will be, asks before rebooting; <code class="nb">--dry-run</code> only checks.</li>
+            </ul></dd>
+        </dl>
+      </div>
+    </div>
+    <p>No root? <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md">No-root mode</a> runs a reduced daemon as shell. Full details, uninstalling and silent installs: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md">INSTALL</a> and <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md">DESKTOP</a>.</p>
+  </div>
+</section>
+
+<section id="verify" class="alt" aria-labelledby="verify-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">verify</p>
+      <h2 id="verify-title">Unsigned installers and checking downloads</h2>
+    </div>
+    <div class="two-col">
+      <div class="callout" id="unsigned">
+        <h3>Why your OS warns about the installers</h3>
+        <p>Rhizome is a free hobby project and code-signing certificates cost money, so the installers and apps are <strong>not signed</strong>.</p>
+        <ul>
+          <li><strong>Windows</strong> shows "Windows protected your PC": choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+          <li><strong>macOS</strong> says the developer can't be verified: right-click the file and choose <strong>Open</strong>, or on macOS 15 and later use <strong>System Settings &rsaquo; Privacy &amp; Security &rsaquo; Open Anyway</strong>.</li>
+        </ul>
+      </div>
+      <div class="callout callout-accent">
+        <h3>Check that a download is genuine</h3>
+        <p>The one-line scripts do this for you. By hand, download the release's <code class="nb">SHA256SUMS.txt</code> next to your files and compare. On Windows, in PowerShell:</p>
+<pre class="cmdline"><code>Get-FileHash .\rhizome-*; Get-Content .\SHA256SUMS.txt</code></pre>
+        <p>On Linux (checks every file you downloaded):</p>
+<pre class="cmdline"><code>sha256sum -c --ignore-missing SHA256SUMS.txt</code></pre>
+        <p>On macOS:</p>
+<pre class="cmdline"><code>shasum -a 256 rhizome-*; cat SHA256SUMS.txt</code></pre>
+        <p>Every release asset also has a GitHub build attestation:</p>
+<pre class="cmdline"><code>gh attestation verify FILE <span class="nowrap">--repo</span> KeiraOMG0/rhizome</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- shared footer -->
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Rhizome is free software under the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/LICENSE">GNU General Public License v3.0</a> (or any later version). Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>. No cookies, ads or third-party trackers; anonymous visit statistics only if you opt in (<a href="privacy.html">privacy</a>).</p>
+    <ul>
+      <li><a href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
+      <li><a href="https://github.com/KeiraOMG0/rhizome/releases/tag/v0.14.0">Releases</a></li>
+      <li><a href="https://github.com/KeiraOMG0/rhizome/issues">Issues</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="terms.html">Terms</a></li>
+    </ul>
+  </div>
+</footer>
+<!-- /shared footer -->
+</body>
+</html>

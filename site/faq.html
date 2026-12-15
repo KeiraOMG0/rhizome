@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ · Rhizome</title>
+<meta name="description" content="Answers about Rhizome: adb, root providers, Shizuku, no-root mode, safety, unsigned installers, supported phones, who makes it and what it costs.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0d0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
+<link rel="canonical" href="https://rhizome.idlesys.xyz/faq">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
+<link rel="icon" type="image/png" sizes="128x128" href="img/icon-128.png">
+<link rel="apple-touch-icon" href="img/icon-256.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rhizome">
+<meta property="og:title" content="FAQ · Rhizome">
+<meta property="og:description" content="Answers about Rhizome: adb, root providers, Shizuku, no-root mode, safety, unsigned installers, supported phones, who makes it and what it costs.">
+<meta property="og:url" content="https://rhizome.idlesys.xyz/faq">
+<meta property="og:image" content="https://rhizome.idlesys.xyz/img/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css?v=11">
+<script src="site.js?v=1"></script>
+<script src="consent.js?v=1" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-5-5m5 5 5-5M4 17v3h16v-3"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 5h16v10H4zM2 19h20"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm4 16h2"/></symbol>
+</svg>
+
+<!-- shared header: same on every page; mark the current page with aria-current="page" -->
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Rhizome home">
+      <img src="img/icon-32.png" width="32" height="32" alt="">
+      <span>Rhizome</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-list"><svg aria-hidden="true" focusable="false"><use href="#i-menu"/></svg>Menu</button>
+      <ul id="nav-list">
+        <li><a href="features">Features</a></li>
+        <li><a href="install">Install</a></li>
+        <li><a href="safety">Safety</a></li>
+        <li><a href="faq" aria-current="page">FAQ</a></li>
+        <li><a href="features#docs">Docs</a></li>
+        <li><a class="nav-gh" href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<!-- /shared header -->
+
+<main id="main">
+
+<section id="faq" class="page-head" aria-labelledby="faq-title">
+  <div class="wrap">
+    <div class="section-head">
+      <h1 id="faq-title">FAQ</h1>
+    </div>
+    <div class="faq">
+      <div>
+        <h2>Does Rhizome replace adb?</h2>
+        <p>No. It runs on top of the stock adb server and adbd, and every stock <code class="nb">adb</code> command keeps working on its own. Your computer needs Android platform-tools with a running adb server.</p>
+      </div>
+      <div>
+        <h2>Do I still need KernelSU, Magisk or APatch?</h2>
+        <p>Yes, for full use. Rhizome is never a root provider itself; it is installed as a module through yours. KernelSU (including KernelSU Next) is verified on a real phone, Magisk only on the emulator, and APatch is untested. See <a href="install#providers">where it has been tested</a>.</p>
+      </div>
+      <div>
+        <h2>How is it different from adb shell scripts?</h2>
+        <p><code class="nb">adb shell</code> runs commands and gives back text that breaks when Android changes its wording. Rhizome's daemon does the work itself and answers with typed data (<code class="nb">--json</code> in the CLI) and clear errors, and each operation needs a permission. Stock adb keeps working next to it.</p>
+      </div>
+      <div>
+        <h2>How does it compare to Shizuku?</h2>
+        <p>Shizuku lets apps call Android system APIs with adb or root rights. Rhizome includes a <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/SHIZUKU.md">Shizuku-compatible server</a> (and steps aside if the real Shizuku is installed), and adds its own daemon with a CLI, a desktop app, backups, diagnostics and rescue tools.</p>
+      </div>
+      <div id="faq-noroot">
+        <h2>Can I use it without root?</h2>
+        <p>Partly. <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md">No-root mode</a> starts a reduced daemon as the adb shell user from your computer (<code class="nb">rhizome noroot start</code>); anything shell cannot do is reported as "needs root". It is verified on the emulator, and it stops at the next reboot.</p>
+      </div>
+      <div>
+        <h2>Is it safe to install?</h2>
+        <p>It is early software, so back up your device first. The guard rails: a capability check on every operation, a UNIX socket only with no network listener, a daemon that never goes online itself, a non-blocking start with a crash-loop guard, no changes to <code class="nb">/system</code>, and a <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/RESCUE.md">rescue kill switch</a>. Details in <a href="safety">Safety</a>.</p>
+      </div>
+      <div>
+        <h2>Why does Windows or macOS warn about the installer?</h2>
+        <p>The installers are not code-signed, because certificates cost money and Rhizome is a free hobby project. You can check any download against the release's <code class="nb">SHA256SUMS.txt</code> and its GitHub build attestation: <a href="install#verify">how to get past the warning and verify a file</a>.</p>
+      </div>
+      <div>
+        <h2>Does it hook apps like Xposed or LSPosed?</h2>
+        <p>No. Plugin modules are APKs that add daemon operations, enabled per app, with no code injection. Rhizome will not reimplement LSPosed or Vector; use them alongside it.</p>
+      </div>
+      <div>
+        <h2>Which phones does it run on?</h2>
+        <p>An arm64 phone with Android 10 (API 29) or newer. It is used daily on a Pixel 8 Pro with Android 16 and SELinux enforcing.</p>
+      </div>
+      <div>
+        <h2>Who makes it, and what does "early" mean?</h2>
+        <p>One developer, <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>, builds Rhizome in the open and uses it daily on a Pixel 8 Pro. New versions come out every few days, and commands and the protocol can still change before 1.0. What stays: the module never modifies <code class="nb">/system</code>, the daemon never goes online, and every commit is built and tested in <a href="https://github.com/KeiraOMG0/rhizome/actions">CI</a>.</p>
+      </div>
+      <div>
+        <h2>What does it cost?</h2>
+        <p>Nothing. Rhizome is free software under the GPL-3.0 (or any later version), developed in the open on <a href="https://github.com/KeiraOMG0/rhizome">GitHub</a>. Bug reports go to the <a href="https://github.com/KeiraOMG0/rhizome/issues">issue tracker</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- shared footer -->
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Rhizome is free software under the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/LICENSE">GNU General Public License v3.0</a> (or any later version). Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>. No cookies, ads or third-party trackers; anonymous visit statistics only if you opt in (<a href="privacy.html">privacy</a>).</p>
+    <ul>
+      <li><a href="https://github.com/KeiraOMG0/rhizome">GitHub</a></li>
+      <li><a href="https://github.com/KeiraOMG0/rhizome/releases/tag/v0.14.0">Releases</a></li>
+      <li><a href="https://github.com/KeiraOMG0/rhizome/issues">Issues</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="terms.html">Terms</a></li>
+    </ul>
+  </div>
+</footer>
+<!-- /shared footer -->
+</body>
+</html>

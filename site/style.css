@@ -658,7 +658,7 @@ tbody th { font-weight: 650; white-space: nowrap; }
   gap: var(--space-5) var(--space-6);
 }
 .faq > div { border-top: 1px solid var(--border); padding-top: var(--space-4); min-width: 0; }
-.faq h3 { font-size: 1.05rem; }
+.faq h2, .faq h3 { font-size: 1.05rem; }
 .faq p { color: var(--muted); margin: 0; }
 
 /* Docs */
@@ -780,3 +780,13 @@ section.compact { padding: var(--space-6) 0; }
   .copy-wrap { flex-direction: column; align-items: stretch; }
   .copy-wrap .copy-btn { align-self: flex-end; min-height: 40px; }
 }
+
+/* v3: multi-page site (landing, features, install, safety, faq) */
+.site-nav a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.page-head { padding: var(--space-7) 0 var(--space-5); }
+.page-head h1 { font-size: clamp(2rem, 1.5rem + 2vw, 2.8rem); letter-spacing: -0.01em; }
+.page-head .section-head { margin-bottom: 0; }
+#faq.page-head .section-head { margin-bottom: var(--space-6); }
+.section-more { margin: var(--space-5) 0 0; font-weight: 600; }
+.news-line { margin: var(--space-6) 0 0; max-width: 60em; color: var(--muted); }
+.news-line .pill { margin-right: var(--space-1); }
