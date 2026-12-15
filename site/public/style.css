@@ -831,3 +831,63 @@ table.maturity td:last-child { color: var(--muted); }
   table.maturity caption { display: block; }
 }
 /* === end Maturity (AGENT-B) === */
+
+/* === Hero + trust strip (AGENT-D) === */
+/* Hero overflow: the roots drawing ends at the hero's right edge (its viewBox is cropped to the
+   part that used to show, so the desktop picture is unchanged) and scales with narrow screens. */
+.hero-roots { right: 0; width: min(600px, 84.375vw); }
+/* The terminal scrolls inside itself; on narrow screens its text is a little smaller. */
+.terminal { min-width: 0; }
+.terminal pre { max-width: 100%; overscroll-behavior-x: contain; }
+@media (max-width: 480px) {
+  .terminal pre { font-size: 0.78rem; padding: var(--space-3); }
+}
+
+/* Hero demo recording (only rendered once img/demo.webm or .mp4 and its poster exist). */
+.hero-demo { grid-column: 1 / -1; margin: 0; min-width: 0; }
+.hero-demo video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+}
+.hero-demo figcaption { margin-top: var(--space-2); font-size: 0.9rem; color: var(--muted); }
+
+/* Trust strip: short factual items, each a link to its evidence. */
+.trust {
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+  padding: var(--space-4) 0;
+}
+.trust-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--space-3) var(--space-5);
+}
+.trust-list li { min-width: 0; display: flex; align-items: flex-start; gap: var(--space-2); font-size: 0.92rem; line-height: 1.45; }
+.trust-list li::before {
+  content: "";
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  margin-top: 0.48em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.trust-list a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.trust-list a:hover { color: var(--accent-strong); text-decoration-color: currentColor; }
+@media (max-width: 480px) {
+  .trust-list { grid-template-columns: 1fr; gap: var(--space-2); }
+}
+/* === end Hero + trust strip (AGENT-D) === */

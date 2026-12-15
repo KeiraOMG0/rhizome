@@ -1,4 +1,57 @@
 ---
-// SLOT hero-demo (landing page, in the hero next to the terminal). Empty for now.
+// SLOT hero-demo (landing page, in the hero, under the text and the terminal).
+// Shows a short screen recording once it exists; until then it renders nothing visible.
+// To switch it on, add to site/public/img/:
+//   demo.webm (or demo.mp4)   the recording: short; it plays muted, so no audio is needed
+//   demo-poster.webp          a still frame, the same size as the video
+// then set DEMO_WIDTH / DEMO_HEIGHT and DEMO_CAPTION below to match the recording.
+// The check runs at build time: import.meta.glob only lists matching paths here (the files are
+// never imported or bundled), so no Node types or fs access are needed.
+
+interface Props {
+  /** Override the recording's served path, e.g. "img/demo.webm". Default: found in public/img/. */
+  src?: string;
+  /** Override the poster's served path. Default: img/demo-poster.webp when it exists. */
+  poster?: string;
+}
+
+/** Intrinsic size of the recording and poster (reserves the space, so no layout shift). */
+const DEMO_WIDTH = 1280;
+const DEMO_HEIGHT = 720;
+/** Text alternative: what the recording shows. Keep it in step with the recording. */
+const DEMO_CAPTION =
+  "Screen recording: a phone connected over adb, then rhizome commands run against it from the computer.";
+
+const found = Object.keys(import.meta.glob("/public/img/demo.{webm,mp4}"));
+const posters = Object.keys(import.meta.glob("/public/img/demo-poster.webp"));
+const served = (p: string) => p.replace(/^\/public\//, "");
+
+// WebM first when both exist; each file becomes a <source>.
+const sources = Astro.props.src
+  ? [Astro.props.src]
+  : found.sort((a, b) => Number(b.endsWith(".webm")) - Number(a.endsWith(".webm"))).map(served);
+const poster = Astro.props.poster ?? (posters[0] ? served(posters[0]) : undefined);
+const type = (p: string) => (p.endsWith(".webm") ? "video/webm" : "video/mp4");
+const show = sources.length > 0 && poster !== undefined;
 ---
-<!-- SLOT:hero-demo --><!-- /SLOT:hero-demo -->
+<!-- SLOT:hero-demo -->{show ? (
+  <figure class="hero-demo">
+    <video
+      controls
+      muted
+      loop
+      playsinline
+      preload="none"
+      poster={poster}
+      width={DEMO_WIDTH}
+      height={DEMO_HEIGHT}
+      aria-describedby="hero-demo-caption"
+    >
+      {sources.map((s) => <source src={s} type={type(s)} />)}
+      <p>Your browser cannot play this video. <a href={sources[0]}>Download the recording</a>.</p>
+    </video>
+    <figcaption id="hero-demo-caption">{DEMO_CAPTION}</figcaption>
+  </figure>
+) : (
+  <Fragment set:html="<!-- TODO: hero demo recording (img/demo.webm + img/demo-poster.webp) -->" />
+)}<!-- /SLOT:hero-demo -->
