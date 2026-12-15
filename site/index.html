@@ -22,7 +22,7 @@
 <meta property="og:image:height" content="256">
 <meta property="og:image:alt" content="The Rhizome icon: green roots on a dark square">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -76,7 +76,7 @@
     <div>
       <p class="eyebrow"><span class="pill pill-accent">v0.14.0</span> <span>early, under active development</span></p>
       <h1>Administer a rooted Android phone with <span class="accent">typed, permissioned operations</span>, not shell scraping.</h1>
-      <p class="lede">Rhizome is a root-first device-administration framework that runs on top of stock ADB and your root provider (KernelSU, Magisk or APatch). A native daemon on the phone, a <code>rhizome</code> CLI with <code>--json</code> everywhere, a desktop app and an on-device manager.</p>
+      <p class="lede">Rhizome is a root-first device-administration framework that runs on top of stock ADB and your root provider (KernelSU, Magisk or APatch). A native daemon on the phone, a <code class="nb">rhizome</code> CLI with <code class="nb">--json</code> everywhere, a desktop app and an on-device manager.</p>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://github.com/KeiraOMG0/rhizome/releases/latest"><svg aria-hidden="true" focusable="false"><use href="#i-download"/></svg>Download v0.14.0</a>
         <a class="btn btn-ghost" href="https://github.com/KeiraOMG0/rhizome"><svg aria-hidden="true" focusable="false"><use href="#i-github"/></svg>Source on GitHub</a>
@@ -91,10 +91,10 @@ ID                Model         Android   Backend    State
 
 <span class="prompt">$ </span>rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
 
-<span class="dim"># every command takes --json, --device SERIAL, --timeout SECS</span>
-<span class="dim"># errors are structured: {"error":"PERMISSION_DENIED","operation":...}</span></code></pre>
+<span class="dim"># every command: --json, --device SERIAL, --timeout N</span>
+<span class="dim"># errors: {"error":"PERMISSION_DENIED", ...}</span></code></pre>
     </div>
   </div>
 </div>
@@ -104,14 +104,14 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
     <div class="section-head">
       <p class="kicker">how it works</p>
       <h2 id="how-title">One daemon on the phone, reached through the adb you already have</h2>
-      <p>Rhizome is not a GUI around <code>adb.exe</code> and never replaces Google's ADB: every stock <code>adb</code> command keeps working on its own. The computer talks to a native daemon on the phone through the stock adb transport, using a versioned protobuf RPC protocol.</p>
+      <p>Rhizome is not a GUI around <code class="nb">adb.exe</code> and never replaces Google's ADB: every stock <code class="nb">adb</code> command keeps working on its own. The computer talks to a native daemon on the phone through the stock adb transport, using a versioned protobuf RPC protocol.</p>
     </div>
 
     <div class="flow" role="group" aria-label="Diagram: computer, stock adb, phone">
       <div class="node">
         <h3><svg aria-hidden="true" focusable="false"><use href="#i-laptop"/></svg>Your computer</h3>
         <ul>
-          <li><strong class="mono">rhizome</strong> CLI <span class="sub">Windows, macOS, Linux; <code>--json</code> on every command</span></li>
+          <li><strong class="mono">rhizome</strong> CLI <span class="sub">Windows, macOS, Linux; <code class="nb">--json</code> on every command</span></li>
           <li><strong>Rhizome Desktop</strong> <span class="sub">Tauri 2 app running the CLI's own code in-process</span></li>
         </ul>
       </div>
@@ -124,7 +124,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
           <div class="layer">Manager app, approved apps, plugin modules <span class="sub">connect locally, each with its own grant</span></div>
           <div class="layer layer-core"><strong>rhizome-daemon</strong> (Rust, root) <span class="sub">RPC server, capability detector, device / packages / processes / files / logs / diagnostics / perf; UNIX socket only</span></div>
           <div class="layer">Root provider module <span class="sub">KernelSU, Magisk or APatch; Rhizome is never the root provider itself</span></div>
-          <div class="layer">Android framework, <code>/proc</code>, <code>/sys</code></div>
+          <div class="layer">Android framework, <code class="nb">/proc</code>, <code class="nb">/sys</code></div>
         </div>
       </div>
     </div>
@@ -208,7 +208,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
       </li>
       <li class="card">
         <h3>Backup and restore</h3>
-        <p>Apps with their data as <code>.rzb</code> archives, optionally with external data and OBB; inspect a backup offline.</p>
+        <p>Apps with their data as <code class="nb">.rzb</code> archives, optionally with external data and OBB; inspect a backup offline.</p>
         <p class="cmd">rhizome backup &lt;pkg&gt; -o dir</p>
         <span class="status status-emu">verified on the emulator</span>
       </li>
@@ -297,7 +297,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
     <div class="section-head">
       <p class="kicker">install</p>
       <h2 id="install-title">Get it on your computer and your phone</h2>
-      <p>All files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases/latest">latest release</a>; <code>X.Y.Z</code> stands for the version (0.14.0 today). The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
+      <p>All files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases/latest">latest release</a>; <code class="nb">X.Y.Z</code> stands for the version (0.14.0 today). The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
     </div>
 
     <div class="install-grid">
@@ -305,7 +305,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
         <h3>Windows <span class="pill">x64</span></h3>
         <dl>
           <dt>Installer</dt>
-          <dd><code>rhizome-X.Y.Z-x64.msi</code>: per user, no admin, adds <code>rhizome</code> to your PATH. The optional feature Rhizome Desktop (on by default) needs WebView2, part of Windows 11 and current Windows 10.</dd>
+          <dd><code>rhizome-X.Y.Z-x64.msi</code>: per user, no admin, adds <code class="nb">rhizome</code> to your PATH. The optional feature Rhizome Desktop (on by default) needs WebView2, part of Windows 11 and current Windows 10.</dd>
           <dt>Plain files</dt>
           <dd><code>rhizome-cli-windows-x64-vX.Y.Z.exe</code>, <code>rhizome-desktop-windows-x64-vX.Y.Z.exe</code></dd>
           <dt>One line in PowerShell</dt>
@@ -316,7 +316,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
         <h3>macOS <span class="pill">Apple silicon, Intel</span></h3>
         <dl>
           <dt>Installer</dt>
-          <dd><code>rhizome-X.Y.Z.pkg</code> (universal): <code>/usr/local/bin/rhizome</code>, removed with <code>sudo rhizome-uninstall</code>. The choice Rhizome Desktop installs <code>/Applications/Rhizome.app</code>.</dd>
+          <dd><code class="nb">rhizome-X.Y.Z.pkg</code> (universal): <code>/usr/local/bin/rhizome</code>, removed with <code>sudo rhizome-uninstall</code>. The choice Rhizome Desktop installs <code>/Applications/Rhizome.app</code>.</dd>
           <dt>Plain files</dt>
           <dd><code>rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz</code></dd>
           <dt>Note</dt>
@@ -349,7 +349,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
         <h3>Any Linux <span class="pill">x86_64, aarch64</span></h3>
         <dl>
           <dt>Rhizome Desktop as an AppImage (needs FUSE 2)</dt>
-          <dd><code>rhizome-desktop-linux-&lt;arch&gt;-vX.Y.Z.AppImage</code>: <code>chmod +x</code> it and run it.</dd>
+          <dd><code>rhizome-desktop-linux-&lt;arch&gt;-vX.Y.Z.AppImage</code>: <code class="nb">chmod +x</code> it and run it.</dd>
           <dt>Static CLI</dt>
           <dd><code>rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz</code></dd>
           <dt>One line, no root (Linux and macOS)</dt>
@@ -366,8 +366,8 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
           <dt>Or from your PC, over adb</dt>
           <dd><pre class="cmdline"><code>rhizome install-module</code></pre>
             <ul>
-              <li>Uses the module built into the CLI; <code>--download</code> or <code>--version</code> fetch one from GitHub.</li>
-              <li>Shows what is installed and what will be, asks before rebooting; <code>--dry-run</code> only checks.</li>
+              <li>Uses the module built into the CLI; <code class="nb">--download</code> or <code class="nb">--version</code> fetch one from GitHub.</li>
+              <li>Shows what is installed and what will be, asks before rebooting; <code class="nb">--dry-run</code> only checks.</li>
             </ul></dd>
         </dl>
       </div>
@@ -384,7 +384,7 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.13.1
       </div>
       <div class="callout callout-accent">
         <h3>Check that a download is genuine</h3>
-        <p>Compare its hash with the release's <code>SHA256SUMS.txt</code>:</p>
+        <p>Compare its hash with the release's <code class="nb">SHA256SUMS.txt</code>:</p>
 <pre class="cmdline"><code>Get-FileHash rhizome-X.Y.Z-x64.msi        # Windows
 shasum -a 256 rhizome-X.Y.Z.pkg           # macOS, Linux</code></pre>
         <p>Every release asset also has a GitHub build attestation:</p>
@@ -434,7 +434,7 @@ shasum -a 256 rhizome-X.Y.Z.pkg           # macOS, Linux</code></pre>
       </li>
       <li class="card">
         <h3>Dangerous means explicit</h3>
-        <p>Changing actions need an explicit request and an explicit flag such as <code>--confirm</code>. The manager's advanced mode is off by default; Rhizome Desktop shows the command in a dialog before passing the confirmation.</p>
+        <p>Changing actions need an explicit request and an explicit flag such as <code class="nb">--confirm</code>. The manager's advanced mode is off by default; Rhizome Desktop shows the command in a dialog before passing the confirmation.</p>
       </li>
       <li class="card">
         <h3>No arbitrary commands</h3>
@@ -442,7 +442,7 @@ shasum -a 256 rhizome-X.Y.Z.pkg           # macOS, Linux</code></pre>
       </li>
       <li class="card">
         <h3>Boot safety</h3>
-        <p>The daemon starts in the non-blocking late_start stage, in the background, with a crash-loop guard (5 crashes in 60 s stop it until the next boot). The module never modifies <code>/system</code>.</p>
+        <p>The daemon starts in the non-blocking late_start stage, in the background, with a crash-loop guard (5 crashes in 60 s stop it until the next boot). The module never modifies <code class="nb">/system</code>.</p>
       </li>
       <li class="card">
         <h3>Rescue</h3>
