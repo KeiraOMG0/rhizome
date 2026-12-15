@@ -86,7 +86,7 @@ the concepts it was picked from into `design/icon-concepts/`). `python scripts/a
 writes it everywhere: the desktop icon set (`crates/desktop/icons/`: png, .ico, .icns), the
 manager's adaptive launcher icon (`android/apps/manager/res/`: background, foreground and the
 monochrome layer for Android 13+ themed icons; `build_apks.py` compiles `res/` with aapt2 when an
-app has one) and the website (`site/img/icon-*.png`, `site/favicon.ico`, `site/img/og-card.png`).
+app has one) and the website (`site/public/img/icon-*.png`, `site/public/favicon.ico`, `site/public/img/og-card.png`).
 Sizes up to 32 px use a simpler, thicker R. Pillow is the only dependency.
 
 On a device without the module, put `helper.jar` next to the daemon binary (the daemon looks for
@@ -126,6 +126,32 @@ adb -s emulator-5580 emu kill    # shut down
 
 **Windows / Git Bash:** set `MSYS_NO_PATHCONV=1`, or MSYS rewrites `/data/...` arguments into
 `C:/Program Files/Git/data/...`.
+
+## Website
+
+The site at https://rhizome.idlesys.xyz is an [Astro](https://astro.build) project in `site/`
+(TypeScript, static output, no JavaScript framework). Pages are `site/src/pages/*.astro`, the
+shared head, header and footer are `site/src/layouts/Layout.astro`, files served as they are
+(CSS, `site.js`, `consent.js`, images) live in `site/public/`.
+
+```
+cd site
+npm ci
+npm run dev        # http://localhost:4321, reloads on save
+npm run build      # static site in site/dist
+python ../scripts/site_check.py    # build + lint (what CI runs)
+```
+
+Some content is generated at build time from the repository, so it cannot drift from it:
+
+- the maturity table (`/features#maturity`) and the root-provider table (`/install#providers`)
+  from README's "What works" and "Root provider support" tables (`site/src/lib/readme.ts`);
+- the version from `version.env`, and the badge's link to its CHANGELOG entry
+  (`site/src/lib/release.ts`).
+
+The build fails when those sources change shape, when a feature card's status disagrees with its
+README row, or when the version has no CHANGELOG heading. When a full (non-pre-) release ships,
+set `PRERELEASE = false` in `site/src/data/site.ts`.
 
 ## Code rules
 See `RHIZOME.md` (project instructions). Key points: no output scraping where a structured

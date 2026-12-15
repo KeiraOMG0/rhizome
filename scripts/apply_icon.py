@@ -7,7 +7,7 @@ Outputs:
   crates/desktop/icons/      32x32.png, 128x128.png, 128x128@2x.png, icon.png (512), icon.ico, icon.icns
   android/apps/manager/res/  adaptive icon: mipmap-anydpi/ic_launcher.xml + drawable-nodpi layers
                              (foreground, background, monochrome for Android 13+ themed icons)
-  site/                      img/icon-{32,128,192,256,512}.png, favicon.ico, img/og-card.png
+  site/public/               img/icon-{32,128,192,256,512}.png, favicon.ico, img/og-card.png
 Small sizes (16 to 32 px) use thicker strokes so the R stays readable.
 """
 import os
@@ -120,7 +120,7 @@ def main():
     di.mark(fn, 432, scale=di.SAFE, mono=True).save(res / "drawable-nodpi" / "ic_launcher_monochrome.png", optimize=True)
     print("android adaptive icon:", res)
 
-    site = ROOT / "site"
+    site = ROOT / "site" / "public"
     for s in (32, 128, 192, 256, 512):
         (sizes[s] if s in sizes else di.icon(fn, s)).save(site / "img" / f"icon-{s}.png", optimize=True)
     sizes[48].save(site / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)], append_images=[sizes[16], sizes[32]])
