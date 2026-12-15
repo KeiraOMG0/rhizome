@@ -187,6 +187,45 @@ p { margin: 0 0 var(--space-4); }
   .site-nav a { padding: 0 var(--space-2) 0 var(--space-3); font-size: 0.9rem; }
 }
 
+/* Menu button (site.js adds the "js" class): on narrow screens the list folds into a panel under
+   the header. Without JavaScript the full list stays visible as above. */
+.nav-toggle { display: none; }
+@media (max-width: 760px) {
+  .js .site-header { position: relative; }
+  .js .site-nav { flex: 0 0 auto; margin-left: auto; }
+  .js .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding: 0 var(--space-3);
+    font: 600 0.95rem var(--font-sans);
+    color: var(--text);
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .js .nav-toggle:hover { border-color: var(--accent); background: var(--bg-raised); }
+  .js .nav-toggle svg { width: 20px; height: 20px; }
+  .js .site-nav ul { display: none; }
+  .js .site-nav ul.open {
+    display: block;
+    position: absolute;
+    z-index: 5;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin: 0;
+    padding: var(--space-2) var(--space-4) var(--space-3);
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.25);
+  }
+  .js .site-nav ul.open li + li { border-top: 1px solid var(--border); }
+  .js .site-nav ul.open a { display: flex; min-height: 48px; padding: 0 var(--space-2); font-size: 1rem; color: var(--text); }
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -537,6 +576,24 @@ pre.cmdline {
 }
 pre.cmdline code { overflow-wrap: anywhere; }
 pre.cmdline + p { margin-top: var(--space-3); }
+
+/* Copy buttons (site.js) */
+.copy-wrap { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-2) 0 0; min-width: 0; }
+.copy-wrap pre.cmdline { flex: 1 1 auto; margin: 0; }
+.copy-wrap + p { margin-top: var(--space-3); }
+.copy-btn {
+  flex: none;
+  min-width: 64px;
+  min-height: 46px;
+  padding: 0 var(--space-3);
+  font: 600 0.85rem var(--font-sans);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.copy-btn:hover { border-color: var(--accent); }
 
 .callout {
   border: 1px solid var(--border-strong);
