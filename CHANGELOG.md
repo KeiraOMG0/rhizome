@@ -3,7 +3,7 @@
 Rhizome is under active development; the protocol may change between versions. Install the
 module and the manager app of the same version.
 
-## Unreleased
+## v0.14.0 (2026-12-15)
 
 New:
 - **Built-in module:** release builds of the CLI and Rhizome Desktop carry the module zip of their

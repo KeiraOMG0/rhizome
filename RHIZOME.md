@@ -3,10 +3,11 @@
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
 
-**Status (v0.13.1, 2026-12-11):** M1–M8 are done, plus the all-in-one manager, manager advanced
+**Status (v0.14.0, 2026-12-15):** M1–M8 are done, plus the all-in-one manager, manager advanced
 mode, backup & restore, the Shizuku-compatible server (with coexistence), the module store, the
 advanced-tier terminal, boot & rescue, setup screen and bug reports, no-root mode, settings,
-and Linux/macOS CLIs built by CI. Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
+Linux/macOS CLIs built by CI, installers (MSI, .pkg, .deb/.rpm) and Rhizome Desktop (Tauri 2;
+every read-only screen compared with the CLI on the owner's Pixel 8 Pro). Verified on the owner's Pixel 8 Pro (KernelSU Next, Android 16,
 enforcing) up to v0.10.0; v0.11.0 to v0.13.0 are verified on the emulator and await the on-device pass.
 Magisk is verified on the emulator only; APatch is untested. See "Milestones" below for the
 status table and what is still open.
@@ -258,6 +259,14 @@ check/setup screen by hand) and in CI on Linux, Windows and macOS.
 - Settings (`settings.get/set`, capability `settings.advanced`), opt-in update check, multi-user
   (`users`, `--user N`), module template + author guide, store Pages scaffolding.
 - Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed releases (published automatically).
+
+### v0.14.0 (2026-12-15)
+- Rhizome Desktop (Tauri 2, `crates/desktop`): the CLI's own code in a window, full CLI parity
+  (docs/DESKTOP.md); Windows, macOS, Linux x86_64/arm64 and AppImage; optional component of the
+  installers; updates itself through its installer.
+- Release CLIs and the desktop app carry the module of their version (`install-module` without
+  a download).
+- Manager: prompt countdown follows `grants.prompt_timeout`; backup folder access per backup only.
 
 ### v0.13.1 (2026-12-11)
 - `rhizome install-module`: installs or updates the module over adb with the device's root provider
