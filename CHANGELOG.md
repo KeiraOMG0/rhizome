@@ -7,10 +7,14 @@ module and the manager app of the same version.
 
 New:
 - **Project website** (https://rhizome.idlesys.xyz): a static one-page site in `site/` (plain
-  HTML and CSS, no build step, no scripts, no remote fonts or trackers, relative links only so it
-  works from any host) with how it works, features and their test status, screenshots, install
-  per platform (incl. the unsigned-installer warnings and SHA256SUMS.txt / attestation check),
-  root-provider status, safety principles and links to every doc; plus `site/404.html`.
+  HTML and CSS, no build step, no remote fonts or trackers, relative links only so it
+  works from any host) with how it works, features and their test status, screenshots, what's
+  new in the release, install per platform (incl. the unsigned-installer warnings and
+  SHA256SUMS.txt / attestation check), root-provider status, safety principles, an FAQ and links
+  to every doc; plus `site/404.html`. One small optional script (`site.js`: a menu button on
+  narrow screens, copy buttons for commands; the page works without it), responsive WebP
+  screenshots, a 1200x630 link-preview image, a web manifest, `robots.txt`, `sitemap.xml` and
+  print styles. Checked at 320 to 1920 px, light and dark, keyboard only, WCAG 2.2 AA contrast.
 
 ## v0.14.0 (2026-12-15)
 
