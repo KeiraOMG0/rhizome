@@ -5,21 +5,24 @@ import { NAV, type PageKey } from "../data/site";
 interface Props {
   /** The page being shown, marked with aria-current="page". */
   current?: PageKey | undefined;
+  /** Prefix that leads to the site root from this page: "" or "../" (see Layout.astro). */
+  root?: string;
 }
-const { current } = Astro.props;
+const { current, root = "" } = Astro.props;
+const href = (h: string) => (/^[a-z]+:/.test(h) ? h : `${root}${h}`);
 const here = (key?: PageKey) => (key && key === current ? "page" : undefined);
 ---
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="./" aria-label="Rhizome home" aria-current={here("home")}>
-      <img src="img/icon-32.png" width="32" height="32" alt="">
+    <a class="brand" href={root || "./"} aria-label="Rhizome home" aria-current={here("home")}>
+      <img src={`${root}img/icon-32.png`} width="32" height="32" alt="">
       <span>Rhizome</span>
     </a>
     <nav class="site-nav" aria-label="Main">
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-list"><Icon name="menu" />Menu</button>
       <ul id="nav-list">
         {NAV.map((item) => (
-          <li><a class={item.className} href={item.href} aria-current={here(item.key)}>{item.label}</a></li>
+          <li><a class={item.className} href={href(item.href)} aria-current={here(item.key)}>{item.label}</a></li>
         ))}
       </ul>
     </nav>

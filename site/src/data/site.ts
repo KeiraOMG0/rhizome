@@ -4,6 +4,7 @@
 export const SITE_URL = "https://rhizome.idlesys.xyz";
 
 import { CHANGELOG_ANCHOR, RELEASE_DATE, VERSION } from "../lib/release";
+import { DOC_PAGES } from "./docs";
 
 /**
  * The release the site describes. VERSION comes from version.env (RHIZOME_VERSION) at build time,
@@ -25,8 +26,13 @@ export const VERSION_LABEL = `v${VERSION}${PRERELEASE ? " (pre-release)" : ""}`;
 
 export const REPO = "https://github.com/KeiraOMG0/rhizome";
 export const RELEASE_URL = `${REPO}/releases/tag/v${VERSION}`;
-/** This version's entry in CHANGELOG.md on GitHub. */
-export const CHANGELOG_URL = `${REPO}/blob/master/CHANGELOG.md#${CHANGELOG_ANCHOR}`;
+/**
+ * This version's entry on the site's changelog page (generated from CHANGELOG.md), relative to the
+ * site root like every link in the pages: "changelog#v0140-2026-12-15".
+ */
+export const CHANGELOG_PATH = `changelog#${CHANGELOG_ANCHOR}`;
+/** The changelog's Atom feed (src/pages/changelog.xml.ts), relative to the site root. */
+export const CHANGELOG_FEED = "changelog.xml";
 
 /** Every page title and og:title contains this phrase (scripts/site_check.py enforces it). */
 export const TAGLINE = "root-first Android device administration";
@@ -44,8 +50,11 @@ export function ogCard(page: string, alt: string): { src: string; alt: string } 
   return { src: `${SITE_URL}/img/og-${page}.png`, alt };
 }
 
+/** Alt text of og-docs.png, the card shared by /docs and every /docs/<slug> page. */
+export const DOCS_CARD_ALT = "Rhizome docs: install, troubleshooting, backups, security, modules and the protocol.";
+
 /** Keys for aria-current="page" in the header and footer. */
-export type PageKey = "home" | "features" | "install" | "safety" | "faq" | "privacy" | "terms";
+export type PageKey = "home" | "features" | "install" | "safety" | "faq" | "docs" | "changelog" | "privacy" | "terms";
 
 /** Main navigation (header), in order. `key` marks the current page. */
 export const NAV: { href: string; label: string; key?: PageKey; className?: string }[] = [
@@ -53,7 +62,7 @@ export const NAV: { href: string; label: string; key?: PageKey; className?: stri
   { href: "install", label: "Install", key: "install" },
   { href: "safety", label: "Safety", key: "safety" },
   { href: "faq", label: "FAQ", key: "faq" },
-  { href: "features#docs", label: "Docs" },
+  { href: "docs", label: "Docs", key: "docs" },
   { href: REPO, label: "GitHub", className: "nav-gh" },
 ];
 
@@ -67,18 +76,22 @@ export const SITEMAP: { path: string; lastmod: string }[] = [
   "/install",
   "/safety",
   "/faq",
+  "/docs",
+  ...DOC_PAGES.map((p) => `/docs/${p.slug}`),
+  "/changelog",
   "/privacy",
   "/terms",
 ].map((path) => ({ path, lastmod: RELEASE_DATE }));
 
-/** schema.org BreadcrumbList for a page one level below the landing page. */
-export function breadcrumb(name: string, path: string): Record<string, unknown> {
+/**
+ * schema.org BreadcrumbList for a page below the landing page: "Rhizome > name", or
+ * "Rhizome > parent > name" for a page in a folder (/docs/backup).
+ */
+export function breadcrumb(name: string, path: string, parent?: { name: string; path: string }): Record<string, unknown> {
+  const trail = [{ name: "Rhizome", path: "/" }, ...(parent ? [parent] : []), { name, path }];
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Rhizome", item: `${SITE_URL}/` },
-      { "@type": "ListItem", position: 2, name, item: `${SITE_URL}${path}` },
-    ],
+    itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.name, item: `${SITE_URL}${t.path}` })),
   };
 }

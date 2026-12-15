@@ -32,16 +32,23 @@ interface Props {
   mainClass?: string;
   /** Sets data-no-banner on <body>: consent.js then shows no statistics banner. */
   noBanner?: boolean;
+  /** For a page below the top level (/docs/backup): the parent's breadcrumb name and path. */
+  crumbParent?: { name: string; path: string };
+  /** <link rel="alternate"> tags, e.g. the changelog's Atom feed (href relative to the site root). */
+  alternates?: { type: string; title: string; href: string }[];
 }
 
 const {
   title, description, path, current, og = {}, ogImage = { src: OG_IMAGE, alt: OG_IMAGE_ALT },
-  themeColor = true, jsonLd, crumb, mainClass, noBanner = false,
+  themeColor = true, jsonLd, crumb, mainClass, noBanner = false, crumbParent, alternates = [],
 } = Astro.props;
+// Links in the shell are relative, so the site also works below a base path. A page in a folder
+// (/docs/backup) prefixes them with "../" per level.
+const root = "../".repeat(Math.max(0, path.split("/").length - 2));
 const canonical = `${SITE_URL}${path}`;
 const ogTitle = og.title ?? title;
 const ogDescription = og.description ?? description;
-const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, path)] : [])]
+const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, path, crumbParent)] : [])]
   // "<" escaped so no string in the data can end the <script> element early.
   .map((block) => JSON.stringify(block).replace(/</g, "\\u003c"));
 ---
@@ -58,11 +65,11 @@ const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, p
 <meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
 </>}
 <link rel="canonical" href={canonical}>
-<link rel="icon" href="favicon.ico" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
-<link rel="icon" type="image/png" sizes="128x128" href="img/icon-128.png">
-<link rel="apple-touch-icon" href="img/icon-256.png">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href={`${root}favicon.ico`} sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href={`${root}img/icon-32.png`}>
+<link rel="icon" type="image/png" sizes="128x128" href={`${root}img/icon-128.png`}>
+<link rel="apple-touch-icon" href={`${root}img/icon-256.png`}>
+<link rel="manifest" href={`${root}manifest.webmanifest`}>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Rhizome">
 <meta property="og:title" content={ogTitle}>
@@ -79,21 +86,22 @@ const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, p
 <meta name="twitter:image" content={ogImage.src}>
 <meta name="twitter:image:alt" content={ogImage.alt}>
 {ld.map((json) => <script is:inline type="application/ld+json" set:html={json} />)}
-<link rel="stylesheet" href="style.css?v=14">
-<script is:inline src="site.js?v=2"></script>
-<script is:inline src="consent.js?v=1" defer></script>
+{alternates.map((alt) => <link rel="alternate" type={alt.type} title={alt.title} href={`${root}${alt.href}`}>)}
+<link rel="stylesheet" href={`${root}style.css?v=15`}>
+<script is:inline src={`${root}site.js?v=2`}></script>
+<script is:inline src={`${root}consent.js?v=2`} defer></script>
 </head>
 <body data-no-banner={noBanner ? "" : undefined}>
 <a class="skip-link" href="#main">Skip to content</a>
 
 <IconSprite />
 
-<SiteHeader current={current} />
+<SiteHeader current={current} root={root} />
 
 <main id="main" class={mainClass}>
 <slot />
 </main>
 
-<SiteFooter current={current} />
+<SiteFooter current={current} root={root} />
 </body>
 </html>

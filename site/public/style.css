@@ -891,3 +891,38 @@ table.maturity td:last-child { color: var(--muted); }
   .trust-list { grid-template-columns: 1fr; gap: var(--space-2); }
 }
 /* === end Hero + trust strip (AGENT-D) === */
+
+/* === Docs and changelog pages (AGENT-H): /docs, /docs/<slug>, /changelog, generated from the
+   repository's markdown. Tables scroll inside .table-wrap; code blocks scroll sideways. === */
+.doc { min-width: 0; overflow-wrap: break-word; }
+.doc h3 { margin-top: var(--space-5); }
+.doc h4 { font-size: 1rem; margin: var(--space-4) 0 var(--space-2); }
+.doc ul, .doc ol { padding-left: 1.3em; margin: 0 0 var(--space-4); }
+.doc pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-4);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  max-width: 100%;
+}
+.doc blockquote { margin: 0 0 var(--space-4); padding: var(--space-2) var(--space-4); border-left: 4px solid var(--border-strong); color: var(--muted); }
+.doc blockquote p:last-child { margin-bottom: 0; }
+.doc .table-wrap { margin: 0 0 var(--space-5); }
+.doc table code { overflow-wrap: anywhere; }
+.doc-crumb { font-size: 0.92rem; color: var(--muted); margin-bottom: var(--space-3); }
+.doc-source { max-width: 760px; margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--border); font-size: 0.92rem; color: var(--muted); }
+.doc-feed { font-size: 0.92rem; }
+.docs-toc { margin: var(--space-4) 0 var(--space-5); }
+.docs-toc ul { flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.docs-toc a { display: inline-flex; align-items: center; min-height: 44px; }
+.docs-index { padding: var(--space-5) 0 0; border-bottom: 0; }
+.docs-index h2 { font-size: 1.3rem; }
+.docs-list { list-style: none; margin: 0; padding: 0; }
+.changelog-entry { padding: 0; border-bottom: 0; }
+.changelog-entry .callout { margin-bottom: var(--space-4); }
+/* === end Docs and changelog pages (AGENT-H) === */

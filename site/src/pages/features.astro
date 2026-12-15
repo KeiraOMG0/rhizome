@@ -5,6 +5,7 @@ import FeatureCard from "../components/FeatureCard.astro";
 import Maturity from "../components/slots/Maturity.astro";
 import { FEATURE_GROUPS } from "../data/features";
 import { REPO, ogCard } from "../data/site";
+import { DOC_PAGES } from "../data/docs";
 
 // Phone screenshots: img/NAME.png (full size) with NAME-270.webp and NAME-540.webp.
 const SHOTS: { name: string; caption: string; alt: string }[] = [
@@ -16,7 +17,12 @@ const SHOTS: { name: string; caption: string; alt: string }[] = [
   { name: "rescue", caption: "Boot and rescue", alt: "Boot and rescue screen: kill switch off, reboot guard, installed root modules, and buttons to disable modules, undo the last rescue and turn on the kill switch." },
 ];
 
-// User guides in the repository's docs/ folder.
+// User guides in the repository's docs/ folder; docs with an on-site page (src/data/docs.ts) link
+// there, the others to GitHub.
+const docHref = (file: string) => {
+  const page = DOC_PAGES.find((p) => p.file === file);
+  return page ? `docs/${page.slug}` : `${REPO}/blob/master/docs/${file}`;
+};
 const DOC_GROUPS: { title: string; docs: { file: string; title: string; note: string }[] }[] = [
   {
     title: "Using Rhizome",
@@ -158,7 +164,7 @@ const DOC_GROUPS: { title: string; docs: { file: string; title: string; note: st
     <div class="section-head">
       <p class="kicker">documentation</p>
       <h2 id="docs-title">Docs</h2>
-      <p>Everything lives in the repository; the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/README.md">README</a> lists every CLI command and the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/CHANGELOG.md">CHANGELOG</a> every release.</p>
+      <p>Everything lives in the repository; the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/README.md">README</a> lists every CLI command and the <a href="changelog">changelog</a> every release. <a href="docs">All docs</a>, grouped.</p>
     </div>
     <div class="docs-groups">
       {DOC_GROUPS.map((group) => (
@@ -166,7 +172,7 @@ const DOC_GROUPS: { title: string; docs: { file: string; title: string; note: st
           <h3>{group.title}</h3>
           <ul>
             {group.docs.map((doc) => (
-              <li><a href={`${REPO}/blob/master/docs/${doc.file}`}><strong>{doc.title}</strong><span>{doc.note}</span></a></li>
+              <li><a href={docHref(doc.file)}><strong>{doc.title}</strong><span>{doc.note}</span></a></li>
             ))}
           </ul>
         </div>

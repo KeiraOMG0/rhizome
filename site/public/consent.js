@@ -63,7 +63,7 @@
     b.setAttribute("aria-label", "Statistics choice");
     b.innerHTML =
       '<p>Help improve Rhizome with <strong>anonymous visit statistics</strong>? Off unless you say yes; ' +
-      'no cookies, nothing sold or shared. <a href="privacy.html#statistics">What is counted</a></p>' +
+      'no cookies, nothing sold or shared. <a href="/privacy#statistics">What is counted</a></p>' +
       '<div class="consent-actions"><button type="button" class="btn btn-primary" data-v="yes">Yes, count my visit</button>' +
       '<button type="button" class="btn btn-ghost" data-v="no">No thanks</button></div>';
     b.addEventListener("click", function (e) {

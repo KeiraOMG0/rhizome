@@ -5,7 +5,8 @@ the same look as the landing page's card (apply_icon.og_card: palette, R-root ic
 
 Writes site/public/img/og-card.png (landing page) and og-<page>.png for every other page in
 PAGES. Each page passes its card to the layout as ogImage (src/pages/<page>.astro); keep the alt
-text there in step with the headline and subtitle here. The PNGs are reduced to a 128-colour
+text there in step with the headline and subtitle here. The docs card is shared by /docs and every
+/docs/<slug> page (DOCS_CARD_ALT in src/data/site.ts). The PNGs are reduced to a 128-colour
 palette, which keeps the text sharp at a fraction of the size.
 """
 import sys
@@ -27,6 +28,8 @@ PAGES = {
     "install": ("Install Rhizome", ["One-line installers and packages for Windows,", "macOS and Linux, and the phone module."], "rhizome install-module"),
     "safety": ("Safety", ["A capability check on every operation,", "no network listener, and rescue."], "rhizome rescue status"),
     "faq": ("FAQ", ["Root providers, Shizuku, no-root mode,", "unsigned installers, supported phones."], None),
+    "docs": ("Docs", ["Install, troubleshooting, backups, security,", "modules and the protocol."], "rhizome --help"),
+    "changelog": ("Changelog", ["Every release and what changed in it."], "rhizome update check"),
     "privacy": ("Privacy policy", ["No cookies. Visit statistics only if you opt in,", "kept as daily totals."], None),
     "terms": ("Terms of use", ["Free software under GPL-3.0,", "provided without warranty."], None),
 }

@@ -4,7 +4,8 @@
     python scripts/site_check.py --no-build   # check the existing site/dist/ only
 
 Installs the npm dependencies first (npm ci) when site/node_modules is missing.
-Checks every site/dist/*.html page:
+Checks every page in site/dist/ (site/dist/**/*.html; links are resolved relative to the page, so
+docs/backup.html linking "../install" means install.html):
   - tags balance, no duplicate ids
   - every internal link resolves: page links (clean URLs like "features" or "/features" map to
     features.html, as the server does) and #anchors on the same or the target page
@@ -24,13 +25,17 @@ Checks every site/dist/*.html page:
   - "On this page" lists (nav[aria-label*="On this page"]): every link's text equals the text of
     the heading it points to (the target itself, or the first heading inside the target)
   - the legacy-redirect table in public/site.js (old one-page /#ids) points at pages and anchors
-    that exist (LEGACY_PENDING lists targets another change adds later)
+    that exist
+  - changelog.xml (the releases' Atom feed) parses as XML and is an Atom feed whose every entry has
+    an id, title, updated date and a link to a /changelog#anchor that exists; sitemap.xml parses
 Then runs any generator in scripts/ named site_*.py (except this file) with --check, so generated
 regions (maturity table, version badge, sitemap) must be up to date.
 Exit code 0 when clean, 1 with a list of problems.
 """
 import json
+import posixpath
 import re
+import xml.etree.ElementTree as ET
 import shutil
 import subprocess
 import sys
@@ -46,8 +51,6 @@ DESC_MIN, DESC_MAX = 50, 170
 # Production origin (SITE_URL in site/src/data/site.ts); canonicals and the sitemap always use it.
 ORIGIN = "https://rhizome.idlesys.xyz/"
 DEV_STRINGS = ("localhost", "127.0.0.1", "rhizome-dev", ":8801", "__live", "__staging")
-# Legacy-redirect targets whose page does not exist yet (added by a later change).
-LEGACY_PENDING = {"/docs"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
         "path", "circle", "use", "rect", "line", "polyline", "polygon", "ellipse", "stop"}
 
@@ -152,22 +155,75 @@ class Page(HTMLParser):
 
 
 def target(href, here):
-    """Map an internal href to (page file name or None for same page, anchor) or None if external."""
+    """Map an internal href on page `here` (a path in dist/, e.g. "docs/backup.html") to
+    (file path in dist/, anchor), or None if external. Relative hrefs resolve against the page's
+    folder; clean URLs ("features", "../install") map to .html files as the server does
+    (features.html; docs/index.html for /docs, whose folder exists)."""
     if re.match(r"^[a-z]+:", href) or href.startswith("//"):
         return None
     path, _, anchor = href.partition("#")
     path = path.split("?")[0]
-    if path in ("", "."):
-        return here if path == "" else "index.html", anchor
-    if path.startswith("/"):
-        path = path[1:]
-    if path in ("", "./"):
+    if path == "":
+        return here, anchor
+    folder = path.endswith("/") or path.rsplit("/", 1)[-1] in (".", "..")
+    # The page's URL: docs/index.html is served as /docs (no trailing slash), so its links
+    # resolve against the site root like those of docs.html would.
+    url = here[: -len("/index.html")] if here.endswith("/index.html") else here
+    full = path[1:] if path.startswith("/") else posixpath.join(posixpath.dirname(url), path)
+    full = posixpath.normpath(full) if full else "."
+    if full == ".":
         return "index.html", anchor
-    if path.endswith("/"):
-        path += "index.html"
-    if "." not in path.rsplit("/", 1)[-1]:
-        path += ".html"
-    return path, anchor
+    if full.startswith(".."):
+        return full, anchor  # above the site root: reported as missing
+    if folder:
+        full += "/index.html"
+    elif "." not in full.rsplit("/", 1)[-1]:
+        # As the server does: x.html, or x/index.html when there is no x.html (/docs).
+        full += "/index.html" if not (SITE / (full + ".html")).exists() and (SITE / full / "index.html").exists() else ".html"
+    return full, anchor
+
+
+def check_feed(pages):
+    """changelog.xml: an Atom feed; every entry has id, title, updated, content and a link to an
+    existing /changelog#anchor; ids are unique. Returns a list of problems."""
+    out = []
+    a = "{http://www.w3.org/2005/Atom}"
+    try:
+        feed = ET.parse(SITE / "changelog.xml").getroot()
+    except (OSError, ET.ParseError):
+        return out  # reported by the XML parse check
+    if feed.tag != f"{a}feed":
+        return [f"changelog.xml: root element is {feed.tag}, not an Atom <feed>"]
+    for tag in ("id", "title", "updated"):
+        if not (feed.findtext(f"{a}{tag}") or "").strip():
+            out.append(f"changelog.xml: feed has no <{tag}>")
+    self_link = [l.get("href") for l in feed.findall(f"{a}link") if l.get("rel") == "self"]
+    if self_link != [ORIGIN + "changelog.xml"]:
+        out.append(f"changelog.xml: self link {self_link} is not {ORIGIN}changelog.xml")
+    entries = feed.findall(f"{a}entry")
+    if not entries:
+        out.append("changelog.xml: no entries")
+    ids = set()
+    for i, e in enumerate(entries, 1):
+        eid = (e.findtext(f"{a}id") or "").strip()
+        title = (e.findtext(f"{a}title") or "").strip()
+        where = f"changelog.xml: entry {i} ({title or eid or 'no title'})"
+        if not eid or eid in ids:
+            out.append(f"{where}: missing or repeated <id>")
+        ids.add(eid)
+        if not re.fullmatch(r"Rhizome v\d+\.\d+\.\d+.*", title):
+            out.append(f"{where}: title is not 'Rhizome vX.Y.Z'")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})", (e.findtext(f"{a}updated") or "").strip()):
+            out.append(f"{where}: <updated> is not an RFC 3339 date")
+        if not (e.findtext(f"{a}content") or "").strip():
+            out.append(f"{where}: no <content>")
+        links = [l.get("href") or "" for l in e.findall(f"{a}link")]
+        prefix = ORIGIN + "changelog#"
+        if len(links) != 1 or not links[0].startswith(prefix):
+            out.append(f"{where}: link {links} is not one {prefix}<anchor>")
+        elif "changelog.html" in pages and links[0][len(prefix):] not in pages["changelog.html"].ids:
+            out.append(f"{where}: link {links[0]}: no such id on changelog.html")
+    return out
 
 
 def build():
@@ -194,10 +250,10 @@ def main():
         return 1
     problems = []
     pages = {}
-    for f in sorted(SITE.glob("*.html")):
+    for f in sorted(SITE.rglob("*.html")):
         p = Page()
         p.feed(f.read_text(encoding="utf-8"))
-        pages[f.name] = p
+        pages[f.relative_to(SITE).as_posix()] = p
     for name, p in pages.items():
         e = problems.append
         for err in p.errors:
@@ -296,13 +352,17 @@ def main():
     if not legacy:
         problems.append("site.js: legacy-redirect table (legacy-redirects-start/end) not found")
     for old, new in legacy:
-        if new in LEGACY_PENDING and not (SITE / (new.strip("/") + ".html")).exists():
-            continue
         page, anchor = target(new, "index.html")
         if page not in pages:
             problems.append(f"site.js: legacy redirect #{old} -> {new}: no such page")
         elif anchor and anchor not in pages[page].ids:
             problems.append(f"site.js: legacy redirect #{old} -> {new}: no id {anchor!r} on {page}")
+    for name in ("sitemap.xml", "changelog.xml"):
+        try:
+            ET.parse(SITE / name)
+        except (OSError, ET.ParseError) as err:
+            problems.append(f"{name}: does not parse as XML: {err}")
+    problems += check_feed(pages)
     sm = (SITE / "sitemap.xml").read_text(encoding="utf-8")
     for loc in re.findall(r"<loc>([^<]*)</loc>", sm):
         if not loc.startswith(ORIGIN):
@@ -310,7 +370,7 @@ def main():
         if loc.endswith(".html"):
             problems.append(f"sitemap.xml: <loc> {loc!r} is not a clean URL (no .html)")
     locs = re.findall(r"<loc>https://rhizome\.idlesys\.xyz/([^<]*)</loc>", sm)
-    listed = {("index.html" if not l else (l if l.endswith(".html") else l.rstrip("/") + ".html")) for l in locs}
+    listed = {target("/" + l, "index.html")[0] for l in locs}
     for name in pages:
         if name != "404.html" and name not in listed:
             problems.append(f"sitemap.xml: {name} is not listed")
