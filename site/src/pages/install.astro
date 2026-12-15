@@ -3,6 +3,7 @@ import Layout from "../layouts/Layout.astro";
 import Cmd from "../components/Cmd.astro";
 import Status from "../components/Status.astro";
 import { VERSION } from "../data/site";
+import { PROVIDERS } from "../lib/readme";
 import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
 ---
 <Layout
@@ -196,9 +197,17 @@ import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
         <caption>Root provider support in v{VERSION}</caption>
         <thead><tr><th scope="col">Provider</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
         <tbody>
-          <tr><th scope="row">KernelSU <span class="sub">(incl. KernelSU Next)</span></th><td><Status kind="device" label="verified" /></td><td>Used daily on a Pixel 8 Pro, Android 16, SELinux enforcing.</td></tr>
-          <tr><th scope="row">Magisk</th><td><Status kind="wip" label="needs testing" /></td><td>Verified only on the Android emulator (Magisk 31.1); not yet tried on a real phone.</td></tr>
-          <tr><th scope="row">APatch</th><td><Status kind="wip" label="needs testing" /></td><td>Built from APatch's sources and documentation, never run.</td></tr>
+          {PROVIDERS.map((p) => {
+            const m = p.provider.match(/^(.*?)\s*(\(.*\))$/);
+            const detail = p.detail.replace(/^Needs testing\.\s*/i, "");
+            return (
+              <tr>
+                <th scope="row">{m ? <Fragment>{m[1]} <span class="sub">{m[2]}</span></Fragment> : p.provider}</th>
+                <td><Status kind={p.status === "verified" ? "device" : "wip"} label={p.status === "verified" ? "verified" : "needs testing"} /></td>
+                <td>{detail.endsWith(".") ? detail : detail + "."}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
