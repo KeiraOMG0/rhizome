@@ -22,7 +22,7 @@
 <meta property="og:image:height" content="256">
 <meta property="og:image:alt" content="The Rhizome icon: green roots on a dark square">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -85,7 +85,7 @@
     </div>
     <div class="terminal" role="group" aria-label="Example CLI session">
       <div class="terminal-bar"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span class="title">rhizome</span></div>
-<pre><code><span class="prompt">$ </span>rhizome devices
+<pre tabindex="0"><code><span class="prompt">$ </span>rhizome devices
 ID                Model         Android   Backend    State
 127.0.0.1:15555   Pixel 8 Pro   16        KernelSU   Online
 
@@ -384,11 +384,12 @@ Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: 0.14.0
       </div>
       <div class="callout callout-accent">
         <h3>Check that a download is genuine</h3>
-        <p>Compare its hash with the release's <code class="nb">SHA256SUMS.txt</code>:</p>
-<pre class="cmdline"><code>Get-FileHash rhizome-X.Y.Z-x64.msi        # Windows
-shasum -a 256 rhizome-X.Y.Z.pkg           # macOS, Linux</code></pre>
+        <p>Compare its hash with the release's <code class="nb">SHA256SUMS.txt</code>. On Windows, in PowerShell:</p>
+<pre class="cmdline"><code>Get-FileHash rhizome-X.Y.Z-x64.msi</code></pre>
+        <p>On macOS and Linux:</p>
+<pre class="cmdline"><code>shasum -a 256 rhizome-X.Y.Z.pkg</code></pre>
         <p>Every release asset also has a GitHub build attestation:</p>
-<pre class="cmdline"><code>gh attestation verify FILE --repo KeiraOMG0/rhizome</code></pre>
+<pre class="cmdline"><code>gh attestation verify FILE <span class="nowrap">--repo</span> KeiraOMG0/rhizome</code></pre>
       </div>
     </div>
     <p>No root? <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md">No-root mode</a> runs a reduced daemon as shell. Full details, uninstalling and silent installs: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md">INSTALL</a> and <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md">DESKTOP</a>.</p>

@@ -96,7 +96,7 @@ code {
   padding: 0.05em 0.35em;
   overflow-wrap: break-word;
 }
-code.nb { white-space: nowrap; }
+code.nb, .nowrap { white-space: nowrap; }
 pre code { background: none; border: 0; padding: 0; overflow-wrap: normal; }
 
 h1, h2, h3 { line-height: 1.2; margin: 0 0 var(--space-3); text-wrap: balance; }
@@ -128,6 +128,7 @@ p { margin: 0 0 var(--space-4); }
 .visually-hidden {
   position: absolute !important;
   width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0);
   white-space: nowrap;
 }
@@ -406,7 +407,7 @@ section { padding: var(--space-8) 0; border-bottom: 1px solid var(--border); scr
 
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: var(--space-4);
   margin: 0;
   padding: 0;
@@ -422,7 +423,7 @@ section { padding: var(--space-8) 0; border-bottom: 1px solid var(--border); scr
 /* Feature grid */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: var(--space-4);
   list-style: none;
   margin: 0;
@@ -436,6 +437,7 @@ section { padding: var(--space-8) 0; border-bottom: 1px solid var(--border); scr
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .card h3 { margin-bottom: var(--space-2); }
 .card p { color: var(--muted); font-size: 0.95rem; margin-bottom: var(--space-3); }
@@ -508,11 +510,10 @@ figcaption {
 /* Install */
 .install-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: var(--space-4);
   margin-bottom: var(--space-6);
 }
-@media (max-width: 400px) { .install-grid { grid-template-columns: 1fr; } }
 .install-card h3 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .install-card h3 .pill { font-weight: 400; }
 .install-card dl { margin: 0; }
@@ -521,15 +522,21 @@ figcaption {
 .install-card dd { margin: var(--space-1) 0 0; font-size: 0.95rem; }
 .install-card ul { margin: var(--space-2) 0 0; padding-left: 1.1em; color: var(--muted); font-size: 0.92rem; }
 
+/* Commands wrap instead of scrolling, so the whole line is visible in a narrow card; the copy
+   button (site.js) copies the exact text. */
 pre.cmdline {
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: var(--space-3) var(--space-4);
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 0.85rem;
   margin: var(--space-2) 0 0;
+  min-width: 0;
 }
+pre.cmdline code { overflow-wrap: anywhere; }
+pre.cmdline + p { margin-top: var(--space-3); }
 
 .callout {
   border: 1px solid var(--border-strong);
@@ -538,6 +545,7 @@ pre.cmdline {
   background: var(--surface);
   padding: var(--space-5);
   margin-bottom: var(--space-5);
+  min-width: 0;
 }
 .callout h3 { color: var(--text); }
 .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
@@ -547,10 +555,9 @@ pre.cmdline {
 
 .two-col {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: var(--space-5);
 }
-@media (max-width: 400px) { .two-col { grid-template-columns: 1fr; } }
 
 /* Table */
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
@@ -559,11 +566,20 @@ caption { text-align: left; padding: var(--space-3) var(--space-4); color: var(-
 th, td { text-align: left; padding: var(--space-3) var(--space-4); vertical-align: top; border-top: 1px solid var(--border); }
 thead th { font-size: 0.85rem; color: var(--muted); font-weight: 600; background: var(--bg-raised); }
 tbody th { font-weight: 650; white-space: nowrap; }
+@media (max-width: 560px) {
+  table { min-width: 0; }
+  tbody th { white-space: normal; }
+  th, td { padding: var(--space-3); }
+}
+@media (max-width: 400px) {
+  table { font-size: 0.875rem; }
+  th, td { padding: var(--space-3) var(--space-2); }
+}
 
 /* Docs */
 .docs-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: var(--space-5);
 }
 .docs-groups h3 { font-size: 0.95rem; font-family: var(--font-mono); color: var(--accent); }
