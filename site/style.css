@@ -190,7 +190,7 @@ p { margin: 0 0 var(--space-4); }
 /* Menu button (site.js adds the "js" class): on narrow screens the list folds into a panel under
    the header. Without JavaScript the full list stays visible as above. */
 .nav-toggle { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 880px) {
   .js .site-header { position: relative; }
   .js .site-nav { flex: 0 0 auto; margin-left: auto; }
   .js .nav-toggle {
@@ -632,6 +632,30 @@ tbody th { font-weight: 650; white-space: nowrap; }
   table { font-size: 0.875rem; }
   th, td { padding: var(--space-3) var(--space-2); }
 }
+
+/* What's new */
+.news {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.news li { border-left: 3px solid var(--accent); padding: var(--space-1) 0 var(--space-1) var(--space-4); color: var(--muted); }
+.news li strong { color: var(--text); display: block; }
+.pill-link { text-decoration: none; }
+.pill-link:hover { color: var(--accent-strong); border-color: var(--accent-strong); }
+
+/* FAQ */
+.faq {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: var(--space-5) var(--space-6);
+}
+.faq > div { border-top: 1px solid var(--border); padding-top: var(--space-4); min-width: 0; }
+.faq h3 { font-size: 1.05rem; }
+.faq p { color: var(--muted); margin: 0; }
 
 /* Docs */
 .docs-groups {
