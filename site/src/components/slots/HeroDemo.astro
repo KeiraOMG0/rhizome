@@ -55,3 +55,4 @@ const show = sources.length > 0 && poster !== undefined;
     <figcaption id="hero-demo-caption">{DEMO_CAPTION}</figcaption>
   </figure>
 <!-- /SLOT:hero-demo --></Fragment>}
+{!show && <Fragment set:html="<!-- SLOT:hero-demo TODO: no recording yet (asciinema cast or GIF/WebM). Add public/img/demo.webm and public/img/demo-poster.webp; this slot then renders the video. -->" />}

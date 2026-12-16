@@ -354,7 +354,8 @@ def main():
             if dev in text:
                 problems.append(f"{rel}: contains the development string {dev!r}")
         if f.suffix == ".html":
-            for m in re.finditer(r"TODO|FIXME", text):
+            # The one allowed marker: the empty hero-demo slot (an HTML comment, not visible).
+            for m in re.finditer(r"(?<!SLOT:hero-demo )TODO|FIXME", text):
                 problems.append(f"{rel}:{text.count(chr(10), 0, m.start()) + 1}: contains {m.group()!r}")
     js = (SITE / "site.js").read_text(encoding="utf-8")
     table = re.search(r"legacy-redirects-start(.*?)legacy-redirects-end", js, re.S)

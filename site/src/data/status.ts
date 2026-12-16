@@ -1,7 +1,8 @@
 // Test-status tiers ("how far is this tested"). The values come from README.md "## What works"
 // (parsed in src/lib/readme.ts): ✅ device, 🧪 emu, 🚧 wip. Always shown as words, never colour alone.
-// STATUS_LABELS is the only wording for a tier anywhere on the site: the maturity table and its
-// key, the feature cards, the provider table, the trust strip and FAQ answers that name a tier.
+// STATUS_LABELS is the wording for a tier on the site: the maturity table, the provider table, the
+// trust strip and FAQ answers that name a tier. The feature cards use STATUS_CARD_LABELS and the
+// key above the maturity table STATUS_KEY; both are defined here, nowhere else.
 export type StatusKind = "device" | "emu" | "wip";
 
 /** The one label per tier. Some README rows are computer-side (CLI platforms, installers, release
@@ -16,5 +17,12 @@ export const STATUS_LABELS: Record<StatusKind, string> = {
 export const STATUS_KEY: Record<StatusKind, string> = {
   device: "a real phone, or a real computer for the computer-side rows",
   emu: "the Android emulator, or CI and WSL for the computer-side rows; not yet on a real phone",
-  wip: "the code exists but has not been tried, or cannot be used yet",
+  wip: "not usable or tested yet",
+};
+
+/** The feature cards' status line: the same tiers, but a card says what it means for using it.
+ *  Only "wip" differs from STATUS_LABELS. */
+export const STATUS_CARD_LABELS: Record<StatusKind, string> = {
+  ...STATUS_LABELS,
+  wip: "Built, not usable yet",
 };
