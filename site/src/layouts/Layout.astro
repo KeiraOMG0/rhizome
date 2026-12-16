@@ -96,6 +96,8 @@ const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, p
 <meta name="twitter:image:alt" content={ogImage.alt}>
 {ld.map((json) => <script is:inline type="application/ld+json" set:html={json} />)}
 {alternates.map((alt) => <link rel="alternate" type={alt.type} title={alt.title} href={`${root}${alt.href}`}>)}
+<link rel="preload" href={`${root}fonts/Geist-Variable.woff2`} as="font" type="font/woff2" crossorigin>
+<link rel="preload" href={`${root}fonts/GeistMono-Variable.woff2`} as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href={`${root}style.css?v=${v("style.css")}`}>
 <script is:inline src={`${root}site.js?v=${v("site.js")}`}></script>
 <script is:inline src={`${root}consent.js?v=${v("consent.js")}`} defer></script>

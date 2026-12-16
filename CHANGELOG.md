@@ -20,7 +20,8 @@ New:
   against the release's SHA256SUMS.txt. Tested on Windows and Ubuntu (WSL); the .msi, .deb/.rpm and
   macOS .pkg paths are not run yet.
 - **Project website** (https://rhizome.idlesys.xyz), built with Astro from `site/` (TypeScript,
-  static pages, no JavaScript framework, no remote fonts or trackers; the only scripts are the
+  static pages, no JavaScript framework, no remote fonts or trackers; Geist fonts served from the
+  site itself, an animated root-network hero and typing terminal that stop under reduced motion; the only scripts are the
   small `site.js` and `consent.js`): a landing page plus Features, Install, Safety and FAQ pages,
   privacy policy and terms. One maturity table at `/features#maturity` and the root-provider
   table on `/install` are generated from the README's status tables at build time, the version
