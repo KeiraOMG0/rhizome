@@ -1,0 +1,23 @@
+---
+// One section of a page: its heading (and lead text) in the left column, its content in the right
+// one; on narrow screens they stack. `wide` puts the heading above full-width content (tables).
+interface Props {
+  id: string;
+  title: string;
+  /** id of the heading; default "<id>-title". */
+  titleId?: string;
+  wide?: boolean;
+}
+const { id, title, titleId = `${id}-title`, wide = false } = Astro.props;
+---
+<section id={id} class:list={["section", wide && "section-wide"]} aria-labelledby={titleId}>
+  <div class="wrap section-grid">
+    <div class="section-head">
+      <h2 id={titleId}>{title}</h2>
+      <slot name="lead" />
+    </div>
+    <div class="section-body">
+      <slot />
+    </div>
+  </div>
+</section>

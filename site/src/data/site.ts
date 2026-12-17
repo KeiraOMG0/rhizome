@@ -43,7 +43,7 @@ export const TAGLINE = "root-first Android device administration";
  */
 export const OG_IMAGE = `${SITE_URL}/img/og-card.png`;
 export const OG_IMAGE_ALT =
-  "Rhizome: manage a rooted Android phone with clear, permissioned commands, not shell scripts. A terminal line reads rhizome device info --json.";
+  "Rhizome: manage a rooted Android phone without shell scripts. A terminal line reads rhizome device info --json.";
 
 /** A page's own card, public/img/og-<page>.png; `alt` describes what the card shows. */
 export function ogCard(page: string, alt: string): { src: string; alt: string } {

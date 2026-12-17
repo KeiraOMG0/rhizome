@@ -163,10 +163,10 @@ development addresses or TODOs in the built pages. Old one-page links (`/#instal
 
 Look and motion: one stylesheet, `site/public/style.css` (tokens at the top, dark by default with a
 light theme from `prefers-color-scheme`), and the self-hosted Geist and Geist Mono variable fonts in
-`site/public/fonts/` (SIL OFL 1.1, licence beside them). `site.js` adds the landing page's animated
-root network (a canvas behind the hero), the hero terminal typing itself out, OS tabs on the quick
-start, scroll reveals and a pointer spotlight on cards. None of it runs when the visitor asks for
-reduced motion, and every page reads the same without JavaScript. Asset URLs carry a hash of the
+`site/public/fonts/` (SIL OFL 1.1, licence beside them). The layout is
+a heading column beside a content column (`Section.astro`), with thin lines instead of cards and no
+animation. `site.js` adds the phone menu, the operating-system tabs, copy buttons and the old-link
+redirects; every page reads the same without JavaScript. Asset URLs carry a hash of the
 file's content (`Layout.astro`), so a changed stylesheet or script is never served stale.
 
 The build fails when those sources change shape, when a feature card's status disagrees with its

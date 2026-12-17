@@ -50,8 +50,7 @@ def font(sz, bold=False):
 WHITE, GREEN, MUTED = (232, 238, 234), (60, 207, 114), (163, 177, 169)
 # The landing page's headline: lines of (text, colour) runs.
 HOME_HEADLINE = [[("Manage a rooted Android", WHITE)],
-                 [("phone with ", WHITE), ("clear, permissioned", GREEN)],
-                 [("commands", GREEN), (", not shell scripts.", WHITE)]]
+                 [("phone without shell scripts.", WHITE)]]
 FACTS = ["KernelSU · Magisk · APatch over stock adb", "Free software, GPL-3.0 · rhizome.idlesys.xyz"]
 
 

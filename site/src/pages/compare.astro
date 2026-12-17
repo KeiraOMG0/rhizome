@@ -1,5 +1,8 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import NextStep from "../components/NextStep.astro";
+import PageHead from "../components/PageHead.astro";
+import Section from "../components/Section.astro";
 import { REPO, VERSION_LABEL, ogCard } from "../data/site";
 import { STATUS_LABELS } from "../data/status";
 
@@ -124,27 +127,34 @@ const COLS: { key: keyof Omit<Row, "aspect">; label: string }[] = [
   ogImage={ogCard("compare", "Rhizome compared with adb shell scripts, Shizuku and root managers, and when to use which.")}
   crumb="Compare"
 >
-<section class="page-head" aria-labelledby="page-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h1 id="page-title">How Rhizome compares</h1>
-      <p>Rhizome is often mentioned next to adb shell scripts, Shizuku and root managers. They do different jobs, and Rhizome is used together with them rather than instead of them:</p>
-      <ul class="cmp-notes">
-        <li><strong>Root managers:</strong> Rhizome is not one. It runs on top of KernelSU, Magisk or APatch, is installed as a module through it, and needs one for full use.</li>
-        <li><strong>adb:</strong> Rhizome's computer side talks to the phone through the stock adb server and adbd; every <code class="nb">adb</code> command keeps working on its own.</li>
-        <li><strong>Shizuku:</strong> on a rooted phone, Rhizome can serve apps built on the Shizuku API itself and by default steps aside while the real Shizuku app or Sui runs (<a href={SHIZUKU}>details</a>; {lc(STATUS_LABELS.emu)} with a test client, not yet with real Shizuku apps). Without root, Rhizome's <a href={NOROOT}>no-root mode</a> can be started from a computer ({lc(STATUS_LABELS.emu)}) or through the Shizuku app ({lc(STATUS_LABELS.wip)}); it can do only what the shell user can, and apps get no access to it.</li>
-      </ul>
-    </div>
-  </div>
-</section>
+<PageHead title="How Rhizome compares">
+  <p>Rhizome, adb shell scripts, Shizuku and root managers do different jobs. Rhizome is used together with them rather than instead of them.</p>
+</PageHead>
 
-<section id="table" aria-labelledby="table-title">
-  <div class="wrap">
-    <h2 id="table-title" class="visually-hidden">Comparison table</h2>
+<Section id="which" title="When to use which">
+  <p slot="lead">These tools are not exclusive; many setups use several of them at once.</p>
+  <ul class="rows">
+    <li><h3>Rhizome</h3><p>On a rooted arm64 phone with Android 10 or newer, when you want typed commands with <code class="nb">--json</code> from a computer, a permission for every action, and backups, diagnostics and rescue in one tool, and you accept that it is early software that is still being tested (<a href="features#maturity">maturity</a>).</p></li>
+    <li><h3>Plain adb shell scripts</h3><p>For one-off commands, a phone without root, or a computer that has only platform-tools. Nothing needs to be installed on the phone.</p></li>
+    <li><h3>Shizuku</h3><p>When an app you want to use is built on the Shizuku API and the phone is not rooted, or you prefer not to give that app root.</p></li>
+    <li><h3>A root manager</h3><p>Whenever you want root at all: it provides <code class="nb">su</code> and the modules. Rhizome needs one for full use.</p></li>
+  </ul>
+</Section>
+
+<Section id="together" title="How they fit together">
+  <ul class="rows">
+    <li><h3>Root managers</h3><p>Rhizome is not one. It runs on top of KernelSU, Magisk or APatch, is installed as a module through it, and needs one for full use.</p></li>
+    <li><h3>adb</h3><p>Rhizome's computer side talks to the phone through the stock adb server and adbd; every <code class="nb">adb</code> command keeps working on its own.</p></li>
+    <li><h3>Shizuku</h3><p>On a rooted phone, Rhizome can serve apps built on the Shizuku API itself and by default steps aside while the real Shizuku app or Sui runs (<a href={SHIZUKU}>details</a>; {lc(STATUS_LABELS.emu)} with a test client, not yet with real Shizuku apps). Without root, Rhizome's <a href={NOROOT}>no-root mode</a> can be started from a computer ({lc(STATUS_LABELS.emu)}) or through the Shizuku app ({lc(STATUS_LABELS.wip)}); it can do only what the shell user can, and apps get no access to it.</p></li>
+  </ul>
+</Section>
+
+<Section id="table" title="Side by side" wide>
+  <p slot="lead">Every Rhizome entry names the document in the repository it comes from.</p>
     <div class="table-wrap compare-wrap">
       <!-- Explicit roles: the narrow-screen CSS changes the rows' display, which can drop table semantics. -->
       <table class="compare" role="table" aria-labelledby="compare-caption">
-        <caption id="compare-caption">Rhizome, plain adb shell scripts, Shizuku and root managers, compared by aspect. Every Rhizome entry names the document in the repository it comes from.</caption>
+        <caption id="compare-caption">Rhizome, plain adb shell scripts, Shizuku and root managers, compared by aspect.</caption>
         <thead role="rowgroup">
           <tr role="row"><th scope="col" role="columnheader">Aspect</th>{COLS.map((c) => <th scope="col" role="columnheader">{c.label}</th>)}</tr>
         </thead>
@@ -159,22 +169,6 @@ const COLS: { key: keyof Omit<Row, "aspect">; label: string }[] = [
       </table>
     </div>
     <p class="small cmp-sources">The adb, Shizuku and root-manager columns state general facts only; for details see each project's own documentation: <a href="https://developer.android.com/tools/adb">Android Debug Bridge</a>, <a href="https://shizuku.rikka.app/">Shizuku</a> (<a href="https://github.com/RikkaApps/Shizuku">source</a>), <a href="https://kernelsu.org/">KernelSU</a>, <a href="https://github.com/topjohnwu/Magisk">Magisk</a>, <a href="https://apatch.dev/">APatch</a>.</p>
-  </div>
-</section>
-
-<section id="which" class="alt" aria-labelledby="which-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="which-title">When to use which</h2>
-      <p>These tools are not exclusive; many setups use several of them at once.</p>
-    </div>
-    <ul class="cmp-which">
-      <li><h3>Plain adb shell scripts</h3><p>For one-off commands, a phone without root, or a computer that has only platform-tools. Nothing needs to be installed on the phone.</p></li>
-      <li><h3>Shizuku</h3><p>When an app you want to use is built on the Shizuku API and the phone is not rooted, or you prefer not to give that app root.</p></li>
-      <li><h3>A root manager</h3><p>Whenever you want root at all: it provides <code class="nb">su</code> and the modules. Rhizome needs one for full use.</p></li>
-      <li><h3>Rhizome</h3><p>On a rooted arm64 phone with Android 10 or newer, when you want typed commands with <code class="nb">--json</code> from a computer, a permission for every action, and backups, diagnostics and rescue in one tool, and you accept that it is early software that is still being tested (<a href="features#maturity">maturity</a>).</p></li>
-    </ul>
-    <p class="section-more"><a href="faq">FAQ</a> · <a href="safety">Safety</a> · <a href="install">Install</a></p>
-  </div>
-</section>
+</Section>
+<NextStep text="Ready to try it on your phone?" href="install" label="Install Rhizome" />
 </Layout>

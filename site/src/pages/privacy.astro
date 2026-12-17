@@ -1,5 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import Article from "../components/Article.astro";
 import { ogCard } from "../data/site";
 ---
 <Layout
@@ -10,10 +11,9 @@ import { ogCard } from "../data/site";
   ogImage={ogCard("privacy", "Rhizome privacy policy: no cookies; visit statistics only if you opt in, kept as daily totals.")}
   crumb="Privacy policy"
   themeColor={false}
-  mainClass="legal"
   noBanner
 >
-  <div class="wrap prose">
+  <Article>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated: 15 December 2026. Applies to the website <strong>rhizome.idlesys.xyz</strong>.</p>
 
@@ -83,7 +83,7 @@ import { ogCard } from "../data/site";
       advertisers, data brokers or anyone else. The operator may publish aggregate figures (for example
       "1,000 visits last month").</p>
 
-    <div class="callout stats-choice">
+    <div class="note stats-choice">
       <p>Statistics in this browser: <strong data-stats-state>off</strong></p>
       <p class="choice-buttons">
         <button type="button" class="btn btn-primary" data-stats-choice="yes" hidden>Turn on</button>
@@ -121,5 +121,5 @@ import { ogCard } from "../data/site";
       <a href="https://github.com/KeiraOMG0/rhizome/issues">GitHub</a>. Issues are public, so do not post
       personal information there; for a private matter, open an issue asking for a private way to get in
       touch.</p>
-  </div>
+  </Article>
 </Layout>

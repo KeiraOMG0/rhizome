@@ -11,13 +11,12 @@ const KINDS: StatusKind[] = ["device", "emu", "wip"];
 const doc = (file: string) => `${REPO}/blob/master/${file}`;
 ---
 <!-- SLOT:maturity -->
-    <p>Every row of the project's status table, as the <a href={doc("README.md#what-works")}>README</a> states it. The Status column says where each part was checked; the Details column keeps the README's own words, so a part that is only partly tested says which part.</p>
     <dl class="maturity-key">
       {KINDS.map((kind) => (
         <div><dt><Status kind={kind} /></dt><dd>{STATUS_KEY[kind]}</dd></div>
       ))}
     </dl>
-    <div class="table-wrap maturity-wrap">
+    <div class="table-wrap">
       <!-- Explicit roles: the narrow-screen CSS changes the rows' display, which can drop table semantics. -->
       <table class="maturity" role="table" aria-labelledby="maturity-caption">
         <caption id="maturity-caption">What works, generated from the README's status table ({WORKS.length} rows)</caption>
@@ -29,11 +28,11 @@ const doc = (file: string) => `${REPO}/blob/master/${file}`;
         </tbody>
       </table>
     </div>
-    <h3 class="maturity-sub">Front-ends</h3>
-    <ul class="maturity-fe">
-      <li><strong>rhizome CLI</strong>: the reference front-end; the <a href={doc("README.md#the-cli")}>README</a> lists its commands, and its platforms are in the Linux / macOS CLI row.</li>
-      <li><strong>Rhizome Desktop</strong>: every CLI command is reachable from the app except <code class="nb">shell</code> (the app has its own terminal) and <code class="nb">update install</code> (the app updates itself), each screen tried on the emulator and the read-only screens compared with the CLI on a real phone (<a href={doc("docs/DESKTOP.md#cli-command---screen-parity")}>desktop parity</a>).</li>
-      <li><strong>Manager app</strong>: covers every daemon feature, verified screen by screen on the emulator; changing actions need advanced mode (<a href={doc("docs/MANAGER_PARITY_CORE.md")}>parity: core</a>, <a href={doc("docs/MANAGER_PARITY_EXT.md")}>extensions</a>).</li>
+    <h3 class="sub-title">Front-ends</h3>
+    <ul class="rows">
+      <li><strong>rhizome CLI</strong><p>The reference front-end; the <a href={doc("README.md#the-cli")}>README</a> lists its commands, and its platforms are in the Linux / macOS CLI row.</p></li>
+      <li><strong>Rhizome Desktop</strong><p>Every CLI command is reachable from the app except <code class="nb">shell</code> (the app has its own terminal) and <code class="nb">update install</code> (the app updates itself), each screen tried on the emulator and the read-only screens compared with the CLI on a real phone (<a href={doc("docs/DESKTOP.md#cli-command---screen-parity")}>desktop parity</a>).</p></li>
+      <li><strong>Manager app</strong><p>Covers every daemon feature, verified screen by screen on the emulator; changing actions need advanced mode (<a href={doc("docs/MANAGER_PARITY_CORE.md")}>parity: core</a>, <a href={doc("docs/MANAGER_PARITY_EXT.md")}>extensions</a>).</p></li>
     </ul>
-    <p>Root providers have their own table on the <a href="install#providers">install page</a>.</p>
+    <p class="small">Root providers have their own table on the <a href="install#providers">install page</a>.</p>
 <!-- /SLOT:maturity -->

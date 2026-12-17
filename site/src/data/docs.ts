@@ -24,11 +24,40 @@ export const DOC_PAGES: { slug: string; file: string; description?: string }[] =
 ];
 
 /**
- * Index lines for docs whose opening paragraph does not describe the doc (the /docs index otherwise
- * uses the intro's first sentences; docs in DOC_PAGES use their description when they have one).
+ * Short names and index lines for the /docs index, for docs whose own title or opening paragraph
+ * is too long or does not describe the doc. Without an entry the index uses the doc's "# " title
+ * and its intro's first sentences (docs in DOC_PAGES use their description when they have one).
  */
-export const DOC_SUMMARIES: Record<string, string> = {
-  "ARCHITECTURE.md": "How Rhizome is built: the daemon, the protocol, capabilities, the host side and the decisions behind them.",
+export const DOC_INDEX: Record<string, { label?: string; summary?: string }> = {
+  "INSTALL.md": { label: "Install", summary: "Installers, one-liners and uninstalling, for the CLI and Rhizome Desktop." },
+  "ONBOARDING.md": { label: "First steps", summary: "The setup screen, the phone module and bug reports." },
+  "UPDATES.md": { summary: "An opt-in check for new releases, and updating the CLI with one command." },
+  "TROUBLESHOOTING.md": { summary: "When something does not connect: symptoms, fixes and where the logs are." },
+  "PROVIDERS.md": { label: "Root providers", summary: "KernelSU, Magisk and APatch, and the tester checklist." },
+  "NOROOT.md": { label: "No-root mode", summary: "A reduced daemon without root, as the adb shell user." },
+  "DESKTOP.md": { summary: "The desktop app: the CLI in a window." },
+  "MANAGER.md": { summary: "The app on the phone." },
+  "CAPABILITIES.md": { summary: "The full list. Each capability is detected at runtime by the daemon." },
+  "SETTINGS.md": { label: "Settings", summary: "The daemon's settings." },
+  "DIAGNOSTICS.md": { label: "Diagnostics", summary: "Device topics and where they come from." },
+  "PERFORMANCE.md": { label: "Performance", summary: "Snapshots, the live view and Perfetto traces." },
+  "BACKUP.md": { label: "Backup and restore", summary: "An app and its data in one .rzb file, and back." },
+  "RESCUE.md": { label: "Boot and rescue", summary: "What happened during a boot, and recovering from a bad module." },
+  "TERMINAL.md": { label: "Terminal", summary: "The advanced-tier shell, off by default." },
+  "SHIZUKU.md": { label: "Shizuku server", summary: "Shizuku apps through Rhizome." },
+  "MODULES.md": { label: "Plugin modules", summary: "Adding operations with an APK." },
+  "MODULE_AUTHORS.md": { label: "Writing a module", summary: "How to write, build, sign and publish one." },
+  "STORE.md": { summary: "Installing and updating modules from signed repositories." },
+  "SECURITY.md": { summary: "What Rhizome can and cannot do: access control, hardening and release signing." },
+  "ARCHITECTURE.md": { summary: "How Rhizome is built: the daemon, the protocol, capabilities, the host side and the decisions behind them." },
+  "PROTOCOL.md": { label: "Protocol", summary: "Framing, sessions and messages between the daemon and its clients." },
+  "DEVELOPMENT.md": { summary: "Prerequisites, building from source and running the tests." },
+  "CI.md": { label: "CI and releases", summary: "The GitHub Actions workflows and release automation." },
+  "TESTING_EMULATOR.md": { label: "Testing on the emulator", summary: "One Android emulator rig per root provider." },
+  "TESTING_MAGISK_EMULATOR.md": { label: "Testing Magisk on the emulator", summary: "Rooting the Android emulator with Magisk and testing that path end to end." },
+  "MANAGER_PARITY_CORE.md": { label: "Manager parity: core", summary: "Daemon operations and CLI commands, and the manager screen that offers each." },
+  "MANAGER_PARITY_EXT.md": { label: "Manager parity: extensions", summary: "The same for modules, store, backup, terminal, Shizuku, no-root mode and rescue." },
+  "ULTIMATE_ROOT_ECOSYSTEM_PROPOSAL.md": { label: "Original proposal", summary: "Historical: the design proposal that became Rhizome." },
 };
 
 /** The on-site path ("/docs/backup", "/changelog") of a repository file, or undefined. */

@@ -1,0 +1,14 @@
+---
+// The top of every page below the landing page: the <h1> and one short paragraph (the slot).
+interface Props {
+  title: string;
+  titleId?: string;
+}
+const { title, titleId = "page-title" } = Astro.props;
+---
+<div class="page-head">
+  <div class="wrap">
+    <h1 id={titleId}>{title}</h1>
+    <slot />
+  </div>
+</div>

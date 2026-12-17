@@ -1,4 +1,4 @@
-// The feature cards on the Features page, grouped as shown there.
+// The features on the Features page, grouped as shown there.
 // `desc` is HTML (it may contain <code class="nb">); `cmd` is plain text (escaped when rendered).
 // `status` is the card's one test status (see src/data/status.ts). It is hand-set but checked at
 // build time against README.md "## What works": `readme` names the README rows (their Area text,

@@ -1,22 +1,30 @@
 ---
-// SLOT quickstart-install (landing page, quick start step 1: install the CLI).
-// Only the one-line installer per OS; the full matrix and verification live on /install.
+// SLOT quickstart-install (landing page, step 1, and the top of /install): the one-line installer
+// per OS. site.js turns the three blocks into tabs; without it all three are shown.
 import Cmd from "../Cmd.astro";
-import { PS_CLI, SH_CLI } from "../install/commands";
+import { PS_CLI, SH_CLI, psWith, shWith } from "../install/commands";
+
+interface Props {
+  /** Also show the command that installs Rhizome Desktop. */
+  desktop?: boolean;
+}
+const { desktop = false } = Astro.props;
+const OS = [
+  { name: "Windows", where: "in PowerShell", cli: PS_CLI, app: psWith("-Desktop"), note: "runs the per-user installer" },
+  { name: "macOS", where: "in Terminal", cli: SH_CLI, app: shWith("--desktop"), note: "the .pkg" },
+  { name: "Linux", where: "in a terminal", cli: SH_CLI, app: shWith("--desktop"), note: ".deb, .rpm or AppImage" },
+];
 ---
 <!-- SLOT:quickstart-install -->
-        <div class="qs-os">
-          <p class="qs-os-label"><strong>Windows</strong>, in PowerShell:</p>
-          <Cmd cmd={PS_CLI} />
+        <div class="os-group">
+          {OS.map((os) => (
+            <div class="qs-os">
+              <p class="qs-os-label"><strong>{os.name}</strong></p>
+              <p class="cmd-label">{desktop ? "The CLI" : "Paste this"}, {os.where}</p>
+              <Cmd cmd={os.cli} />
+              {desktop && <p class="cmd-label">The CLI and Rhizome Desktop ({os.note})</p>}
+              {desktop && <Cmd cmd={os.app} />}
+            </div>
+          ))}
         </div>
-        <div class="qs-os">
-          <p class="qs-os-label"><strong>macOS</strong>, in Terminal:</p>
-          <Cmd cmd={SH_CLI} />
-        </div>
-        <div class="qs-os">
-          <p class="qs-os-label"><strong>Linux</strong>, in a terminal:</p>
-          <Cmd cmd={SH_CLI} />
-        </div>
-        <p class="small">The scripts take the newest release and check every download against its published checksums (<a href="install#verify">how to verify by hand</a>).</p>
-        <p class="small"><a href="install">All install options</a>: Rhizome Desktop, installers and plain files per OS, package managers and script options.</p>
 <!-- /SLOT:quickstart-install -->

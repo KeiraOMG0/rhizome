@@ -8,21 +8,44 @@ interface Props {
   root?: string;
 }
 const { current, root = "" } = Astro.props;
-const here = (key: PageKey) => (key === current ? "page" : undefined);
+
+const GROUPS: { title: string; links: { label: string; href: string; key?: PageKey }[] }[] = [
+  {
+    title: "Product",
+    links: [
+      { label: "Screenshots", href: `${root}screenshots`, key: "screenshots" },
+      { label: "Compare", href: `${root}compare`, key: "compare" },
+      { label: `Changelog: ${VERSION_LABEL}`, href: `${root}${CHANGELOG_PATH}`, key: "changelog" },
+    ],
+  },
+  {
+    title: "Project",
+    links: [
+      { label: "GitHub", href: REPO },
+      { label: "Releases", href: RELEASE_URL },
+      { label: "Issues", href: `${REPO}/issues` },
+    ],
+  },
+  {
+    title: "Help and legal",
+    links: [
+      { label: "Docs", href: `${root}docs`, key: "docs" },
+      { label: "Privacy", href: `${root}privacy`, key: "privacy" },
+      { label: "Terms", href: `${root}terms`, key: "terms" },
+    ],
+  },
+];
 ---
 <footer class="site-footer">
   <div class="wrap">
     <p>Rhizome is free software under the <a href={`${REPO}/blob/master/LICENSE`}>GNU General Public License v3.0</a> (or any later version). Copyright &copy; 2026 <a href="https://github.com/KeiraOMG0">KeiraOMG0</a>. No cookies, ads or third-party trackers; anonymous visit statistics only if you opt in (<a href={`${root}privacy`}>privacy</a>).</p>
-    <ul>
-      <li><a href={REPO}>GitHub</a></li>
-      <li><a href={RELEASE_URL}>Releases</a></li>
-      <li><a href={`${root}docs`} aria-current={here("docs")}>Docs</a></li>
-      <li><a href={`${root}screenshots`} aria-current={here("screenshots")}>Screenshots</a></li>
-      <li><a href={`${root}compare`} aria-current={here("compare")}>Compare</a></li>
-      <li><a href={`${root}${CHANGELOG_PATH}`}>Changelog: {VERSION_LABEL}</a></li>
-      <li><a href={`${REPO}/issues`}>Issues</a></li>
-      <li><a href={`${root}privacy`} aria-current={here("privacy")}>Privacy</a></li>
-      <li><a href={`${root}terms`} aria-current={here("terms")}>Terms</a></li>
-    </ul>
+    {GROUPS.map((group) => (
+      <div>
+        <p class="footer-title">{group.title}</p>
+        <ul>
+          {group.links.map((l) => <li><a href={l.href} aria-current={l.key && l.key === current ? "page" : undefined}>{l.label}</a></li>)}
+        </ul>
+      </div>
+    ))}
   </div>
 </footer>

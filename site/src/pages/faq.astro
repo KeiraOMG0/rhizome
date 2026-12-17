@@ -1,6 +1,7 @@
 ---
 import Layout from "../layouts/Layout.astro";
 import NextStep from "../components/NextStep.astro";
+import PageHead from "../components/PageHead.astro";
 import { ogCard } from "../data/site";
 import FaqItem from "../components/FaqItem.astro";
 import { FAQ } from "../data/faq";
@@ -38,12 +39,12 @@ const jsonLd = {
   crumb="FAQ"
   jsonLd={jsonLd}
 >
-<section id="faq" class="page-head" aria-labelledby="faq-title">
+<PageHead title="FAQ" titleId="faq-title">
+  <p>Short answers about what Rhizome is, what it needs and how safe it is.</p>
+</PageHead>
+<section id="faq" class="section" aria-labelledby="faq-title">
   <div class="wrap">
-    <div class="section-head">
-      <h1 id="faq-title">FAQ</h1>
-    </div>
-    <div class="faq">
+    <div class="rows faq faq-page">
       {FAQ.map((item) => <FaqItem item={item} level={2} />)}
     </div>
   </div>
