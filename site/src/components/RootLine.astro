@@ -1,0 +1,24 @@
+---
+// The site's one drawing: a root, in the stroke-and-node style of the Rhizome icon, that joins the
+// computer to the phone. Decorative; the text around it says the same. The horizontal and the
+// vertical version are both in the page and CSS shows one, so nothing is scripted.
+interface Props {
+  /** Drawn once when the page opens (not with reduced motion). */
+  draw?: boolean;
+}
+const { draw = false } = Astro.props;
+---
+<svg class:list={["root-line", "root-h", draw && "root-draw"]} viewBox="0 0 120 160" aria-hidden="true" focusable="false">
+  <path class="root-fine" pathLength="1" d="M44 73 C58 70 62 44 84 34"/>
+  <path class="root-fine" pathLength="1" d="M62 84 C74 96 72 122 94 132"/>
+  <path class="root-main" pathLength="1" d="M4 72 C36 68 48 80 66 86 S96 88 116 80"/>
+  <circle class="root-node" cx="5" cy="72" r="4.5"/><circle class="root-node" cx="115" cy="80" r="4.5"/>
+  <circle class="root-tip" cx="85" cy="33.5" r="2.5"/><circle class="root-tip" cx="95" cy="132.5" r="2.5"/>
+</svg>
+<svg class:list={["root-line", "root-v", draw && "root-draw"]} viewBox="0 0 160 88" aria-hidden="true" focusable="false">
+  <path class="root-fine" pathLength="1" d="M83 34 C92 42 116 40 124 54"/>
+  <path class="root-fine" pathLength="1" d="M76 48 C64 54 44 52 36 68"/>
+  <path class="root-main" pathLength="1" d="M80 4 C86 26 84 34 78 46 S74 68 80 84"/>
+  <circle class="root-node" cx="80" cy="5" r="4.5"/><circle class="root-node" cx="80" cy="83" r="4.5"/>
+  <circle class="root-tip" cx="124.5" cy="55" r="2.5"/><circle class="root-tip" cx="35.5" cy="69" r="2.5"/>
+</svg>

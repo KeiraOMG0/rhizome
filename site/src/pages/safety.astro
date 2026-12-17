@@ -1,6 +1,8 @@
 ---
 import Layout from "../layouts/Layout.astro";
 import NextStep from "../components/NextStep.astro";
+import PageHead from "../components/PageHead.astro";
+import Section from "../components/Section.astro";
 import { ogCard } from "../data/site";
 ---
 <Layout
@@ -11,47 +13,23 @@ import { ogCard } from "../data/site";
   ogImage={ogCard("safety", "Rhizome safety: a capability check on every operation, no network listener, and rescue. A terminal line reads rhizome rescue status.")}
   crumb="Safety"
 >
-<section class="page-head" aria-labelledby="page-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h1 id="page-title">Safety</h1>
-      <p>Full details and the reasoning are in <a href="docs/security">SECURITY</a> and <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/RESCUE.md">RESCUE</a>.</p>
-    </div>
-  </div>
-</section>
+<PageHead title="Safety">
+  <p>Rhizome runs as root, so what it can do is limited on purpose, and there is a way back when something goes wrong. It is still early software: back up your phone before you install it.</p>
+</PageHead>
 
-<section id="guard-rails" aria-labelledby="safety-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="safety-title">Root access with guard rails</h2>
-    </div>
-    <ul class="grid">
-      <li class="card">
-        <h3>Capability-gated</h3>
-        <p>Every operation sits behind a capability check. The daemon authorizes each connection itself from the peer's credentials: the adb host, root, the manager app (pinned certificate) or an app you granted. Any other app gets nothing.</p>
-      </li>
-      <li class="card">
-        <h3>No network listener</h3>
-        <p>The daemon listens on a local UNIX socket only, with no TCP listener on any interface. The computer side uses the adb server's transport and opens no listener either.</p>
-      </li>
-      <li class="card">
-        <h3>Dangerous means explicit</h3>
-        <p>Changing actions need an explicit request and an explicit flag such as <code class="nb">--confirm</code>. The manager's advanced mode is off by default; Rhizome Desktop shows the command in a dialog before passing the confirmation.</p>
-      </li>
-      <li class="card">
-        <h3>No arbitrary commands</h3>
-        <p>Only enumerated operations are dispatched. The one exception, the terminal, is off unless the daemon config enables it, never grantable to apps, and audited without recording keystrokes or output.</p>
-      </li>
-      <li class="card">
-        <h3>Boot safety</h3>
-        <p>The daemon starts in the non-blocking late_start stage, in the background, with a crash-loop guard (5 crashes in 60 s stop it until the next boot). The module never modifies <code class="nb">/system</code>.</p>
-      </li>
-      <li class="card" id="rescue">
-        <h3>Rescue</h3>
-        <p>Disable bad Rhizome or provider modules, undo exactly what rescue changed, or flip a kill switch, also when the daemon is down. Provider safe modes remain available.</p>
-      </li>
-    </ul>
-  </div>
-</section>
+<Section id="guard-rails" title="Root access with guard rails" titleId="safety-title">
+  <Fragment slot="lead">
+    <p>Full details and the reasoning:</p>
+    <p><a href="docs/security">Security</a><br><a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/RESCUE.md">Boot and rescue</a></p>
+  </Fragment>
+  <ul class="rows">
+    <li><h3>Capability-gated</h3><p>Every operation sits behind a capability check. The daemon authorizes each connection itself from the peer's credentials: the adb host, root, the manager app (pinned certificate) or an app you granted. Any other app gets nothing.</p></li>
+    <li><h3>No network listener</h3><p>The daemon listens on a local UNIX socket only, with no TCP listener on any interface. The computer side uses the adb server's transport and opens no listener either.</p></li>
+    <li><h3>Dangerous means explicit</h3><p>Changing actions need an explicit request and an explicit flag such as <code class="nb">--confirm</code>. The manager's advanced mode is off by default; Rhizome Desktop shows the command in a dialog before passing the confirmation.</p></li>
+    <li><h3>No arbitrary commands</h3><p>Only enumerated operations are dispatched. The one exception, the terminal, is off unless the daemon config enables it, never grantable to apps, and audited without recording keystrokes or output.</p></li>
+    <li><h3>Boot safety</h3><p>The daemon starts in the non-blocking late_start stage, in the background, with a crash-loop guard (5 crashes in 60 s stop it until the next boot). The module never modifies <code class="nb">/system</code>.</p></li>
+    <li id="rescue"><h3>Rescue</h3><p>Disable bad Rhizome or provider modules, undo exactly what rescue changed, or flip a kill switch, also when the daemon is down. Provider safe modes remain available.</p></li>
+  </ul>
+</Section>
 <NextStep text="Every step of the setup is listed, from the CLI on your computer to the module on the phone." href="install" label="See how it's installed" />
 </Layout>

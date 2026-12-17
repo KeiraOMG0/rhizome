@@ -1,10 +1,16 @@
 ---
 import Layout from "../layouts/Layout.astro";
 import Cmd from "../components/Cmd.astro";
+import NextStep from "../components/NextStep.astro";
+import PageHead from "../components/PageHead.astro";
+import Section from "../components/Section.astro";
+import QuickstartInstall from "../components/slots/QuickstartInstall.astro";
 import Status from "../components/Status.astro";
-import { VERSION, ogCard } from "../data/site";
+import { REPO, VERSION, ogCard } from "../data/site";
 import { PROVIDERS, providerKind } from "../lib/readme";
-import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
+import { shWith } from "../components/install/commands";
+
+const DOC = `${REPO}/blob/master/docs`;
 ---
 <Layout
   title="Install Rhizome: root-first Android device administration"
@@ -14,244 +20,166 @@ import { PS_CLI, SH_CLI, psWith, shWith } from "../components/install/commands";
   ogImage={ogCard("install", "Install Rhizome: one-line installers and packages for Windows, macOS and Linux, and the phone module. A terminal line reads rhizome install-module.")}
   crumb="Install"
 >
-<section class="page-head" aria-labelledby="page-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h1 id="page-title">Install Rhizome</h1>
-      <p>The <code class="nb">rhizome</code> CLI (and optionally Rhizome Desktop) goes on your computer, the root module and the manager app go on the phone. The computer also needs adb (Android platform-tools) with a running adb server. Back up your device before installing.</p>
-      <nav class="install-toc" aria-label="On this page">
-        <ol>
-          <li><a href="#oneline">One line, newest release, no admin or root</a></li>
-          <li><a href="#install">Installers and plain files for your computer</a></li>
-          <li><a href="#phone">Put Rhizome on the phone</a></li>
-          <li><a href="#providers">Which root providers it works with</a></li>
-          <li><a href="#verify">Unsigned installers and checking downloads</a></li>
-          <li><a href="#more">No root, and the full documentation</a></li>
-        </ol>
-      </nav>
-    </div>
-  </div>
-</section>
+<PageHead title="Install Rhizome">
+  <p>First the <code class="nb">rhizome</code> command line on your computer, then the module on your phone. You need adb (Android platform-tools) on the computer. Back up your phone before you start.</p>
+  <nav class="head-toc" aria-label="On this page">
+    <ol>
+      <li><a href="#oneline">On your computer</a></li>
+      <li><a href="#phone">On the phone</a></li>
+      <li><a href="#providers">Supported root providers</a></li>
+      <li><a href="#install">Installers and plain files</a></li>
+      <li><a href="#verify">Warnings and checking downloads</a></li>
+      <li><a href="#more">No root, and more</a></li>
+    </ol>
+  </nav>
+</PageHead>
 
-<section id="oneline" class="alt" aria-labelledby="oneline-title">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="kicker">quickest</p>
-      <h2 id="oneline-title">One line, newest release, no admin or root</h2>
-      <p>The scripts take the newest full release (or the newest pre-release while there is none) and check every download against its <code class="nb">SHA256SUMS.txt</code>. macOS and Linux use the same script.</p>
-    </div>
-    <div class="install-grid">
-      <div class="card install-card">
-        <h3>Windows <span class="pill">PowerShell</span></h3>
-        <dl>
-          <dt>The CLI</dt>
-          <dd><Cmd cmd={PS_CLI} /></dd>
-          <dt>With Rhizome Desktop (runs the per-user installer)</dt>
-          <dd><Cmd cmd={psWith("-Desktop")} /></dd>
-        </dl>
-      </div>
-      <div class="card install-card">
-        <h3>macOS <span class="pill">Terminal</span></h3>
-        <dl>
-          <dt>The CLI</dt>
-          <dd><Cmd cmd={SH_CLI} /></dd>
-          <dt>With Rhizome Desktop (the .pkg)</dt>
-          <dd><Cmd cmd={shWith("--desktop")} /></dd>
-        </dl>
-      </div>
-      <div class="card install-card">
-        <h3>Linux <span class="pill">sh</span></h3>
-        <dl>
-          <dt>The CLI</dt>
-          <dd><Cmd cmd={SH_CLI} /></dd>
-          <dt>With Rhizome Desktop (.deb, .rpm or AppImage)</dt>
-          <dd><Cmd cmd={shWith("--desktop")} /></dd>
-        </dl>
-      </div>
-    </div>
+<Section id="oneline" title="On your computer">
+  <p slot="lead">One line installs the newest release. The CLI needs no admin or root, and every download is checked against its <code class="nb">SHA256SUMS.txt</code>.</p>
+<QuickstartInstall desktop />
+  <p class="small">The script takes the newest full release, or the newest pre-release while there is none. macOS and Linux use the same script.</p>
+  <details class="more-details">
+    <summary>Script options</summary>
     <div class="table-wrap">
-      <table>
-        <caption>Script options: add them the same way as <code class="nb">-Desktop</code> / <code class="nb">--desktop</code> above</caption>
-        <thead><tr><th scope="col">Windows</th><th scope="col">macOS, Linux</th><th scope="col">What it does</th></tr></thead>
-        <tbody>
-          <tr><th scope="row"><code class="nb">-Desktop</code></th><td><code class="nb">--desktop</code></td><td>Also installs Rhizome Desktop.</td></tr>
-          <tr><th scope="row"><code class="nb">-Phone</code></th><td><code class="nb">--phone</code></td><td>Also downloads the phone files (root module zip, manager APK).</td></tr>
-          <tr><th scope="row"><code class="nb">-DownloadOnly</code></th><td><code class="nb">--download-only</code></td><td>Downloads and checks the files, installs nothing.</td></tr>
-          <tr><th scope="row"><code class="nb">-Version {VERSION}</code></th><td><code class="nb">--version {VERSION}</code></td><td>Picks that release instead of the newest.</td></tr>
+      <!-- Explicit roles: the narrow-screen CSS changes the rows' display, which can drop table semantics. -->
+      <table class="options" role="table">
+        <caption>Add them the same way as <code class="nb">-Desktop</code> / <code class="nb">--desktop</code> above</caption>
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Windows</th><th scope="col" role="columnheader">macOS, Linux</th><th scope="col" role="columnheader">What it does</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row"><th scope="row" role="rowheader"><code class="nb">-Desktop</code></th><td role="cell"><code class="nb">--desktop</code></td><td role="cell">Also installs Rhizome Desktop.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><code class="nb">-Phone</code></th><td role="cell"><code class="nb">--phone</code></td><td role="cell">Also downloads the phone files (root module zip, manager APK).</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><code class="nb">-DownloadOnly</code></th><td role="cell"><code class="nb">--download-only</code></td><td role="cell">Downloads and checks the files, installs nothing.</td></tr>
+          <tr role="row"><th scope="row" role="rowheader"><code class="nb">-Version {VERSION}</code></th><td role="cell"><code class="nb">--version {VERSION}</code></td><td role="cell">Picks that release instead of the newest.</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="install-note">Example, the CLI plus the phone files, on macOS or Linux:</p>
+    <p class="cmd-label">Example: the CLI plus the phone files, on macOS or Linux</p>
     <Cmd cmd={shWith("--phone")} />
-    <p class="small">More options (folder, AppImage, pre-releases): <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/UPDATES.md">all options</a>.</p>
-  </div>
-</section>
+    <p class="small">More options (folder, AppImage, pre-releases): <a href={`${DOC}/UPDATES.md`}>all options</a>.</p>
+  </details>
+</Section>
 
-<section id="install" aria-labelledby="install-title">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="kicker">or by hand</p>
-      <h2 id="install-title">Installers and plain files for your computer</h2>
-      <p>Installers and plain files are on the <a href="https://github.com/KeiraOMG0/rhizome/releases">releases page</a>; in file names below, <code class="nb">X.Y.Z</code> is the version. The installers are not signed: <a href="#unsigned">what your OS will say</a>.</p>
-    </div>
-    <div class="install-grid">
-      <div class="card install-card">
-        <h3>Windows <span class="pill">x64</span></h3>
-        <dl>
-          <dt>Installer</dt>
-          <dd><code>rhizome-X.Y.Z-x64.msi</code>: per user, no admin, adds <code class="nb">rhizome</code> to your PATH. The optional feature Rhizome Desktop (on by default) needs WebView2, part of Windows 11 and current Windows 10.</dd>
-          <dt>Plain files</dt>
-          <dd><code>rhizome-cli-windows-x64-vX.Y.Z.exe</code>, <code>rhizome-desktop-windows-x64-vX.Y.Z.exe</code></dd>
-        </dl>
-      </div>
-      <div class="card install-card">
-        <h3>macOS <span class="pill">Apple silicon, Intel</span></h3>
-        <dl>
-          <dt>Installer</dt>
-          <dd><code class="nb">rhizome-X.Y.Z.pkg</code> (universal): installs <code>/usr/local/bin/rhizome</code> (removed with <code>sudo rhizome-uninstall</code>) and, unless you untick it, Rhizome Desktop in <code>/Applications</code>.</dd>
-          <dt>Plain files</dt>
-          <dd><code>rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz</code></dd>
-          <dt>Note</dt>
-          <dd>Built and tested in CI, not yet run on a real Mac.</dd>
-        </dl>
-      </div>
-      <div class="card install-card">
-        <h3>Debian, Ubuntu <span class="pill">amd64, arm64</span></h3>
-        <dl>
-          <dt>CLI, in the folder with the download</dt>
-          <dd><Cmd cmd="sudo apt install ./rhizome_*_amd64.deb" /></dd>
-          <dt>Rhizome Desktop (needs WebKitGTK 4.1, apt installs it)</dt>
-          <dd><Cmd cmd="sudo apt install ./rhizome-desktop_*_amd64.deb" /></dd>
-          <dt>arm64</dt>
-          <dd><code>rhizome_X.Y.Z_arm64.deb</code>, <code>rhizome-desktop_X.Y.Z_arm64.deb</code></dd>
-        </dl>
-      </div>
-      <div class="card install-card">
-        <h3>Fedora, RHEL, openSUSE <span class="pill">x86_64, aarch64</span></h3>
-        <dl>
-          <dt>CLI, in the folder with the download</dt>
-          <dd><Cmd cmd="sudo dnf install ./rhizome-[0-9]*.x86_64.rpm" /></dd>
-          <dt>Rhizome Desktop</dt>
-          <dd><Cmd cmd="sudo dnf install ./rhizome-desktop-*.x86_64.rpm" /></dd>
-          <dt>aarch64</dt>
-          <dd><code>rhizome-X.Y.Z.aarch64.rpm</code>, <code>rhizome-desktop-X.Y.Z.aarch64.rpm</code></dd>
-        </dl>
-      </div>
-      <div class="card install-card">
-        <h3>Any Linux <span class="pill">x86_64, aarch64</span></h3>
-        <dl>
-          <dt>Rhizome Desktop as an AppImage (needs FUSE 2)</dt>
-          <dd><code>rhizome-desktop-linux-&lt;arch&gt;-vX.Y.Z.AppImage</code>: <code class="nb">chmod +x</code> it and run it.</dd>
-          <dt>Static CLI</dt>
-          <dd><code>rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz</code>, <code>rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz</code></dd>
-        </dl>
-      </div>
-    </div>
-  </div>
-</section>
+<Section id="phone" title="On the phone">
+  <p slot="lead">An arm64 phone with Android 10 or later and a <a href="#providers">root provider</a>, connected over adb.</p>
+  <p class="cmd-label">With the CLI installed, on your computer</p>
+  <Cmd cmd="rhizome install-module" />
+  <p class="small">Shows what is installed and what will be, and asks before rebooting; <code class="nb">--dry-run</code> only checks. It uses the module built into the CLI; <code class="nb">--download</code> or <code class="nb">--version</code> fetch one from GitHub.</p>
+  <h3 class="sub-title">Or without a computer</h3>
+  <ul class="rows">
+    <li><h4>Root module</h4><div><p><code>rhizome-module-vX.Y.Z.zip</code></p><p>Install it in KernelSU, Magisk or APatch, then reboot. It also installs the matching manager app after the reboot.</p></div></li>
+    <li><h4>Manager app</h4><div><p><code>rhizome-manager-vX.Y.Z.apk</code></p><p>Install it like any APK; it carries the module zip and offers it when the module is missing.</p></div></li>
+  </ul>
+  <p class="small">Both files are on the <a href={`${REPO}/releases`}>releases page</a>.</p>
+</Section>
 
-<section id="phone" class="alt" aria-labelledby="phone-title">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="kicker">phone</p>
-      <h2 id="phone-title">Put Rhizome on the phone</h2>
-      <p>An arm64 phone with Android 10 or later and a root provider (<a href="#providers">which ones</a>). Use one of the three ways below.</p>
-    </div>
-    <div class="install-grid">
-      <div class="card install-card">
-        <h3>From your computer <span class="pill">over adb</span></h3>
-        <dl>
-          <dt>With the CLI installed</dt>
-          <dd><Cmd cmd="rhizome install-module" />
-            <ul>
-              <li>Uses the module built into the CLI; <code class="nb">--download</code> or <code class="nb">--version</code> fetch one from GitHub.</li>
-              <li>Shows what is installed and what will be, asks before rebooting; <code class="nb">--dry-run</code> only checks.</li>
-            </ul></dd>
-        </dl>
-      </div>
-      <div class="card install-card">
-        <h3>Root module <span class="pill">arm64, Android 10+</span></h3>
-        <dl>
-          <dt>File</dt>
-          <dd><code>rhizome-module-vX.Y.Z.zip</code>: install it in KernelSU, Magisk or APatch, then reboot. It also installs the matching manager app after the reboot.</dd>
-        </dl>
-      </div>
-      <div class="card install-card">
-        <h3>Manager app <span class="pill">APK</span></h3>
-        <dl>
-          <dt>File</dt>
-          <dd><code>rhizome-manager-vX.Y.Z.apk</code>: install like any APK; it carries the module zip and offers it when the module is missing.</dd>
-        </dl>
-      </div>
-    </div>
+<Section id="providers" title="Supported root providers">
+  <p slot="lead">Rhizome runs on top of a root provider; it is never one itself. Reports from Magisk and APatch users are very welcome: <a href={`${DOC}/PROVIDERS.md#tester-checklist-magisk--apatch`}>tester checklist</a>.</p>
+  <div class="table-wrap">
+    <table class="providers" role="table">
+      <caption>Root provider support in v{VERSION}</caption>
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Provider</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Details</th></tr></thead>
+      <tbody role="rowgroup">
+        {PROVIDERS.map((p) => {
+          const m = p.provider.match(/^(.*?)\s*(\(.*\))$/);
+          const detail = p.detail.replace(/^Needs testing\.\s*/i, "");
+          return (
+            <tr role="row">
+              <th scope="row" role="rowheader">{m ? <Fragment>{m[1]} <span class="sub">{m[2]}</span></Fragment> : p.provider}</th>
+              <td role="cell"><Status kind={providerKind(p)} /></td>
+              <td role="cell">{detail.endsWith(".") ? detail : detail + "."}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   </div>
-</section>
+</Section>
 
-<section id="providers" aria-labelledby="providers-title">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="kicker">root providers</p>
-      <h2 id="providers-title">Which root providers it works with</h2>
-      <p>Rhizome runs on top of a root provider; it is never one itself. Reports from Magisk and APatch users are very welcome: the <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/PROVIDERS.md#tester-checklist-magisk--apatch">tester checklist</a> is in PROVIDERS.</p>
+<Section id="install" title="Installers and plain files">
+  <p slot="lead">If you would rather not run a script. Everything is on the <a href={`${REPO}/releases`}>releases page</a>; <code class="nb">X.Y.Z</code> is the version. The installers are not signed: <a href="#unsigned">what your OS will say</a>.</p>
+  <div class="os-group">
+    <div class="qs-os">
+      <p class="qs-os-label"><strong>Windows</strong></p>
+      <dl class="files">
+        <div><dt>Installer, x64</dt><dd><code>rhizome-X.Y.Z-x64.msi</code><p>Per user, no admin, adds <code class="nb">rhizome</code> to your PATH. The optional feature Rhizome Desktop (on by default) needs WebView2, part of Windows 11 and current Windows 10.</p></dd></div>
+        <div><dt>Plain files, x64</dt><dd><code>rhizome-cli-windows-x64-vX.Y.Z.exe</code><br><code>rhizome-desktop-windows-x64-vX.Y.Z.exe</code></dd></div>
+      </dl>
     </div>
-    <div class="table-wrap">
-      <table>
-        <caption>Root provider support in v{VERSION}</caption>
-        <thead><tr><th scope="col">Provider</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
-        <tbody>
-          {PROVIDERS.map((p) => {
-            const m = p.provider.match(/^(.*?)\s*(\(.*\))$/);
-            const detail = p.detail.replace(/^Needs testing\.\s*/i, "");
-            return (
-              <tr>
-                <th scope="row">{m ? <Fragment>{m[1]} <span class="sub">{m[2]}</span></Fragment> : p.provider}</th>
-                <td><Status kind={providerKind(p)} /></td>
-                <td>{detail.endsWith(".") ? detail : detail + "."}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div class="qs-os">
+      <p class="qs-os-label"><strong>macOS</strong></p>
+      <dl class="files">
+        <div><dt>Installer, universal</dt><dd><code>rhizome-X.Y.Z.pkg</code><p>Installs <code>/usr/local/bin/rhizome</code> (removed with <code>sudo rhizome-uninstall</code>) and, unless you untick it, Rhizome Desktop in <code>/Applications</code>.</p></dd></div>
+        <div><dt>Plain files</dt><dd><code>rhizome-cli-macos-aarch64-vX.Y.Z.tar.gz</code> (Apple silicon)<br><code>rhizome-cli-macos-x86_64-vX.Y.Z.tar.gz</code> (Intel)</dd></div>
+        <div><dt>Note</dt><dd>Built and tested in CI, not yet run on a real Mac.</dd></div>
+      </dl>
+    </div>
+    <div class="qs-os">
+      <p class="qs-os-label"><strong>Debian, Ubuntu</strong></p>
+      <p class="cmd-label">CLI, in the folder with the download</p>
+      <Cmd cmd="sudo apt install ./rhizome_*_amd64.deb" />
+      <p class="cmd-label">Rhizome Desktop (needs WebKitGTK 4.1, apt installs it)</p>
+      <Cmd cmd="sudo apt install ./rhizome-desktop_*_amd64.deb" />
+      <p class="small">On arm64: <code>rhizome_X.Y.Z_arm64.deb</code> and <code>rhizome-desktop_X.Y.Z_arm64.deb</code>.</p>
+    </div>
+    <div class="qs-os">
+      <p class="qs-os-label"><strong>Fedora, RHEL, openSUSE</strong></p>
+      <p class="cmd-label">CLI, in the folder with the download</p>
+      <Cmd cmd="sudo dnf install ./rhizome-[0-9]*.x86_64.rpm" />
+      <p class="cmd-label">Rhizome Desktop</p>
+      <Cmd cmd="sudo dnf install ./rhizome-desktop-*.x86_64.rpm" />
+      <p class="small">On aarch64: <code>rhizome-X.Y.Z.aarch64.rpm</code> and <code>rhizome-desktop-X.Y.Z.aarch64.rpm</code>.</p>
+    </div>
+    <div class="qs-os">
+      <p class="qs-os-label"><strong>Any Linux</strong></p>
+      <dl class="files">
+        <div><dt>Rhizome Desktop</dt><dd><code>rhizome-desktop-linux-&lt;arch&gt;-vX.Y.Z.AppImage</code><p>Needs FUSE 2. <code class="nb">chmod +x</code> it and run it.</p></dd></div>
+        <div><dt>Static CLI</dt><dd><code>rhizome-cli-linux-x86_64-vX.Y.Z.tar.gz</code><br><code>rhizome-cli-linux-aarch64-vX.Y.Z.tar.gz</code></dd></div>
+      </dl>
     </div>
   </div>
-</section>
+</Section>
 
-<section id="verify" class="alt" aria-labelledby="verify-title">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="kicker">verify</p>
-      <h2 id="verify-title">Unsigned installers and checking downloads</h2>
+<Section id="verify" title="Warnings and checking downloads">
+  <p slot="lead">Rhizome is an independent open-source project and code-signing certificates cost money, so the installers and apps are <strong>not signed</strong>.</p>
+  <div id="unsigned">
+    <h3 class="sub-title">What your OS will say</h3>
+    <ul class="rows">
+      <li><h4>Windows</h4><p>"Windows protected your PC": choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p></li>
+      <li><h4>macOS</h4><p>The developer can't be verified: right-click the file and choose <strong>Open</strong>, or on macOS 15 and later use <strong>System Settings &rsaquo; Privacy &amp; Security &rsaquo; Open Anyway</strong>.</p></li>
+    </ul>
+  </div>
+  <h3 class="sub-title">Check that a download is genuine</h3>
+  <p>The one-line scripts compare checksums for you. By hand, download the release's <code class="nb">SHA256SUMS.txt</code> next to your files. Every release asset also has a GitHub build attestation, checked with the <a href="https://cli.github.com/">GitHub CLI</a>.</p>
+  <div class="os-group">
+    <div class="qs-os">
+      <p class="qs-os-label"><strong>Windows</strong></p>
+      <p class="cmd-label">Compare the checksums, in PowerShell</p>
+      <Cmd>Get-FileHash .\rhizome-*; Get-Content .\SHA256SUMS.txt</Cmd>
+      <p class="cmd-label">Check the attestation</p>
+      <Cmd cmd="Get-ChildItem rhizome-* | ForEach-Object { gh attestation verify $_.FullName --repo KeiraOMG0/rhizome }" />
     </div>
-    <div class="two-col">
-      <div class="callout" id="unsigned">
-        <h3>Why your OS warns about the installers</h3>
-        <p>Rhizome is an independent open-source project and code-signing certificates cost money, so the installers and apps are <strong>not signed</strong>.</p>
-        <ul>
-          <li><strong>Windows</strong> shows "Windows protected your PC": choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
-          <li><strong>macOS</strong> says the developer can't be verified: right-click the file and choose <strong>Open</strong>, or on macOS 15 and later use <strong>System Settings &rsaquo; Privacy &amp; Security &rsaquo; Open Anyway</strong>.</li>
-        </ul>
-      </div>
-      <div class="callout callout-accent">
-        <h3>Check that a download is genuine</h3>
-        <p>The one-line scripts do this for you. By hand, download the release's <code class="nb">SHA256SUMS.txt</code> next to your files and compare. On Windows, in PowerShell:</p>
-<Cmd>Get-FileHash .\rhizome-*; Get-Content .\SHA256SUMS.txt</Cmd>
-        <p>On Linux (checks every file you downloaded):</p>
-<Cmd cmd="sha256sum -c --ignore-missing SHA256SUMS.txt" />
-        <p>On macOS:</p>
-<Cmd cmd="shasum -a 256 rhizome-*; cat SHA256SUMS.txt" />
-        <p>Every release asset also has a GitHub build attestation, checked with the <a href="https://cli.github.com/">GitHub CLI</a>. On Windows, in PowerShell:</p>
-<Cmd cmd="Get-ChildItem rhizome-* | ForEach-Object { gh attestation verify $_.FullName --repo KeiraOMG0/rhizome }" />
-        <p>On Linux and macOS:</p>
-<Cmd cmd={'for f in rhizome-*; do gh attestation verify "$f" --repo KeiraOMG0/rhizome; done'} />
-      </div>
+    <div class="qs-os">
+      <p class="qs-os-label"><strong>macOS</strong></p>
+      <p class="cmd-label">Compare the checksums</p>
+      <Cmd cmd="shasum -a 256 rhizome-*; cat SHA256SUMS.txt" />
+      <p class="cmd-label">Check the attestation</p>
+      <Cmd cmd={'for f in rhizome-*; do gh attestation verify "$f" --repo KeiraOMG0/rhizome; done'} />
+    </div>
+    <div class="qs-os">
+      <p class="qs-os-label"><strong>Linux</strong></p>
+      <p class="cmd-label">Check every file you downloaded</p>
+      <Cmd cmd="sha256sum -c --ignore-missing SHA256SUMS.txt" />
+      <p class="cmd-label">Check the attestation</p>
+      <Cmd cmd={'for f in rhizome-*; do gh attestation verify "$f" --repo KeiraOMG0/rhizome; done'} />
     </div>
   </div>
-</section>
+</Section>
 
-<section id="more" class="compact" aria-labelledby="more-title">
-  <div class="wrap">
-    <h2 id="more-title">No root, and the full documentation</h2>
-    <p>No root? <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/NOROOT.md">No-root mode</a> runs a reduced daemon as shell. Full details, uninstalling and silent installs: <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/INSTALL.md">INSTALL</a> and <a href="https://github.com/KeiraOMG0/rhizome/blob/master/docs/DESKTOP.md">DESKTOP</a>.</p>
-  </div>
-</section>
+<Section id="more" title="No root, and more">
+  <ul class="rows">
+    <li><h3>No root?</h3><p><a href={`${DOC}/NOROOT.md`}>No-root mode</a> runs a reduced daemon as shell.</p></li>
+    <li><h3>Full details</h3><p>Uninstalling and silent installs: <a href={`${DOC}/INSTALL.md`}>install guide</a>. The desktop app: <a href={`${DOC}/DESKTOP.md`}>Rhizome Desktop</a>.</p></li>
+  </ul>
+</Section>
+<NextStep text="Installed, but the phone does not connect?" href="docs/troubleshooting" label="Troubleshooting" />
 </Layout>

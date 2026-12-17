@@ -1,0 +1,22 @@
+---
+// A long text page (docs, changelog, privacy, terms): the "On this page" list in the left column,
+// the text in the right one. The list is made from the <h2 id="..."> headings in the slot.
+import Toc from "./Toc.astro";
+
+const html = await Astro.slots.render("default");
+const text = (s: string) =>
+  s.replace(/<[^>]+>/g, "")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ").trim();
+const items = [...html.matchAll(/<h2 id="([^"]+)"[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => ({ id: m[1]!, text: text(m[2]!) }));
+---
+<div class="wrap article-grid">
+  <div class="article-side">{items.length > 2 && <Toc items={items} />}</div>
+  <div class="article-body">
+    <slot name="before" />
+    <div class="prose" set:html={html} />
+    <slot name="after" />
+  </div>
+</div>

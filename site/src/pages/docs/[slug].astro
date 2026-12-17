@@ -5,6 +5,7 @@
 import type { GetStaticPaths } from "astro";
 import { getEntry } from "astro:content";
 import Layout from "../../layouts/Layout.astro";
+import Article from "../../components/Article.astro";
 import { DOC_PAGES } from "../../data/docs";
 import { DOCS_CARD_ALT, REPO, TAGLINE, ogCard } from "../../data/site";
 import { DOCS, docDescription } from "../../lib/docs";
@@ -31,15 +32,12 @@ const html = adaptRepoHtml(rendered, source, path);
   ogImage={ogCard("docs", DOCS_CARD_ALT)}
   crumb={doc.title}
   crumbParent={{ name: "Docs", path: "/docs" }}
-  mainClass="legal"
 >
-  <div class="wrap">
-    <p class="doc-crumb"><a href="../docs">Docs</a> <span aria-hidden="true">/</span> {doc.title}</p>
-    <article class="prose doc" set:html={html} />
-    <footer class="doc-source">
-      <p>Source: <a href={`${REPO}/blob/master/${source}`}>{source} on GitHub</a>.
-        <a href={`${REPO}/edit/master/${source}`}>Suggest an edit</a> or see the
-        <a href={`${REPO}/commits/master/${source}`}>history</a>.</p>
-    </footer>
-  </div>
+  <Article>
+    <p slot="before" class="doc-crumb"><a href="../docs">Docs</a> <span aria-hidden="true">/</span> {doc.title}</p>
+    <Fragment set:html={html} />
+    <p slot="after" class="doc-source">Source: <a href={`${REPO}/blob/master/${source}`}>{source} on GitHub</a>.
+      <a href={`${REPO}/edit/master/${source}`}>Suggest an edit</a> or see the
+      <a href={`${REPO}/commits/master/${source}`}>history</a>.</p>
+  </Article>
 </Layout>

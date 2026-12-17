@@ -1,0 +1,25 @@
+---
+// SLOT fit (landing page, "Will it work with your phone?"): the requirements, with how far each
+// root provider is tested. The provider lines come from README.md "## Root provider support" at
+// build time (src/lib/readme.ts), so they follow the README.
+import Status from "../Status.astro";
+import { PROVIDERS, providerKind } from "../../lib/readme";
+---
+<!-- SLOT:fit -->
+<dl class="spec">
+  <div><dt>Phone</dt><dd>arm64, with Android 10 or newer</dd></div>
+  <div>
+    <dt>Root</dt>
+    <dd>
+      <ul class="spec-list">
+        {PROVIDERS.map((p) => (
+          <li><span>{p.provider.replace(/\s*\(.*\)\s*$/, "")}</span> <Status kind={providerKind(p)} /></li>
+        ))}
+      </ul>
+      <p class="small"><a href="install#providers">What was tested on each</a></p>
+    </dd>
+  </div>
+  <div><dt>No root</dt><dd>A reduced <a href="faq#faq-noroot">no-root mode</a> that stops at the next reboot</dd></div>
+  <div><dt>Computer</dt><dd>Windows, macOS or Linux with adb (Android platform-tools)</dd></div>
+</dl>
+<!-- /SLOT:fit -->

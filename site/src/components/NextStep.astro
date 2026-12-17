@@ -1,7 +1,6 @@
 ---
-// A page's closing call to action: one sentence and one button to the next page to read.
-// Used at the bottom of /features, /safety and /faq. `href` is relative to the site root, like
-// every internal link in the pages.
+// A page's closing line: one sentence and one button to the next page to read. `href` is relative
+// to the site root, like every internal link in the pages.
 interface Props {
   href: string;
   label: string;
@@ -10,7 +9,7 @@ interface Props {
 const { href, label, text } = Astro.props;
 ---
 <section class="next-step" aria-label="Next step">
-  <div class="wrap next-step-row">
+  <div class="wrap">
     <p>{text}</p>
     <a class="btn btn-primary" href={href}>{label}</a>
   </div>

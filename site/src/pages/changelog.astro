@@ -3,6 +3,7 @@
 // GitHub anchor as id, so links like /changelog#v0140-2026-12-15 work; the Unreleased section is
 // marked as such. The Atom feed of the releases is /changelog.xml.
 import Layout from "../layouts/Layout.astro";
+import Article from "../components/Article.astro";
 import { CHANGELOG_FEED, REPO, ogCard } from "../data/site";
 import { loadChangelog } from "../lib/changelog";
 
@@ -15,27 +16,19 @@ const { head, sections } = await loadChangelog();
   current="changelog"
   ogImage={ogCard("changelog", "Rhizome changelog: every release and what changed in it.")}
   crumb="Changelog"
-  mainClass="legal"
   alternates={[{ type: "application/atom+xml", title: "Rhizome releases", href: CHANGELOG_FEED }]}
 >
-  <div class="wrap">
-    <div class="prose doc" set:html={head} />
-    <p class="doc-feed"><a href={CHANGELOG_FEED}>Atom feed of releases</a> (new versions in your feed reader).</p>
-    <nav class="legal-nav docs-toc" aria-label="On this page">
-      <ul>
-        {sections.map((s) => <li><a href={`#${s.id}`}>{s.heading}</a></li>)}
-      </ul>
-    </nav>
+  <Article>
+    <div set:html={head} />
+    <p class="small"><a href={CHANGELOG_FEED}>Atom feed of releases</a> (new versions in your feed reader).</p>
     {sections.map((s) => (
-      <section class="prose doc changelog-entry" aria-labelledby={s.id}>
+      <section class="changelog-entry" aria-labelledby={s.id}>
         <h2 id={s.id}>{s.heading}</h2>
-        {!s.version && <p class="callout callout-accent"><strong>Not released yet.</strong> These changes are on the master branch and ship with the next version; the downloads on the <a href={`${REPO}/releases`}>releases page</a> do not include them.</p>}
+        {!s.version && <p class="note"><strong>Not released yet.</strong> These changes are on the master branch and ship with the next version; the downloads on the <a href={`${REPO}/releases`}>releases page</a> do not include them.</p>}
         <Fragment set:html={s.html} />
       </section>
     ))}
-    <footer class="doc-source">
-      <p>Source: <a href={`${REPO}/blob/master/CHANGELOG.md`}>CHANGELOG.md on GitHub</a>.
-        <a href={`${REPO}/commits/master/CHANGELOG.md`}>History</a>.</p>
-    </footer>
-  </div>
+    <p slot="after" class="doc-source">Source: <a href={`${REPO}/blob/master/CHANGELOG.md`}>CHANGELOG.md on GitHub</a>.
+      <a href={`${REPO}/commits/master/CHANGELOG.md`}>History</a>.</p>
+  </Article>
 </Layout>

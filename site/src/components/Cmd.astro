@@ -1,9 +1,11 @@
 ---
 // A copyable command block: site.js adds a "Copy" button to every pre.cmdline.
-// Pass the command as `cmd` (escaped for you) or as children when it needs markup.
+// Pass the command as `cmd` (escaped for you) or as children when it needs markup. Short words
+// and options ("--desktop", "install-module") never break at their hyphen when the line wraps.
 interface Props {
   cmd?: string;
 }
 const { cmd } = Astro.props;
+const words = cmd?.split(/( +)/) ?? [];
 ---
-<pre class="cmdline"><code>{cmd}<slot /></code></pre>
+<pre class="cmdline"><code>{words.map((w) => (w.includes("-") && w.length <= 20 ? <span class="nowrap">{w}</span> : w))}<slot /></code></pre>

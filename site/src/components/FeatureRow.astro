@@ -1,6 +1,7 @@
 ---
-// One feature card on the Features page (data in src/data/features.ts). Its single status line
-// links to the maturity table, where the README's own wording for the row is shown.
+// One feature on the Features page (data in src/data/features.ts): name and test status on the
+// left, what it does and an example command on the right. The maturity table further down the page
+// has the README's own wording for each status.
 import Status from "./Status.astro";
 import { STATUS_CARD_LABELS } from "../data/status";
 import type { Feature } from "../data/features";
@@ -14,9 +15,13 @@ const { title, desc, cmd, status, readme } = Astro.props.feature;
 const limited = readme.some((area) => worksRow(area).qualified);
 const label = STATUS_CARD_LABELS[status] + (limited && status !== "wip" ? ", with limits" : "");
 ---
-<li class="card">
-  <h4>{title}</h4>
-  <p set:html={desc} />
-  <p class="cmd">{cmd}</p>
-  <Status kind={status} label={label} href="#maturity" more="details" />
+<li>
+  <div>
+    <h4>{title}</h4>
+    <Status kind={status} label={label} />
+  </div>
+  <div>
+    <p set:html={desc} />
+    <p class="cmd">{cmd}</p>
+  </div>
 </li>

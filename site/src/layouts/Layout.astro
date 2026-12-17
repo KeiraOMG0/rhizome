@@ -37,8 +37,6 @@ interface Props {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   /** Adds a schema.org BreadcrumbList "Rhizome > crumb" for this page. */
   crumb?: string;
-  /** Class on <main>. */
-  mainClass?: string;
   /** Sets data-no-banner on <body>: consent.js then shows no statistics banner. */
   noBanner?: boolean;
   /** For a page below the top level (/docs/backup): the parent's breadcrumb name and path. */
@@ -49,7 +47,7 @@ interface Props {
 
 const {
   title, description, path, current, og = {}, ogImage = { src: OG_IMAGE, alt: OG_IMAGE_ALT },
-  themeColor = true, jsonLd, crumb, mainClass, noBanner = false, crumbParent, alternates = [],
+  themeColor = true, jsonLd, crumb, noBanner = false, crumbParent, alternates = [],
 } = Astro.props;
 // Links in the shell are relative, so the site also works below a base path. A page in a folder
 // (/docs/backup) prefixes them with "../" per level.
@@ -71,7 +69,7 @@ const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, p
 <meta name="color-scheme" content="dark light">
 {themeColor && <>
 <meta name="theme-color" content="#0a0d0c" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#fcfdfc" media="(prefers-color-scheme: light)">
 </>}
 <link rel="canonical" href={canonical}>
 <link rel="icon" href={`${root}favicon.ico`} sizes="any">
@@ -109,7 +107,7 @@ const ld = [...(jsonLd ? [jsonLd].flat() : []), ...(crumb ? [breadcrumb(crumb, p
 
 <SiteHeader current={current} root={root} />
 
-<main id="main" class={mainClass}>
+<main id="main">
 <slot />
 </main>
 

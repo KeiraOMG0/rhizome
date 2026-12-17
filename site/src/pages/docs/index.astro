@@ -3,6 +3,8 @@
 // summaries come from the docs themselves (src/lib/docs.ts). Docs with an on-site page link to it,
 // the others to GitHub.
 import Layout from "../../layouts/Layout.astro";
+import PageHead from "../../components/PageHead.astro";
+import Section from "../../components/Section.astro";
 import { CHANGELOG_FEED, DOCS_CARD_ALT, REPO, ogCard } from "../../data/site";
 import { docGroups } from "../../lib/docs";
 
@@ -17,32 +19,19 @@ const link = (page: string | undefined, github: string) => (page ? page.slice(1)
   current="docs"
   ogImage={ogCard("docs", DOCS_CARD_ALT)}
   crumb="Docs"
-  mainClass="legal"
   alternates={[{ type: "application/atom+xml", title: "Rhizome releases", href: CHANGELOG_FEED }]}
 >
-  <div class="wrap">
-    <div class="prose">
-      <h1>Docs</h1>
-      <p>Rhizome's documentation lives in the repository's <a href={`${REPO}/tree/master/docs`}>docs folder</a>.
-        Some guides are also published here; the others open on GitHub. The
-        <a href={`${REPO}/blob/master/README.md`}>README</a> lists every CLI command, and the
-        <a href="changelog">changelog</a> every release.</p>
-    </div>
-    <nav class="legal-nav docs-toc" aria-label="On this page">
-      <ul>
-        {groups.map((g) => <li><a href={`#${g.id}`}>{g.title}</a></li>)}
-      </ul>
-    </nav>
-    {groups.map((g) => (
-      <section class="docs-index" aria-labelledby={g.id}>
-        <h2 id={g.id}>{g.title}</h2>
-        {g.contributors && <p class="muted">Building Rhizome, its tests and release automation, and design records. These open on GitHub.</p>}
-        <ul class="docs-groups docs-list">
-          {g.docs.map((d) => (
-            <li><a href={link(d.page, d.github)}><strong>{d.title}</strong>{!d.page && <span class="visually-hidden"> (on GitHub)</span>}<span>{d.summary}</span></a></li>
-          ))}
-        </ul>
-      </section>
-    ))}
-  </div>
+<PageHead title="Docs">
+  <p>Guides for installing, using and extending Rhizome. Some are published here; the ones marked <span aria-hidden="true">&#8599;</span><span class="visually-hidden">as on GitHub</span> open in the repository's <a href={`${REPO}/tree/master/docs`}>docs folder</a>. The <a href={`${REPO}/blob/master/README.md`}>README</a> lists every CLI command, and the <a href="changelog">changelog</a> every release.</p>
+</PageHead>
+{groups.map((g) => (
+  <Section id={`${g.id}-docs`} title={g.title} titleId={g.id}>
+    {g.contributors && <p slot="lead">Building Rhizome, its tests and release automation, and design records.</p>}
+    <ul class="rows docs-list">
+      {g.docs.map((d) => (
+        <li><a href={link(d.page, d.github)}>{d.label}{!d.page && <><span class="ext" aria-hidden="true"> &#8599;</span><span class="visually-hidden"> (on GitHub)</span></>}</a><p>{d.summary}</p></li>
+      ))}
+    </ul>
+  </Section>
+))}
 </Layout>

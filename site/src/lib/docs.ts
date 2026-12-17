@@ -1,7 +1,7 @@
 // Build-time facts about the repository's docs/*.md: title and intro of each, for the /docs index
 // and the meta descriptions of the on-site doc pages. The files are imported as text (`?raw`), so
 // they are read during `astro build` / `astro dev` only and the dev server reloads on edits.
-import { DOC_GROUPS, DOC_PAGES, DOC_SUMMARIES } from "../data/docs";
+import { DOC_GROUPS, DOC_INDEX, DOC_PAGES } from "../data/docs";
 import { plainText } from "./readme";
 
 const RAW = import.meta.glob<string>("../../../docs/*.md", { query: "?raw", import: "default", eager: true });
@@ -13,11 +13,13 @@ export interface DocInfo {
   file: string;
   /** The doc's "# " heading as plain text. */
   title: string;
+  /** The doc's name in the index: DOC_INDEX's label, else the title. */
+  label: string;
   /** The first paragraph after the title as plain text ("" when the doc starts with a table or a section). */
   intro: string;
   /**
    * One line for the index: the intro's first sentences, else the doc's first section headings;
-   * a description in DOC_PAGES or DOC_SUMMARIES (src/data/docs.ts) takes precedence.
+   * a summary in DOC_INDEX or a description in DOC_PAGES (src/data/docs.ts) takes precedence.
    */
   summary: string;
   /** "/docs/<slug>" when the doc has an on-site page. */
@@ -102,7 +104,7 @@ function info(file: string, md: string): DocInfo {
     if (first && next.length > 200) break;
     first = next;
   }
-  const override = DOC_PAGES.find((p) => p.file === file)?.description ?? DOC_SUMMARIES[file];
+  const override = DOC_INDEX[file]?.summary ?? DOC_PAGES.find((p) => p.file === file)?.description;
   const summary = override
     ? override
     : first
@@ -110,7 +112,7 @@ function info(file: string, md: string): DocInfo {
     : `Sections: ${sections.slice(0, 4).join("; ")}${sections.length > 4 ? "; and more" : ""}.`;
   const slug = DOC_PAGES.find((p) => p.file === file)?.slug;
   return {
-    file, title, intro: text, summary,
+    file, title, label: DOC_INDEX[file]?.label ?? title, intro: text, summary,
     page: slug ? `/docs/${slug}` : undefined,
     github: `${REPO_BLOB}/docs/${file}`,
   };

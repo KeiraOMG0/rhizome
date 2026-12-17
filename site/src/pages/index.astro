@@ -3,11 +3,19 @@ import Layout from "../layouts/Layout.astro";
 import Icon from "../components/Icon.astro";
 import Cmd from "../components/Cmd.astro";
 import FaqItem from "../components/FaqItem.astro";
+import Section from "../components/Section.astro";
+import RootLine from "../components/RootLine.astro";
+import Fit from "../components/slots/Fit.astro";
 import HeroDemo from "../components/slots/HeroDemo.astro";
-import TrustStrip from "../components/slots/TrustStrip.astro";
 import QuickstartInstall from "../components/slots/QuickstartInstall.astro";
 import { FAQ } from "../data/faq";
-import { CHANGELOG_FEED, CHANGELOG_PATH, RELEASE_URL, REPO, SITE_URL, VERSION, VERSION_LABEL } from "../data/site";
+import { WORKS } from "../lib/readme";
+import { STATUS_LABELS } from "../data/status";
+import { phoneSrcset } from "../data/screenshots";
+import { CHANGELOG_FEED, CHANGELOG_PATH, REPO, SITE_URL, VERSION, VERSION_LABEL } from "../data/site";
+
+// "8 of 20 areas": rows of the README's "What works" table verified on real hardware.
+const onDevice = WORKS.filter((r) => r.status === "device").length;
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -41,106 +49,89 @@ const jsonLd = {
   alternates={[{ type: "application/atom+xml", title: "Rhizome releases", href: CHANGELOG_FEED }]}
 >
 <div class="hero">
-  <svg class="hero-roots" viewBox="0 0 600 360" aria-hidden="true" focusable="false">
-    <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-      <path d="M20 40 C160 60 200 140 320 150 S520 120 620 200"/>
-      <path d="M320 150 C340 220 300 280 360 340"/>
-      <path d="M200 112 C210 180 150 230 170 330"/>
-      <path d="M470 150 C470 210 520 250 500 340"/>
-      <path d="M90 52 C120 120 60 170 80 250"/>
-      <path d="M560 168 C600 120 610 80 630 40"/>
-    </g>
-    <g fill="currentColor">
-      <circle cx="320" cy="150" r="9"/><circle cx="200" cy="112" r="7"/><circle cx="470" cy="150" r="7"/>
-      <circle cx="90" cy="52" r="6"/><circle cx="560" cy="168" r="6"/><circle cx="360" cy="340" r="5"/>
-      <circle cx="170" cy="330" r="5"/><circle cx="500" cy="340" r="5"/><circle cx="80" cy="250" r="5"/>
-    </g>
-  </svg>
-  <div class="wrap hero-grid">
+  <div class="wrap">
     <div class="hero-intro">
-      <p class="eyebrow"><a class="pill pill-accent pill-link" href={CHANGELOG_PATH}>{VERSION_LABEL}<span class="visually-hidden">: changelog</span></a> <span>early, under active development</span></p>
-      <h1>Manage a rooted Android phone with <span class="accent">clear, permissioned commands</span>, not shell scripts.</h1>
-      <p class="lede">Control a rooted Android phone from your computer or from the phone itself. Every action is a clear command with its own permission, not a fragile shell script. Use the <code class="nb">rhizome</code> command line (with <code class="nb">--json</code> for scripts), the desktop app or the manager app on the phone.</p>
+      <h1>Manage a rooted Android phone without shell scripts.</h1>
+      <p class="lede">Rhizome is a small root daemon on the phone, and a command line, a desktop app and a manager app to control it. Every action is a clear command with its own permission.</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href={RELEASE_URL}><Icon name="download" />Download v{VERSION}</a>
-        <a class="btn btn-ghost" href={REPO}><Icon name="github" />Star on GitHub</a>
+        <a class="btn btn-primary" href="install">Install Rhizome</a>
+        <a class="btn btn-ghost" href={REPO}><Icon name="github" />View on GitHub</a>
       </div>
-      <ul class="needs" aria-label="Requirements">
-        <li>An arm64 phone with Android 10 or newer</li>
-        <li>KernelSU, Magisk or APatch (or the reduced <a href="faq#faq-noroot">no-root mode</a>)</li>
-        <li>Windows, macOS or Linux with adb (Android platform-tools)</li>
-      </ul>
-      <p class="hero-note">Free software under GPL-3.0. Actively developed; frequent releases.</p>
+      <p class="hero-note"><a href={CHANGELOG_PATH}>{VERSION_LABEL}<span class="visually-hidden">: changelog</span></a>. Free software under GPL-3.0, early and under active development.</p>
     </div>
-    <div class="terminal" role="group" aria-label="Example CLI session">
-      <div class="terminal-bar"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span class="title">rhizome</span></div>
+
+    <div class="link-figure">
+      <div class="terminal" role="group" aria-label="Example CLI session">
+        <p class="figure-label">On your computer</p>
 <pre tabindex="0"><code><span class="prompt">$ </span>rhizome devices
 ID                Model         Android   Backend    State
 3A281FDJG004XY    Pixel 8 Pro   16        KernelSU   Online
 
 <span class="prompt">$ </span>rhizome device info
 Device: Pixel 8 Pro | Android: 16 | API: 36 | Arch: arm64-v8a
-Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: {VERSION}
-
-<span class="dim"># every command: --json, --device SERIAL, --timeout N</span>
-<span class="dim"># errors: {'{"error":"PERMISSION_DENIED", ...}'}</span></code></pre>
+Root: yes | Provider: KernelSU | SELinux: enforcing | Daemon: {VERSION}</code></pre>
+      </div>
+      <div class="figure-link"><RootLine draw /><p>over stock adb</p></div>
+      <div class="phone">
+        <p class="figure-label">On the phone</p>
+        <img src="img/device-540.webp" srcset={phoneSrcset("device")} sizes="288px" width="540" height="1088" decoding="async" alt="Rhizome manager app, device overview: per-core CPU bars, memory, power, GPU and the busiest processes.">
+      </div>
     </div>
 <HeroDemo />
   </div>
 </div>
 
-<TrustStrip />
+<Section id="fit" title="Will it work with your phone?">
+  <p slot="lead">Rhizome runs on top of the root you already have. It is never a root provider itself.</p>
+<Fit />
+</Section>
 
-<section id="use" aria-labelledby="use-title">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="kicker">why rhizome</p>
-      <h2 id="use-title">What you'd use it for</h2>
-      <p>Plain <code class="nb">adb shell</code> gives you text to parse and no guard rails; a root manager app only gives root to other apps. Rhizome adds a small daemon on the phone that does the work itself and answers in structured data, and every action needs a permission. <a href="compare">How it compares with adb scripts, Shizuku and root managers</a>.</p>
-    </div>
-    <ul class="uses">
-      <li><h3>Back up an app with its data</h3><p>One archive per app, restorable later.</p><p class="cmd">rhizome backup &lt;pkg&gt; -o backups</p></li>
-      <li><h3>Find out why the phone is hot or slow</h3><p>CPU, thermals, power and the busiest processes in one snapshot.</p><p class="cmd">rhizome perf --top 5</p></li>
-      <li><h3>Script the phone from your computer</h3><p>JSON output and structured errors on every command.</p><p class="cmd">rhizome device info --json</p></li>
-      <li><h3>Give an app scoped root access, safely</h3><p>Apps get only the permissions you approve, and you can revoke them.</p><p class="cmd">rhizome grant &lt;pkg&gt; --caps ...</p></li>
-      <li><h3>Recover from a bad module</h3><p>Switch off misbehaving modules, even when the daemon is down.</p><p class="cmd">rhizome rescue status</p></li>
-      <li><h3>Look around without the terminal</h3><p>Files, apps, processes and logs in Rhizome Desktop or the manager app.</p><p class="cmd"><a href="screenshots">see the screenshots</a></p></li>
-    </ul>
-    <p class="section-more"><a href="features">All features, and how far each is tested</a></p>
-  </div>
-</section>
+<Section id="use" title="What you'd use it for">
+  <Fragment slot="lead">
+    <p>Plain <code class="nb">adb shell</code> gives you text to parse and no guard rails. Rhizome answers with structured data, and every action needs a permission.</p>
+    <p><a href="compare">Compared with adb scripts, Shizuku and root managers</a></p>
+  </Fragment>
+  <ul class="rows">
+    <li><h3>Back up an app with its data</h3><div><p>One archive per app, restorable later.</p><p class="cmd">rhizome backup &lt;pkg&gt; -o backups</p></div></li>
+    <li><h3>Find out why the phone is hot or slow</h3><div><p>CPU, thermals, power and the busiest processes in one snapshot.</p><p class="cmd">rhizome perf --top 5</p></div></li>
+    <li><h3>Script the phone from your computer</h3><div><p>JSON output and structured errors on every command.</p><p class="cmd">rhizome device info --json</p></div></li>
+    <li><h3>Give an app limited root access</h3><div><p>Apps get only the permissions you approve, and you can revoke them.</p><p class="cmd">rhizome grant &lt;pkg&gt; --caps ...</p></div></li>
+    <li><h3>Recover from a bad module</h3><div><p>Switch off misbehaving modules, even when the daemon is down.</p><p class="cmd">rhizome rescue status</p></div></li>
+    <li><h3>Look around without a terminal</h3><div><p>Files, apps, processes and logs in Rhizome Desktop or the manager app. <a href="screenshots">See the screenshots</a>.</p></div></li>
+  </ul>
+  <p class="more"><a href="features">All features, and how far each is tested</a></p>
+</Section>
 
-<section id="start" class="alt" aria-labelledby="start-title">
-  <div class="wrap">
-    <div class="section-head">
-      <p class="kicker">quick start</p>
-      <h2 id="start-title">Running in three steps</h2>
-      <p>With the phone connected over adb (USB debugging on) and KernelSU, Magisk or APatch installed. Back up your phone first.</p>
-    </div>
-    <ol class="steps">
-      <li><h3>Install the CLI on your computer</h3>
+<Section id="start" title="Running in three steps">
+  <p slot="lead">Connect the phone over adb with USB debugging on. Back it up first: this is early software.</p>
+  <ol class="steps">
+    <li><h3>Install the CLI on your computer</h3>
 <QuickstartInstall />
-      </li>
-      <li><h3>Put Rhizome on the phone</h3>
-        <Cmd cmd="rhizome install-module" />
-        <p class="small">Installs the module through your root provider over adb, shows what will change and asks before rebooting.</p></li>
-      <li><h3>Try it</h3>
-        <Cmd cmd="rhizome device info" />
-        <p class="small">Then <code class="nb">rhizome --help</code>, or open Rhizome Desktop. Not connecting? <a href="docs/troubleshooting">Troubleshooting</a>.</p></li>
-    </ol>
-    <p class="news-line" id="new"><span class="pill pill-accent">v{VERSION}</span> <strong>What's new:</strong> Rhizome Desktop, and installers for Windows, macOS and Linux. The CLI now carries the phone module, so <code class="nb">rhizome install-module</code> needs no download. <a href={CHANGELOG_PATH}>Full changelog</a>.</p>
-  </div>
-</section>
+      <p class="small">The script takes the newest release and checks every download against its published checksums. <a href="install">All install options</a></p></li>
+    <li><h3>Put Rhizome on the phone</h3>
+      <Cmd cmd="rhizome install-module" />
+      <p class="small">Installs the module through your root provider, shows what will change and asks before rebooting.</p></li>
+    <li><h3>Try it</h3>
+      <Cmd cmd="rhizome device info" />
+      <p class="small">Not connecting? <a href="docs/troubleshooting">Troubleshooting</a></p></li>
+  </ol>
+  <p class="news-line" id="new"><strong>New in v{VERSION}:</strong> Rhizome Desktop, and installers for Windows, macOS and Linux. The CLI now carries the phone module, so <code class="nb">rhizome install-module</code> needs no download. <a href={CHANGELOG_PATH}>Full changelog</a></p>
+</Section>
 
-<section id="faq" class="alt" aria-labelledby="faq-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="faq-title">FAQ</h2>
-    </div>
-    <div class="faq">
-      {FAQ.filter((item) => item.home).map((item) => <FaqItem item={item} level={3} />)}
-    </div>
-    <p class="section-more"><a href="faq">All questions</a></p>
+<Section id="trust" title="Careful with root">
+  <p slot="lead">The limits are built into the daemon, and the project says plainly what has not been tested yet.</p>
+  <ul class="rows">
+    <li><h3>No network listener</h3><p>The daemon on the phone listens on a local UNIX socket only. <a href="safety#guard-rails">Guard rails</a></p></li>
+    <li><h3>A way back</h3><p>Rescue and the kill switch work even when the daemon is down. <a href="safety#rescue">Rescue</a></p></li>
+    <li><h3>Verifiable downloads</h3><p>Checksums and build attestations on every release. <a href="install#verify">Check a download</a></p></li>
+    <li><h3>Open about testing</h3><p>{onDevice} of {WORKS.length} areas are {STATUS_LABELS.device.toLowerCase()} so far. <a href="features#maturity">The full table</a></p></li>
+  </ul>
+</Section>
+
+<Section id="faq" title="Questions">
+  <p slot="lead"><a href="faq">All questions</a></p>
+  <div class="rows faq">
+    {FAQ.filter((item) => item.home).map((item) => <FaqItem item={item} level={3} />)}
   </div>
-</section>
+</Section>
 </Layout>

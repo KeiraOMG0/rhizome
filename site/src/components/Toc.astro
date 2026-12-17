@@ -1,0 +1,19 @@
+---
+// "On this page" links. Link texts are the headings' own (scripts/site_check.py compares them).
+// Wide screens: a list in the left column. Narrow screens: the same list, folded (<details>);
+// CSS shows exactly one of the two.
+interface Props {
+  items: { id: string; text: string }[];
+}
+const { items } = Astro.props;
+---
+<nav class="toc toc-wide" aria-label="On this page">
+  <p class="toc-title" aria-hidden="true">On this page</p>
+  <ul>{items.map((i) => <li><a href={`#${i.id}`}>{i.text}</a></li>)}</ul>
+</nav>
+<details class="toc toc-narrow">
+  <summary>On this page</summary>
+  <nav aria-label="On this page">
+    <ul>{items.map((i) => <li><a href={`#${i.id}`}>{i.text}</a></li>)}</ul>
+  </nav>
+</details>

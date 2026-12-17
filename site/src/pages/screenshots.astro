@@ -1,8 +1,10 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import PageHead from "../components/PageHead.astro";
+import Section from "../components/Section.astro";
+import NextStep from "../components/NextStep.astro";
 import { ogCard } from "../data/site";
 import { DESKTOP_SHOT, PHONE_SHOTS, phoneSrcset } from "../data/screenshots";
-
 ---
 <Layout
   title="Rhizome screenshots: root-first Android device administration"
@@ -12,43 +14,28 @@ import { DESKTOP_SHOT, PHONE_SHOTS, phoneSrcset } from "../data/screenshots";
   ogImage={ogCard("screenshots", "Rhizome screenshots: Rhizome Desktop and the manager app on a Pixel 8 Pro.")}
   crumb="Screenshots"
 >
-<section class="page-head" aria-labelledby="page-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h1 id="page-title">Screenshots</h1>
-      <p>Rhizome Desktop on a computer and the manager app on the phone. Every image links to the full-size PNG. The CLI has no screenshots; its output is shown as text on the <a href="./">home page</a> and in the <a href="https://github.com/KeiraOMG0/rhizome#the-cli">README</a>.</p>
-    </div>
-  </div>
-</section>
+<PageHead title="Screenshots">
+  <p>Rhizome Desktop on a computer and the manager app on the phone. Every image links to the full-size PNG. The CLI's output is shown as text on the <a href="./">home page</a> and in the <a href="https://github.com/KeiraOMG0/rhizome#the-cli">README</a>.</p>
+</PageHead>
 
-<section id="desktop" aria-labelledby="desktop-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="desktop-title">Rhizome Desktop</h2>
-      <p>The CLI's commands in a window, for Windows, macOS and Linux.</p>
-    </div>
+<Section id="desktop" title="Rhizome Desktop" wide>
+  <p slot="lead">The CLI's commands in a window, for Windows, macOS and Linux.</p>
     <figure class="shot-wide">
       <a href="img/desktop-overview.png"><img src="img/desktop-overview-1216.webp" srcset="img/desktop-overview-608.webp 608w, img/desktop-overview-1216.webp 1216w" sizes="(max-width: 948px) calc(100vw - 32px), 900px" width="1216" height="839" decoding="async" alt={DESKTOP_SHOT.alt}></a>
       <figcaption><strong>{DESKTOP_SHOT.caption}.</strong> {DESKTOP_SHOT.note}</figcaption>
     </figure>
-  </div>
-</section>
+</Section>
 
-<section id="manager" class="alt" aria-labelledby="manager-title">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="manager-title">The manager app</h2>
-      <p>Taken on a Pixel 8 Pro with Android 16 and KernelSU.</p>
-    </div>
+<Section id="manager" title="The manager app" wide>
+  <p slot="lead">Taken on a Pixel 8 Pro with Android 16 and KernelSU.</p>
     <ul class="shots shots-page">
       {PHONE_SHOTS.map((shot) => (
         <li><figure>
-          <a href={`img/${shot.name}.png`}><img src={`img/${shot.name}-540.webp`} srcset={phoneSrcset(shot.name)} sizes="(max-width: 400px) calc(100vw - 50px), (max-width: 520px) calc(50vw - 22px), (max-width: 1000px) calc(33vw - 27px), 290px" width="540" height="1088" loading="lazy" decoding="async" alt={shot.alt}></a>
+          <a href={`img/${shot.name}.png`}><img src={`img/${shot.name}-540.webp`} srcset={phoneSrcset(shot.name)} sizes="(max-width: 640px) calc(50vw - 28px), (max-width: 1120px) calc(33vw - 34px), 330px" width="540" height="1088" loading="lazy" decoding="async" alt={shot.alt}></a>
           <figcaption><strong>{shot.caption}.</strong> {shot.note}</figcaption>
         </figure></li>
       ))}
     </ul>
-    <p class="section-more"><a href="features">What each part does, and how far it is tested</a></p>
-  </div>
-</section>
+</Section>
+<NextStep text="What each part does, and how far it is tested." href="features" label="Explore features" />
 </Layout>
