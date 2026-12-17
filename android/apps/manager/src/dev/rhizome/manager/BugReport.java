@@ -85,7 +85,7 @@ final class BugReport {
         DaemonClient c = null;
         Setup.Diagnosis d;
         try {
-            c = DaemonClient.connect("Rhizome manager", Daemon.VERSION, Daemon.CAPS, 20_000);
+            c = Daemon.connect(Daemon.CAPS, Daemon.TIMEOUT_MS);
             d = Setup.diagnose(ctx, c.hello(), null);
         } catch (Exception e) {
             d = Setup.diagnose(ctx, null, e);

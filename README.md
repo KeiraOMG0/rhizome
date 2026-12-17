@@ -6,7 +6,7 @@ app, plugin modules (APKs that add operations, enabled per app like LSPosed modu
 
 Website: https://rhizome.idlesys.xyz
 
-> **Status: v0.14.0, early and under active development.** Expect rough edges, changing
+> **Status: v0.14.1, early and under active development.** Expect rough edges, changing
 > protocols between versions, and features that are still being worked on (see
 > [What still needs doing](#what-still-needs-doing)). Back up your device before installing.
 
@@ -192,8 +192,8 @@ Commands:
   `backup inspect <file>` (offline), `--user N`, `restore <file...> [--reinstall] [--force]
   [--data-only|--apk-only] --confirm`: app backup & restore as `.rzb` archives ([BACKUP](docs/BACKUP.md)).
 - `capabilities`: every capability, whether it is available on this device (and why not),
-  tier, backend, and whether this session holds it.
-- `grants`, `grant <pkg> [--caps ...]`, `revoke <pkg>`: which on-device apps may use the daemon.
+  tier, backend, and whether this computer may use it.
+- `grants`, `grant <pkg> [--caps ...]`, `deny <pkg> [--once]`, `revoke <pkg>`: which on-device apps may use the daemon.
 - `manager advanced [status|on|off] [--caps packages.manage,files.write,...|all]`: manager
   advanced mode (off by default): lets the manager app do the dangerous actions too
   ([SECURITY](docs/SECURITY.md#manager-advanced-mode)).

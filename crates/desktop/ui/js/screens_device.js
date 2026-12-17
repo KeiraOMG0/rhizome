@@ -22,7 +22,7 @@ export const overview = {
         render: (v) => [
           h("div", { class: "card" }, h("div", { class: v.root ? "status-ok" : "status-warn" }, v.root ? "● Connected, rooted" : "● Connected, not rooted"), kv(v, ["capabilities", "granted_capabilities"])),
           h("h2", null, "Capabilities"),
-          h("p", { class: "muted" }, `${(v.capabilities || []).length} capabilities detected on this phone. Highlighted: the ones this overview's read-only session holds. The Capabilities screen shows everything this computer is granted.`),
+          h("p", { class: "muted" }, `${(v.capabilities || []).length} capabilities detected on this phone. Highlighted: the ones this overview's read-only session holds. The Capabilities screen shows everything this computer may use.`),
           h("div", null, (v.capabilities || []).map((/** @type {string} */ c) => h("span", { class: `tag ${(v.granted_capabilities || []).includes(c) ? "on" : ""}` }, c))),
         ],
       });
@@ -346,7 +346,7 @@ export const capabilities = {
   name: "Capabilities",
   render(el) {
     const out = h("div");
-    set(el, header("Capabilities", "Every capability: detected or not (and why), tier, backend, whether this session has it.", "rhizome capabilities"), out);
+    set(el, header("Capabilities", "Every capability: detected or not (and why), tier, backend, whether this computer may use it (granted).", "rhizome capabilities"), out);
     runInto(out, ["capabilities"], {
       render: (v) => {
         const rows = Array.isArray(v) ? v : v && (v.capabilities || v.rows);

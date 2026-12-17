@@ -193,11 +193,11 @@ export const rescue = {
               h(
                 "div",
                 { class: "row" },
-                h("button", { class: "danger", onclick: () => act("Disable every Rhizome module?", ["rescue", "disable-modules"], "Takes effect at the next reboot; Restore undoes it.") }, "Disable Rhizome modules"),
+                h("button", { class: "danger", onclick: () => act("Disable every Rhizome module?", ["rescue", "disable-modules"], "Takes effect at once; Restore undoes it. Needs the running daemon (not Offline).") }, "Disable Rhizome modules"),
                 h("button", { class: "danger", onclick: () => act("Disable the root provider's modules?", ["rescue", "disable-modules", "--provider"], "Every KernelSU/Magisk/APatch module except Rhizome's own gets its disable marker (next reboot).") }, "Disable provider modules"),
                 h("button", { onclick: () => act("Undo what rescue disabled?", ["rescue", "restore"], "Re-enables exactly what rescue disabled since the last restore.") }, "Restore"),
-                h("button", { class: "danger", onclick: () => act("Turn the kill switch ON?", ["rescue", "killswitch", "on"], "The daemon stops serving (/data/adb/rhizome/disable).") }, "Kill switch on"),
-                h("button", { onclick: () => act("Turn the kill switch off?", ["rescue", "killswitch", "off"], "The daemon starts serving again.") }, "Kill switch off"),
+                h("button", { class: "danger", onclick: () => act("Turn the kill switch ON?", ["rescue", "killswitch", "on"], "The daemon will not be started or restarted until you turn it off (/data/adb/rhizome/disable). The running one keeps working until it stops or the phone reboots; after that, use Offline here to turn it off.") }, "Kill switch on"),
+                h("button", { onclick: () => act("Turn the kill switch off?", ["rescue", "killswitch", "off"], "The daemon starts again at the next boot (one that is still running simply keeps running).") }, "Kill switch off"),
               ),
               out,
             );

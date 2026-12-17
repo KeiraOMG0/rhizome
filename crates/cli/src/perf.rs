@@ -418,7 +418,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, args: &PerfArgs, timeout: Duration, log: 
             if cli.json {
                 println!(
                     "{}",
-                    json!({"path": dest.display().to_string(), "size": info.size, "duration_ms": info.duration_ms, "preset": info.preset, "perfetto_version": info.perfetto_version, "seconds": started.elapsed().as_secs_f64(), "open": "https://ui.perfetto.dev"})
+                    json!({"path": dest.display().to_string(), "size": info.size, "duration_ms": info.duration_ms, "preset": info.preset, "perfetto_version": info.perfetto_version, "note": info.note, "seconds": started.elapsed().as_secs_f64(), "open": "https://ui.perfetto.dev"})
                 );
             } else {
                 let v = if info.perfetto_version.is_empty() { String::new() } else { format!(", {}", info.perfetto_version) };

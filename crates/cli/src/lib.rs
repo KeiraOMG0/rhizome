@@ -154,7 +154,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: FsCmd,
     },
-    /// Every capability: detected or not (and why), tier, backend, granted to this session.
+    /// Every capability: detected or not (and why), tier, backend, whether this computer may use it.
     Capabilities,
     /// List app grants and apps waiting for approval.
     Grants,
@@ -165,6 +165,14 @@ enum Cmd {
         /// Capabilities to grant, comma-separated. Default: all non-dangerous ones.
         #[arg(long, value_delimiter = ',')]
         caps: Vec<String>,
+    },
+    /// Deny an app that is waiting for approval (see `grants`). Remembered until `revoke`, unless --once.
+    Deny {
+        /// Package name, e.g. com.example.app
+        package: String,
+        /// Only this request: the app may ask again after a minute.
+        #[arg(long)]
+        once: bool,
     },
     /// Remove an app's stored decision (grant or remembered deny).
     Revoke {
@@ -350,7 +358,7 @@ enum AppsCmd {
         #[arg(long)]
         confirm: bool,
     },
-    /// Uninstall a user-installed app. Changes the device: needs --confirm.
+    /// Uninstall a user-installed app (Android user 0). Changes the device: needs --confirm.
     Uninstall {
         package: String,
         /// Keep the app's data and cache.
@@ -359,13 +367,13 @@ enum AppsCmd {
         #[arg(long)]
         confirm: bool,
     },
-    /// Enable an app. Changes the device: needs --confirm.
+    /// Enable an app (Android user 0). Changes the device: needs --confirm.
     Enable {
         package: String,
         #[arg(long)]
         confirm: bool,
     },
-    /// Disable a user-installed app (reversible with `apps enable`). Needs --confirm.
+    /// Disable a user-installed app for Android user 0 (reversible with `apps enable`). Needs --confirm.
     Disable {
         package: String,
         #[arg(long)]
@@ -679,6 +687,20 @@ fn connect(cli: &Cli, adb: &AdbServer, serial: &str, requested: &[&str], timeout
     }
 }
 
+/// How long a command that may need the daemon's framework helper waits: longer than the daemon
+/// itself does (60 s, android/daemon/src/helper.rs), so its answer arrives.
+pub(crate) const HELPER_WAIT: Duration = Duration::from_secs(70);
+
+/// `deny <package>`: the `grants.decide` body for that app's waiting request.
+fn deny_request(l: &rhizome_protocol::v1::GrantList, package: &str, once: bool) -> Result<rhizome_protocol::v1::GrantDecideRequest, ApiError> {
+    let p = l
+        .pending
+        .iter()
+        .find(|p| p.package == package)
+        .ok_or_else(|| ApiError::new(rhizome_core::ErrorCode::NotFound, "grants.decide", "this app is not waiting for approval (see `rhizome grants`)").target(package))?;
+    Ok(rhizome_protocol::v1::GrantDecideRequest { pending_id: p.id.clone(), allow: false, capabilities: vec![], remember: !once })
+}
+
 pub fn run(cli: &Cli) -> Result<(), ApiError> {
     let adb = AdbServer::from_env();
     let timeout = Duration::from_secs(cli.timeout.max(1));
@@ -775,13 +797,17 @@ pub fn run(cli: &Cli) -> Result<(), ApiError> {
         Cmd::Update(a) => update::run(cli, a),
         Cmd::InstallModule(a) => installmodule::run(cli, &adb, a),
         Cmd::Mod { package, op, payload } => modules::call(cli, &adb, package, op, payload.as_deref(), timeout, log.as_ref()),
-        Cmd::Grants | Cmd::Grant { .. } | Cmd::Revoke { .. } => {
+        Cmd::Grants | Cmd::Grant { .. } | Cmd::Deny { .. } | Cmd::Revoke { .. } => {
             use rhizome_protocol::v1;
             let devices = adb.devices()?;
             let dev = select_device(&devices, cli.device.as_deref())?;
             let mut client = connect(cli, &adb, &dev.serial, &["grants.manage"], timeout)?;
             let (op, body) = match &cli.cmd {
                 Cmd::Grant { package, caps } => ("grants.set", v1::request::Body::GrantSet(v1::GrantSetRequest { package: package.clone(), capabilities: caps.clone() })),
+                Cmd::Deny { package, once } => {
+                    let l = client.grants("grants.list", v1::request::Body::GrantsList(v1::GrantsListRequest {}), log.as_ref())?;
+                    ("grants.decide", v1::request::Body::GrantDecide(deny_request(&l, package, *once)?))
+                }
                 Cmd::Revoke { package } => ("grants.revoke", v1::request::Body::GrantRevoke(v1::GrantRevokeRequest { package: package.clone() })),
                 _ => ("grants.list", v1::request::Body::GrantsList(v1::GrantsListRequest {})),
             };
@@ -819,6 +845,21 @@ mod tests {
     fn cli_definition_is_valid() {
         use clap::CommandFactory;
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn deny_answers_the_waiting_request_of_that_app() {
+        use clap::Parser;
+        use rhizome_protocol::v1::{GrantList, PendingRequest};
+        assert!(matches!(super::Cli::try_parse_from(["rhizome", "deny", "com.a.b"]).unwrap().cmd, super::Cmd::Deny { package, once: false } if package == "com.a.b"));
+        assert!(matches!(super::Cli::try_parse_from(["rhizome", "deny", "com.a.b", "--once"]).unwrap().cmd, super::Cmd::Deny { once: true, .. }));
+        let p = |id: &str, package: &str| PendingRequest { id: id.into(), package: package.into(), ..Default::default() };
+        let l = GrantList { pending: vec![p("1", "com.other"), p("2", "com.a.b")], ..Default::default() };
+        let r = super::deny_request(&l, "com.a.b", false).unwrap();
+        assert_eq!((r.pending_id.as_str(), r.allow, r.remember), ("2", false, true));
+        assert!(!super::deny_request(&l, "com.a.b", true).unwrap().remember);
+        let e = super::deny_request(&l, "com.none", false).unwrap_err();
+        assert_eq!(e.code, rhizome_core::ErrorCode::NotFound);
     }
 
     #[test]

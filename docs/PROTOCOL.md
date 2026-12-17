@@ -96,6 +96,7 @@ The JSON form (CLI `--json`) uses `"error"` for the code and omits empty fields.
 | `perf.trace` | `performance` | `PerfTraceRequest{duration_ms, preset, config, buffer_kb}` (or no body) → `PerfTraceInfo{size, duration_ms, preset, perfetto_version, note}` + **download stream** (the Perfetto trace file) |
 | `shizuku.status` / `shizuku.enable` / `shizuku.disable` | `grants.manage` | `ShizukuStatusRequest` / `ShizukuEnableRequest` (or no body) → `ShizukuStatus` ([SHIZUKU](SHIZUKU.md)) |
 | `shizuku.apps` / `shizuku.allow` / `shizuku.deny` / `shizuku.revoke` / `shizuku.decide` | `grants.manage` | `ShizukuAppsRequest` (or no body) / `ShizukuSetRequest{package, level}` / `ShizukuDecideRequest{pending_id, allow, level, remember}` → `ShizukuAppList` |
+| `shizuku.coexist` | `grants.manage` | `ShizukuCoexistRequest{mode, package, rhizome_serves}` → `ShizukuStatus` (coexistence with the Shizuku app / Sui: set the mode or the apps Rhizome serves; all empty = show, [SHIZUKU](SHIZUKU.md)) |
 | `backup.create` | `backup` | `BackupCreateRequest{package, user, no_stop, include_external, include_obb, include_cache, allow_system, compression_level}` → `BackupCreateInfo{package, file_name, version_code, version_name, estimated_bytes, parts, apks, manifest_json, stopped, warnings}` + **download stream** (the `.rzb` archive, [BACKUP](BACKUP.md)) |
 | `backup.restore` | `backup` | **upload stream** (a `.rzb` archive) with `BackupRestoreRequest{user (restore into; may differ from the backup's), reinstall, force, data_only, apk_only, allow_downgrade, allow_system, expected_package}` → `BackupRestoreResult{package, installed, install_message, restored_parts, entries, bytes, uid, selinux, warnings, manifest_json}` |
 | `backup.inspect` | `backup` | **upload stream** (an archive, or empty with `path` set) with `BackupInspectRequest{path, head_only, max_entries}` → `BackupInspectResult{manifest_json, package, version_code, version_name, created_at_ms, parts, complete, verified, problems, entries, entries_truncated}` |
@@ -137,7 +138,9 @@ trace duration; one trace at a time (`DAEMON_UNAVAILABLE` otherwise).
 It returns one `CapabilityInfo{name, detected, reason, backend, tier, dangerous, granted,
 operations}` per core capability, detected or not. `reason` says why an undetected capability is
 unavailable (empty when detected); `granted` is about *this* session; `operations` lists the
-registry operations that need it. CLI: `rhizome capabilities [--json]`.
+registry operations that need it. CLI: `rhizome capabilities [--json]` (it describes once, then
+asks again in a session that requests everything detected, so `granted` is what this computer may
+use, dangerous capabilities included).
 
 `process.*` is served by the daemon itself from /proc. `tree` and `monitor` are host-side views
 built on `process.list` (`monitor` samples it and computes CPU% from the `cpu_ms` deltas).

@@ -65,6 +65,17 @@ fn devices_and_info() {
     assert!(info["capabilities"].as_array().unwrap().len() > 5);
 }
 
+/// The Capabilities screen says what this computer may use, the dangerous ones included.
+#[test]
+#[ignore = "needs an emulator rig: RHIZOME_TEST_SERIAL"]
+fn capabilities_include_the_dangerous_ones() {
+    let v = ok(&["capabilities"]);
+    let rows = v.as_array().unwrap();
+    let c = rows.iter().find(|r| r["name"] == "packages.manage").unwrap();
+    assert_eq!((&c["detected"], &c["dangerous"], &c["granted"]), (&Value::Bool(true), &Value::Bool(true), &Value::Bool(true)), "{c}");
+    assert!(rows.iter().all(|r| r["detected"] == true || r["granted"] == false), "{v}");
+}
+
 /// The app's result is exactly what the CLI binary prints with --json.
 #[test]
 #[ignore = "needs an emulator rig: RHIZOME_TEST_SERIAL"]

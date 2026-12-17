@@ -213,7 +213,7 @@ pub fn print_grants(l: &v1::GrantList, json: bool) {
     }
     if !pending.is_empty() {
         println!();
-        println!("Waiting for approval (approve with `rhizome grant <package>`):");
+        println!("Waiting for approval (answer with `rhizome grant <package>` or `rhizome deny <package>`):");
         for p in &pending {
             println!("  {:<40} uid {:<7} wants {}", p.package, p.uid, p.requested_capabilities.join(","));
         }

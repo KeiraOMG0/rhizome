@@ -93,22 +93,27 @@ function appDetail(/** @type {HTMLElement} */ box, /** @type {string} */ pkg, /*
   };
   const msg = h("div");
   const keep = checkbox("Keep data", false);
+  // Only info, permissions (reading) and force stop carry an Android user in the protocol; the
+  // rest acts on user 0, so it is off while another user's apps are shown (docs/DESKTOP.md).
+  const main = Number(user) === 0;
+  const only0 = main ? {} : { disabled: true, title: "Works for Android user 0 only" };
   set(
     box,
     h(
       "div",
       { class: "card" },
-      h("h2", null, pkg),
+      h("h2", null, main ? pkg : `${pkg} (Android user ${user})`),
+      main ? null : h("p", { class: "status-warn" }, "Storage, Enable, Disable, Uninstall and permission changes work for Android user 0 only. Info, Permissions and Force stop are for the user shown."),
       h(
         "div",
         { class: "row" },
         h("button", { onclick: () => runInto(body, ["apps", "info", pkg, "--user", user]) }, "Info"),
         h("button", { onclick: () => perms() }, "Permissions"),
-        h("button", { onclick: () => runInto(body, ["apps", "storage", pkg]) }, "Storage"),
+        h("button", { ...only0, onclick: () => runInto(body, ["apps", "storage", pkg]) }, "Storage"),
         h("button", { onclick: () => act(`Force stop ${pkg}?`, ["apps", "stop", pkg, "--user", user]) }, "Force stop"),
-        h("button", { onclick: () => act(`Enable ${pkg}?`, ["apps", "enable", pkg]) }, "Enable"),
-        h("button", { onclick: () => act(`Disable ${pkg}?`, ["apps", "disable", pkg], { body: "Reversible with Enable." }) }, "Disable"),
-        h("button", { class: "danger", onclick: () => act(`Uninstall ${pkg}?`, keep.input.checked ? ["apps", "uninstall", pkg, "--keep-data"] : ["apps", "uninstall", pkg]) }, "Uninstall"),
+        h("button", { ...only0, onclick: () => act(`Enable ${pkg}?`, ["apps", "enable", pkg]) }, "Enable"),
+        h("button", { ...only0, onclick: () => act(`Disable ${pkg}?`, ["apps", "disable", pkg], { body: "Reversible with Enable." }) }, "Disable"),
+        h("button", { ...only0, class: "danger", onclick: () => act(`Uninstall ${pkg}?`, keep.input.checked ? ["apps", "uninstall", pkg, "--keep-data"] : ["apps", "uninstall", pkg]) }, "Uninstall"),
         keep.label,
         h("button", { onclick: () => set(box) }, "Close"),
       ),
@@ -128,8 +133,8 @@ function appDetail(/** @type {HTMLElement} */ box, /** @type {string} */ pkg, /*
       table(rows, {
         actions: (r) =>
           r.granted
-            ? h("button", { class: "small", onclick: () => act(`Revoke ${name(r)} from ${pkg}?`, ["apps", "perm-revoke", pkg, name(r)]) }, "Revoke")
-            : h("button", { class: "small", onclick: () => act(`Grant ${name(r)} to ${pkg}?`, ["apps", "perm-grant", pkg, name(r)]) }, "Grant"),
+            ? h("button", { ...only0, class: "small", onclick: () => act(`Revoke ${name(r)} from ${pkg}?`, ["apps", "perm-revoke", pkg, name(r)]) }, "Revoke")
+            : h("button", { ...only0, class: "small", onclick: () => act(`Grant ${name(r)} to ${pkg}?`, ["apps", "perm-grant", pkg, name(r)]) }, "Grant"),
       }),
     );
   }
@@ -277,6 +282,10 @@ export const grants = {
       if (c) args.push("--caps", c);
       if (await dialog({ title: `Grant ${p} access to the daemon?`, body: c ? `Capabilities: ${c}` : "All non-dangerous capabilities it may use.", confirm: "Grant", args })) render(await runInto(msg, args));
     };
+    const deny = async (/** @type {string} */ p, /** @type {boolean} */ once) => {
+      const args = once ? ["deny", p, "--once"] : ["deny", p];
+      if (await dialog({ title: `Deny ${p}?`, body: once ? "Only this request: it may ask again after a minute." : "Remembered: it is refused without asking until you revoke the decision.", confirm: "Deny", danger: true, args })) render(await runInto(msg, args));
+    };
     const revoke = async (/** @type {string} */ p) => {
       if (await dialog({ title: `Remove the decision for ${p}?`, body: "Its grant (or remembered deny) is removed; it asks again next time.", confirm: "Revoke", danger: true, args: ["revoke", p] })) render(await runInto(msg, ["revoke", p]));
     };
@@ -285,14 +294,14 @@ export const grants = {
       set(
         out,
         h("h2", null, "Waiting for approval"),
-        table(v.pending || [], { empty: "No app is waiting.", actions: (r) => [h("button", { class: "small primary", onclick: () => grant(r.package, (r.requested_capabilities || []).join(",")) }, "Grant requested"), h("button", { class: "small", onclick: () => grant(r.package, "") }, "Grant default")] }),
+        table(v.pending || [], { empty: "No app is waiting.", actions: (r) => [h("button", { class: "small primary", onclick: () => grant(r.package, (r.requested_capabilities || []).join(",")) }, "Grant requested"), h("button", { class: "small", onclick: () => grant(r.package, "") }, "Grant default"), h("button", { class: "small danger", onclick: () => deny(r.package, false) }, "Deny"), h("button", { class: "small", onclick: () => deny(r.package, true) }, "Deny once")] }),
         h("h2", null, "Decisions"),
         table(v.grants || [], { empty: "No app has a decision yet.", cols: ["package", "uid", "decision", "capabilities", "decided_at_ms"], onRow: (r) => set(msg, h("div", { class: "card" }, h("h2", null, r.package), kv(r))), actions: (r) => h("button", { class: "small danger", onclick: () => revoke(r.package) }, "Revoke") }),
       );
     };
     set(
       el,
-      header("App access", "Apps that use the daemon (grants) and apps waiting for approval. Granting answers a waiting request.", "rhizome grants / grant / revoke"),
+      header("App access", "Apps that use the daemon (grants) and apps waiting for approval. Granting or denying answers a waiting request.", "rhizome grants / grant / deny / revoke"),
       h("div", { class: "row" }, pkg.label, caps.label, h("button", { class: "primary", onclick: () => pkg.input.value.trim() && grant(pkg.input.value.trim(), caps.input.value.trim()) }, "Grant"), h("button", { onclick: async () => render(await runInto(msg, ["grants"], { render: () => "" })) }, "Refresh")),
       msg,
       out,

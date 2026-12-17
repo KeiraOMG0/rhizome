@@ -29,7 +29,7 @@ pub fn query(cli: &Cli, adb: &AdbServer, topic: &str, source: Option<&str>, filt
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
     // The android source may start the framework helper (a JVM) on first use.
-    let mut client = connect(cli, adb, &dev.serial, &[cap], timeout.max(Duration::from_secs(30)))?;
+    let mut client = connect(cli, adb, &dev.serial, &[cap], timeout.max(crate::HELPER_WAIT))?;
     let body = Body::Diag(v1::DiagRequest { source: source.unwrap_or_default().into(), filter: filter.unwrap_or_default().into() });
     let r = client.call(&op, Some(body), log)?;
     if !matches_topic(topic, &r) {

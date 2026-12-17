@@ -13,6 +13,20 @@ import java.net.UnknownHostException;
 public final class NetErrors {
     private NetErrors() {}
 
+    /**
+     * A read that ended because no answer came in time. java.net throws SocketTimeoutException;
+     * Android's LocalSocket throws a plain IOException with EAGAIN's text ("Try again").
+     */
+    public static boolean readTimeout(Throwable e) {
+        int depth = 0;
+        for (Throwable t = e; t != null && depth < 10; t = t.getCause(), depth++) {
+            if (t instanceof java.net.SocketTimeoutException) return true;
+            String m = t.getMessage();
+            if (t instanceof java.io.IOException && m != null && (m.equals("Try again") || m.contains("EAGAIN"))) return true;
+        }
+        return false;
+    }
+
     public static boolean connectFailure(Throwable e) {
         int depth = 0;
         for (Throwable t = e; t != null && depth < 10; t = t.getCause(), depth++) {

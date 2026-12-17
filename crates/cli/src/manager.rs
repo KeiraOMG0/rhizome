@@ -95,7 +95,7 @@ pub enum NetworkAction {
 pub fn network(cli: &Cli, adb: &AdbServer, action: NetworkAction, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
-    let mut c = connect(cli, adb, &dev.serial, &["grants.manage"], timeout.max(Duration::from_secs(20)))?;
+    let mut c = connect(cli, adb, &dev.serial, &["grants.manage"], timeout.max(crate::HELPER_WAIT))?;
     let (op, body) = match action {
         NetworkAction::Status => ("manager.network.get", v1::request::Body::ManagerNetworkGet(v1::ManagerNetworkGetRequest {})),
         NetworkAction::Allow => ("manager.network.allow", v1::request::Body::ManagerNetworkAllow(v1::ManagerNetworkAllowRequest {})),

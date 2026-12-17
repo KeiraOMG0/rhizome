@@ -38,7 +38,7 @@ pub fn require_multi_user<S: Read + Write>(c: &mut Client<S>, op: &str, user: u3
 pub fn run(cli: &Cli, adb: &AdbServer, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
-    let mut c = connect(cli, adb, &dev.serial, &["packages.read"], timeout.max(Duration::from_secs(30)))?;
+    let mut c = connect(cli, adb, &dev.serial, &["packages.read"], timeout.max(crate::HELPER_WAIT))?;
     let list = match c.call("users.list", Some(Body::UsersList(v1::UsersListRequest {})), log)? {
         response::Result::Users(l) => l,
         _ => return Err(ApiError::new(ErrorCode::Transport, "users.list", "daemon answered with the wrong result type")),

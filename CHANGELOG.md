@@ -5,7 +5,29 @@ module and the manager app of the same version.
 
 ## Unreleased
 
+## v0.14.1 (2026-12-17)
+
+Fixes from a check of every daemon operation in the CLI, the manager and Rhizome Desktop.
+
+Fixed:
+- **Rhizome Desktop, Apps: with another Android user picked, Uninstall, Enable, Disable and
+  permission changes acted on the main user's copy of the app.** They are now off (with a note)
+  unless user 0 is picked, as in the manager; Info, Permissions and Force stop work for any user.
+- **Manager: slow phones got a failure for actions that then succeeded.** The manager waited 10 s
+  for an answer while the daemon gives its helper 60 s, so enabling a module could time out, keep
+  showing "Disabled" and still be enabled with root. It now waits 70 s, says when the phone is slow
+  instead of "Cannot reach the daemon", and reads the module list again after a timeout.
+- CLI: commands that need the daemon's helper (device topics, users, modules, Shizuku, manager
+  network) wait at least 70 s too.
+- `rhizome capabilities` and the desktop Capabilities screen showed every dangerous capability as
+  not granted; "granted" now means this computer may use it.
+- Rhizome Desktop: correct texts for the kill switch (the running daemon keeps working; it is not
+  started again) and for disabling Rhizome modules (takes effect at once).
+
 New:
+- `rhizome deny <package> [--once]`, and Deny / Deny once on the desktop App access screen: refuse
+  an app that waits for approval. Until now only the manager could.
+- `modules --json` lists a module's diagnostics `sources`; `perf trace --json` includes `note`.
 - **A Rhizome app icon everywhere**: the "R-root" mark (an R whose leg turns into a root), picked
   from five concepts, on the desktop app (Windows, macOS, Linux icon sets), the manager app (which
   had Android's default icon until now; an adaptive icon with a monochrome layer for Android 13+

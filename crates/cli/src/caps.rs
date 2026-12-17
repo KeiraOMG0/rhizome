@@ -36,7 +36,7 @@ fn row(c: &v1::CapabilityInfo) -> Row<'_> {
     }
 }
 
-/// "granted" (usable by this session), "available" (detected, not granted) or "unavailable".
+/// "granted" (a command from this computer may use it), "available" (detected, not granted) or "unavailable".
 fn status(c: &v1::CapabilityInfo) -> &'static str {
     match (c.detected, c.granted) {
         (true, true) => "granted",
@@ -69,9 +69,11 @@ fn print(l: &v1::CapabilityList, json: bool) {
 pub fn run(cli: &Cli, adb: &AdbServer, timeout: Duration, log: &dyn OperationLog) -> Result<(), ApiError> {
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
-    // Requests nothing: capabilities.describe needs no capability.
-    let mut client = connect(cli, adb, &dev.serial, &[], timeout)?;
-    let list = client.describe(log)?;
+    // capabilities.describe needs no capability, but `granted` is about the asking session and a
+    // session that names nothing gets no dangerous ones. So ask what exists, then ask for it.
+    let list = connect(cli, adb, &dev.serial, &[], timeout)?.describe(log)?;
+    let names: Vec<&str> = list.capabilities.iter().filter(|c| c.detected).map(|c| c.name.as_str()).collect();
+    let list = connect(cli, adb, &dev.serial, &names, timeout)?.describe(log)?;
     print(&list, cli.json);
     Ok(())
 }

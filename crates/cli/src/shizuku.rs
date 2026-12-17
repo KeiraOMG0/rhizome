@@ -95,7 +95,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, a: &ShizukuArgs, timeout: Duration, log: 
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
     // listing apps asks a server for PackageManager discovery
-    let mut client = connect(cli, adb, &dev.serial, &["grants.manage"], timeout.max(Duration::from_secs(30)))?;
+    let mut client = connect(cli, adb, &dev.serial, &["grants.manage"], timeout.max(crate::HELPER_WAIT))?;
     match client.call(op, Some(body), log)? {
         response::Result::ShizukuStatus(s) => print_status(&s, cli.json),
         response::Result::ShizukuApps(l) => print_apps(&l, cli.json),

@@ -110,11 +110,15 @@ final class Daemon {
     /** Dangerous capabilities the manager's actions may ask for (one session at a time). */
     static final List<String> DANGEROUS = Collections.unmodifiableList(Arrays.asList(
             "packages.manage", "files.write", "process.control", "system.control", "kernel.interface", "rescue", "backup", "terminal", "terminal.root"));
-    static final int TIMEOUT_MS = 10_000;
+    /** The handshake: a daemon that runs answers at once. */
+    static final int CONNECT_MS = 10_000;
+    /** One call: longer than the daemon waits for its framework helper (60 s, helper.rs), so a
+     * slow phone gets the daemon's answer and not a failure for something that then succeeds. */
+    static final int TIMEOUT_MS = 70_000;
     /** Listing apps loads every label; installs run dexopt (the CLI waits as long). */
     static final int SLOW_MS = 90_000;
 
-    private static final ExecutorService IO = Executors.newFixedThreadPool(3);
+    private static final ExecutorService IO = Executors.newFixedThreadPool(5);
     /** Long, cancellable jobs (streams, uploads, live views): never block the short calls. */
     private static final ExecutorService LONG = Executors.newCachedThreadPool();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -158,6 +162,18 @@ final class Daemon {
         MAIN.post(r);
     }
 
+    /** A manager session: {@link #CONNECT_MS} for the handshake, then {@code timeoutMs} per answer. */
+    static DaemonClient connect(List<String> caps, int timeoutMs) throws java.io.IOException, DaemonClient.DaemonException {
+        DaemonClient c = DaemonClient.connect("Rhizome manager", VERSION, caps, Math.min(CONNECT_MS, timeoutMs));
+        try {
+            c.setReadTimeout(timeoutMs);
+            return c;
+        } catch (java.io.IOException | RuntimeException e) {
+            c.close();
+            throw e;
+        }
+    }
+
     /** Opens a manager session (asks for {@link #CAPS}), runs {@code call}, closes. */
     static <T> void run(Call<T> call, Done<T> done) {
         run(CAPS, TIMEOUT_MS, call, done);
@@ -165,7 +181,7 @@ final class Daemon {
 
     static <T> void run(List<String> caps, int timeoutMs, Call<T> call, Done<T> done) {
         IO.execute(() -> {
-            try (DaemonClient c = DaemonClient.connect("Rhizome manager", VERSION, caps, timeoutMs)) {
+            try (DaemonClient c = connect(caps, timeoutMs)) {
                 T r = call.run(c);
                 HelloResponse h = c.hello();
                 MAIN.post(() -> done.ok(h, r));
@@ -207,7 +223,7 @@ final class Daemon {
     static <T> Job job(List<String> caps, int timeoutMs, Call<T> call, Done<T> done) {
         Job job = new Job();
         LONG.execute(() -> {
-            try (DaemonClient c = DaemonClient.connect("Rhizome manager", VERSION, caps, timeoutMs)) {
+            try (DaemonClient c = connect(caps, timeoutMs)) {
                 job.client = c;
                 if (job.cancelled) throw new Cancelled();
                 T r = call.run(c);
@@ -238,6 +254,11 @@ final class Daemon {
     static boolean unsupported(Exception e) {
         return e instanceof DaemonClient.DaemonException && "UNSUPPORTED_OPERATION".equals(((DaemonClient.DaemonException) e).code)
                 && dev.rhizome.manager.support.Requests.unknownOperation(((DaemonClient.DaemonException) e).reason);
+    }
+
+    /** No answer in time: whatever was asked may still happen, so callers re-read the state. */
+    static boolean timedOut(Exception e) {
+        return dev.rhizome.manager.support.NetErrors.readTimeout(e) || "TIMEOUT".equals(code(e));
     }
 
     static String code(Exception e) {
@@ -960,6 +981,10 @@ final class Daemon {
             }
             // Refusals verbatim (protected paths, critical packages, ...).
             return d.code + ": " + d.reason + (d.target.isEmpty() ? "" : "\n" + d.target);
+        }
+        if (timedOut(e)) {
+            return "The phone is taking too long to answer. The action may still finish: refresh to see the "
+                    + "current state before you try again.";
         }
         if (e instanceof java.io.IOException) {
             return "Cannot reach the daemon (" + e.getMessage() + ").\nIs the Rhizome module installed and running?";

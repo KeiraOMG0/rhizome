@@ -10,7 +10,7 @@ import javax.net.ssl.SSLHandshakeException;
 
 import dev.rhizome.manager.store.StoreException;
 
-/** Host test (plain java, run by scripts/build_apks.py) for NetErrors.connectFailure. */
+/** Host test (plain java, run by scripts/build_apks.py) for NetErrors. */
 public final class NetErrorsTest {
     private static int checks;
 
@@ -34,6 +34,13 @@ public final class NetErrorsTest {
         check(!NetErrors.connectFailure(new SocketTimeoutException("Read timed out")), "read timeout");
         check(!NetErrors.connectFailure(new SocketException("Connection reset")), "reset");
         check(!NetErrors.connectFailure(null), "null");
+        // No answer from the daemon in time, as opposed to no daemon.
+        check(NetErrors.readTimeout(new IOException("Try again")), "LocalSocket SO_TIMEOUT");
+        check(NetErrors.readTimeout(new IOException("recvmsg failed: EAGAIN (Try again)")), "EAGAIN");
+        check(NetErrors.readTimeout(new SocketTimeoutException("no answer")), "no-root relay timeout");
+        check(!NetErrors.readTimeout(new IOException("No such file or directory")), "no daemon socket");
+        check(!NetErrors.readTimeout(new IOException("Connection refused")), "daemon not running");
+        check(!NetErrors.readTimeout(null), "null timeout");
         System.out.println("NetErrorsTest: " + checks + " checks passed");
     }
 }

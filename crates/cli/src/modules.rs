@@ -39,7 +39,7 @@ pub fn run(cli: &Cli, adb: &AdbServer, cmd: Option<&ModulesCmd>, timeout: Durati
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
     // Discovery asks PackageManager through the framework helper (a JVM start on first use).
-    let mut client = connect(cli, adb, &dev.serial, &["grants.manage"], timeout.max(Duration::from_secs(60)))?;
+    let mut client = connect(cli, adb, &dev.serial, &["grants.manage"], timeout.max(crate::HELPER_WAIT))?;
     match client.call(op, Some(body), log)? {
         response::Result::ModuleList(l) => print_modules(&l, cli.json),
         _ => return Err(ApiError::new(ErrorCode::Transport, op, "daemon answered with the wrong result type")),
@@ -56,7 +56,7 @@ pub fn call(cli: &Cli, adb: &AdbServer, package: &str, op: &str, payload: Option
     let cap = Capability::module(package);
     let devices = adb.devices()?;
     let dev = select_device(&devices, cli.device.as_deref())?;
-    let mut client = connect(cli, adb, &dev.serial, &[cap.as_str()], timeout.max(Duration::from_secs(60)))?;
+    let mut client = connect(cli, adb, &dev.serial, &[cap.as_str()], timeout.max(crate::HELPER_WAIT))?;
     let body = Body::ModuleCall(v1::ModuleCall { payload: payload.unwrap_or("").as_bytes().to_vec() });
     match client.call(&name, Some(body), log)? {
         response::Result::ModuleResult(r) => print_payload(&r.payload, cli.json),
@@ -94,6 +94,7 @@ struct ModuleView<'a> {
     has_root_worker: bool,
     root_enabled: bool,
     operations: &'a [String],
+    sources: &'a [String],
 }
 
 fn print_modules(l: &v1::ModuleList, json: bool) {
@@ -115,6 +116,7 @@ fn print_modules(l: &v1::ModuleList, json: bool) {
             has_root_worker: m.has_root_worker,
             root_enabled: m.root_enabled,
             operations: &m.operations,
+            sources: &m.sources,
         })
         .collect();
     if json {

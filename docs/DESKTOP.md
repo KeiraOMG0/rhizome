@@ -93,13 +93,14 @@ on a real phone (Pixel 8 Pro, KernelSU); the rows below reflect what that found 
 | `apps list` (`--system`, `--user`) | Apps | done |
 | `apps info / storage` | Apps › row | done |
 | `apps permissions / perm-grant / perm-revoke` | Apps › row › Permissions | done |
-| `apps enable / disable / stop / uninstall` | Apps › row (dangerous ones ask first) | done |
+| `apps enable / disable / stop / uninstall` | Apps › row (dangerous ones ask first). With another Android user picked, Storage, Enable, Disable, Uninstall and permission changes are off: their requests carry no user and act on user 0 | done |
 | `apps install` | Apps › Install APK (file dialog) | done |
 | `fs ls / stat` | Files (a symlink shows its target; clicking it opens the folder it leads to, or shows its metadata) | done |
 | `fs pull` | Files › row › Pull (save dialog) | done |
 | `fs push / mkdir / mv / chmod / chown / rm` | Files (asks first where the CLI wants `--confirm`) | done |
 | `grants` | App access | done |
 | `grant` (also answers a pending request) | App access › Pending › Grant requested / Grant default | done |
+| `deny` (`--once`) | App access › Waiting for approval › Deny / Deny once | done |
 | `revoke` | App access › Revoke | done |
 | `logs <stream> [package] -n N` | Logs (all streams; **Follow** re-reads every few seconds) | done |
 | `modules` / `modules enable / disable` | Modules | done |

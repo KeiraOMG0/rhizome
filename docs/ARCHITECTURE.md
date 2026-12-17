@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status (v0.14.0):** this began as the M1 proposal (2026-11-27). Its decisions were approved
+> **Status (v0.14.1):** this began as the M1 proposal (2026-11-27). Its decisions were approved
 > and built, and the daemon has run on the reference phone since M1 (accepted 2026-11-27). The
 > sections marked **DECISION** record the choice and why; later milestones add their own notes.
 > Front-ends on the computer: the `rhizome` CLI and Rhizome Desktop, both over the `rhizome_cli`
@@ -150,6 +150,7 @@ is reported as peer class `manager`.
 - At most 32 pending requests, each kept for 10 min.
 
 **Host commands.** `rhizome grants`, `rhizome grant <package> [--caps a,b]`,
+`rhizome deny <package> [--once]` (answers a waiting request with `grants.decide`),
 `rhizome revoke <package>`.
 
 Verified on the emulator (Android 16, SELinux permissive): prompt → Allow → the app gets

@@ -352,6 +352,7 @@ final class ModulesTab extends MainActivity.Tab {
     private void apply(ModuleInfo m, boolean enable, List<String> caps, boolean allowRoot) {
         if (busy) return;
         busy = true;
+        Toast.makeText(a, (enable ? "Enabling " : "Disabling ") + name(m) + "…", Toast.LENGTH_SHORT).show();
         call(c -> Daemon.setModuleEnabled(c, m.getPackage(), enable, caps, allowRoot), (h, l) -> {
             busy = false;
             last = l;
@@ -361,6 +362,7 @@ final class ModulesTab extends MainActivity.Tab {
             busy = false;
             String why = Daemon.unsupported(e) ? "Modules need a newer Rhizome module." : Daemon.explain(e);
             Toast.makeText(a, why, Toast.LENGTH_LONG).show();
+            if (Daemon.timedOut(e)) refresh(); // it may have happened: show what the daemon says now
         });
     }
 }

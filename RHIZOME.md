@@ -3,7 +3,7 @@
 Root-first Android device-administration framework layered **on top of** stock ADB.
 Not a GUI wrapper around `adb.exe`. A native on-device daemon exposes structured, typed, capability-gated APIs over a versioned RPC protocol.
 
-**Status (v0.14.0, 2026-12-15):** M1–M8 are done, plus the all-in-one manager, manager advanced
+**Status (v0.14.1, 2026-12-17):** M1–M8 are done, plus the all-in-one manager, manager advanced
 mode, backup & restore, the Shizuku-compatible server (with coexistence), the module store, the
 advanced-tier terminal, boot & rescue, setup screen and bug reports, no-root mode, settings,
 Linux/macOS CLIs built by CI, installers (MSI, .pkg, .deb/.rpm) and Rhizome Desktop (Tauri 2;
@@ -263,6 +263,11 @@ check/setup screen by hand) and in CI on Linux, Windows and macOS.
 - Settings (`settings.get/set`, capability `settings.advanced`), opt-in update check, multi-user
   (`users`, `--user N`), module template + author guide, store Pages scaffolding.
 - Linux (static musl) and macOS CLIs; GitHub Actions CI and tagged, signed releases (published automatically).
+
+### v0.14.1 (2026-12-17)
+- Fixes from a check of every daemon operation in the CLI, manager and desktop app: the desktop's
+  per-user app actions, the manager's wait for slow phones (70 s, longer than the daemon's helper),
+  honest `granted` in `rhizome capabilities`, `rhizome deny`, desktop rescue texts.
 
 ### v0.14.0 (2026-12-15)
 - Rhizome Desktop (Tauri 2, `crates/desktop`): the CLI's own code in a window, full CLI parity

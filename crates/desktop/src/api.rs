@@ -25,6 +25,7 @@ pub const COMMANDS: &[&str] = &[
     "capabilities",
     "grants",
     "grant",
+    "deny",
     "revoke",
     "logs",
     "modules",
